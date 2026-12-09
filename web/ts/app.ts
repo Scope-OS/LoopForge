@@ -707,7 +707,7 @@ interface ArtifactMetaLike {
   mediaType?: string;
 }
 
-function isHTMLArtifact(artifact: ArtifactMetaLike | null | undefined, content: unknown): boolean {
+function isHTMLArtifact(artifact: ArtifactMetaLike | null | undefined, content?: unknown): boolean {
   const name = String(artifact?.name || '').trim().toLowerCase();
   const path = String(artifact?.path || '').trim().toLowerCase();
   const type = String(artifact?.mediaType || '').split(';')[0].trim().toLowerCase();

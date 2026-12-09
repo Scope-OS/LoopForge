@@ -23,6 +23,6 @@ assert.match(blocker({status: 'online', runnerVersion: 'dev'}), /过低/);
 context.state.minRunnerVersion = '';
 assert.equal(blocker({status: 'online', runnerVersion: '0.1.0'}), '');
 
-assert.ok(code.includes('${defaultBlocker?`disabled title='), 'set-default button must use runnerDefaultBlocker');
-assert.ok(code.includes("Runner ${escapeHTML(r.runnerVersion||lfT('未知','unknown'))}"), 'card shows the runner version');
+assert.ok(code.includes('${defaultBlocker ? `disabled title='), 'set-default button must use runnerDefaultBlocker');
+assert.ok(code.includes("Runner ${escapeHTML(r.runnerVersion || lfT('未知', 'unknown'))}"), 'card shows the runner version');
 console.log('runner default rule ok');

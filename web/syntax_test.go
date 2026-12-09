@@ -928,7 +928,7 @@ func TestScheduleIssueStatusPicker(t *testing.T) {
 	script := `
 const assert = require('node:assert/strict');
 const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8');
-eval(code.slice(code.indexOf('function scheduleSourceLabel(job){'), code.indexOf('function scheduleModelAPI(')));
+eval(code.slice(code.indexOf('function scheduleSourceLabel(job) {'), code.indexOf('function scheduleModelAPI(')));
 assert.equal(scheduleSourceLabel({}), '所有已配置来源');
 assert.equal(scheduleSourceLabel({source:'gongfeng'}), '只同步工蜂');
 assert.equal(scheduleSourceLabel({source:'tapd'}), '只同步 TAPD');
@@ -936,7 +936,7 @@ assert.deepEqual(scheduleIssueStatusValues({}), ['backlog','todo']);
 assert.deepEqual(scheduleIssueStatusValues({id:'job-1'}), ['backlog','todo','in_progress','in_review','blocked']);
 assert.deepEqual(scheduleIssueStatusValues({id:'job-1',skipDispatch:true}), ['backlog','todo']);
 assert.deepEqual(scheduleIssueStatusValues({issueStatuses:['in_progress','blocked']}), ['in_progress','blocked']);
-eval(code.slice(code.indexOf('function scheduleJobRunning(job){'), code.indexOf('function scheduleIntervalLabel(sec){')));
+eval(code.slice(code.indexOf('function scheduleJobRunning(job) {'), code.indexOf('function scheduleIntervalLabel(sec) {')));
 assert.equal(scheduleJobRunning({lastStatus:'running'}), true);
 assert.equal(scheduleJobRunning({lastStatus:'success'}), false);
 assert.equal(scheduleJobStatusText({lastStatus:'running'}), '正在运行… 关闭页面不会中断');
@@ -945,12 +945,12 @@ assert.equal(scheduleRunningCount([{projectId:'dp',lastStatus:'running'}],'dp'),
 assert.ok(!code.includes('if(!active)fillScheduleJobForm()'));
 assert.ok(code.includes('已在服务端启动，关闭页面不会中断'));
 assert.ok(code.includes('startScheduleJobPoll'));
-assert.ok(code.includes("lastStatus:'running'"));
+assert.ok(code.includes("lastStatus: 'running'"));
 assert.ok(code.includes('请至少选择一个触发状态'));
 const openModal=code.slice(code.indexOf('async function openScheduleJobModal'), code.indexOf('function findAlignRun'));
 assert.ok(openModal.indexOf('resetScheduleJobForm()') < openModal.indexOf('await Promise.all'), 'opening the modal must reset the form before network, not after');
 assert.ok(!/await Promise\.all\([^;]*\);\s*resetScheduleJobForm/.test(openModal), 'awaiting status must not wipe the AI tab');
-const poller=code.slice(code.indexOf('function startScheduleJobPoll(){'), code.indexOf('async function runScheduleJob('));
+const poller=code.slice(code.indexOf('function startScheduleJobPoll() {'), code.indexOf('async function runScheduleJob('));
 assert.ok(poller.includes('scheduleRunningCount(state.data.scheduleJobs, state.projectFilter)'));
 assert.ok(!poller.includes('.some(scheduleJobRunning)'));
 `
@@ -985,7 +985,7 @@ global.state = {
 };
 eval(code.slice(code.indexOf('function runContext(r){'), code.indexOf('function taskTriggerInfo(')));
 eval(code.slice(code.indexOf('function runProjectId('), code.indexOf('function preferredWorkflow(')));
-eval(code.slice(code.indexOf('function approvalItems(){'), code.indexOf('async function cancelRunFlow(')));
+eval(code.slice(code.indexOf('function approvalItems() {'), code.indexOf('async function cancelRunFlow(')));
 assert.deepEqual(approvalItems().map(r => r.id), ['run-gslb']);
 state.projectFilter = 'platform';
 assert.deepEqual(approvalItems().map(r => r.id), ['run-afp']);
@@ -2224,7 +2224,7 @@ func TestRunRetryContextSkipsScriptNodes(t *testing.T) {
 	script := `
 const assert = require('node:assert/strict');
 const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8');
-const start = code.indexOf('function failedNodeId(run){');
+const start = code.indexOf('function failedNodeId(run) {');
 const end = code.indexOf('function nodeHasRoutingEdges(');
 assert.ok(start >= 0 && end > start);
 eval(code.slice(start, end));
@@ -2808,7 +2808,7 @@ func TestApprovalBadgeRefreshesOutsideApprovals(t *testing.T) {
 	if !strings.Contains(read("app.js"), "switchView(view);\n    settleBootLoader();\n    if (!['approvals', 'issues', 'runs', 'sops'].includes(state.currentView))\n        preloadApprovalBadge();") {
 		t.Fatal("boot must preload the approval badge when the first view does not fetch runs")
 	}
-	if !strings.Contains(read("app/approvals.js"), "async function preloadApprovalBadge(){try{const runs=await api('/api/runs',{silent:true});") {
+	if !strings.Contains(strings.Join(strings.Fields(read("app/approvals.js")), ""), "asyncfunctionpreloadApprovalBadge(){try{construns=awaitapi('/api/runs',{silent:true});") {
 		t.Fatal("preloadApprovalBadge must fetch /api/runs silently")
 	}
 	issues := strings.Join(strings.Fields(read("app/issues.js")), "")

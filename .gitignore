@@ -81,6 +81,9 @@ web/native-chat/
 /web/app/projects.js
 /web/app/assistant-settings.js
 /web/app/assets.js
+/web/app/runners.js
+/web/app/approvals.js
+/web/app/sync-schedule.js
 __pycache__/
 *.pyc
 .venv/

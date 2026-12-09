@@ -268,6 +268,16 @@ interface Window {
     refs: KnowledgeRefInput[] | null | undefined,
     save: (nextRefs: KnowledgeRefInput[]) => Promise<void> | void,
   ) => Promise<void>;
+  LoopForgePromptEditor?: {
+    mount?: (
+      host: Element,
+      opts: {
+        value: { scope: number; projectId: string; text: string; references: ScheduleAssistantReference[]; readOnly: boolean };
+        onChange: (draft: { text: string; references?: ScheduleAssistantReference[] }) => void;
+        onError: (message: string) => void;
+      },
+    ) => { setValue: (v: unknown) => void; destroy: () => void; focus?: () => void };
+  };
   switchView?: (view: string) => void;
   agentflowIDEWorkbench?: VSCodeWorkbenchModule;
   vscodeWorkbenchURL?: (id?: string, options?: { embed?: boolean }) => string;

@@ -6,6 +6,8 @@ interface WorkflowNode {
   position?: { x: number; y: number };
   rejectTo?: string;
   script?: string;
+  taskPrompt?: string;
+  approvers?: { userIds?: Array<number | string>; roles?: string[] };
   notifications?: NotificationBinding[];
   [key: string]: unknown;
 }
@@ -17,6 +19,7 @@ interface WorkflowEdge {
   source?: string;
   target?: string;
   when?: string;
+  condition?: unknown;
   [key: string]: unknown;
 }
 
@@ -184,12 +187,70 @@ interface NotificationBot {
   target?: NotificationBotTarget | null;
 }
 
+interface ArtifactRecord {
+  id: string;
+  nodeId?: string;
+  name?: string;
+  path?: string;
+  stale?: boolean;
+  attempt?: number;
+  content?: string;
+  [key: string]: unknown;
+}
+
+interface RunnerRuntime {
+  provider: string;
+  status?: string;
+  binaryPath?: string;
+  version?: string;
+  authMode?: string;
+  capabilities?: string[];
+  [key: string]: unknown;
+}
+
+interface RunnerRecord {
+  id: string;
+  name?: string;
+  status?: string;
+  os?: string;
+  arch?: string;
+  ownerUserId?: number | string;
+  runLimit?: number;
+  canEditLimit?: boolean;
+  canUseInProject?: boolean;
+  allowPrivilegedSandbox?: boolean;
+  runnerVersion?: string;
+  lastSeenAt?: string | number;
+  sharedProjectIds?: string[];
+  cloudPool?: boolean;
+  cloudPoolOnline?: number;
+  runtimes?: RunnerRuntime[];
+  loginModels?: Record<string, unknown[]>;
+  load?: { runningRuns?: number; occupiedRuns?: number; queuedRuns?: number };
+  [key: string]: unknown;
+}
+
 interface RunNodeState {
   status?: string;
   attempt?: number;
   reworkCount?: number;
   error?: string;
   activity?: string;
+  feedback?: string;
+  finishedAt?: string | number;
+  startedAt?: string | number;
+  recoveryState?: string;
+  failureKind?: string;
+  routeDecision?: string;
+  output?: string;
+  approvers?: { userIds?: Array<number | string>; roles?: string[] };
+  gateResult?: {
+    decision?: string;
+    actionRequired?: string;
+    reason?: string;
+    summary?: string;
+    findings?: Array<{ title?: string; evidence?: string }>;
+  };
   [key: string]: unknown;
 }
 
@@ -199,12 +260,25 @@ interface RunRecord {
   status?: string;
   input?: string;
   workflowId?: string;
-  workflowSnapshot?: { name?: string; id?: string; nodes?: WorkflowNode[]; collaborationMode?: string };
+  workflowSnapshot?: { name?: string; id?: string; nodes?: WorkflowNode[]; edges?: WorkflowEdge[]; collaborationMode?: string; version?: number; revision?: number; [key: string]: unknown };
   usage?: { totalTokens?: number };
   updatedAt?: string | number;
   createdAt?: string | number;
-  executionContext?: { projectId?: string; issueId?: string; parentRunId?: string };
-  repository?: { repositoryId?: string };
+  pauseRequested?: boolean;
+  cancelRequested?: boolean;
+  artifactCount?: number;
+  artifacts?: ArtifactRecord[];
+  events?: Array<{ type: string; nodeId?: string; timestamp?: string }>;
+  executionContext?: {
+    projectId?: string;
+    issueId?: string;
+    parentRunId?: string;
+    responsibleUserId?: number | string;
+    clarificationInput?: { status?: string; source?: string; revision?: string };
+    [key: string]: unknown;
+  };
+  repository?: { repositoryId?: string; name?: string };
+  repositories?: unknown[];
   nodes?: Record<string, RunNodeState>;
   [key: string]: unknown;
 }
@@ -264,6 +338,7 @@ interface ProjectRecord {
   tapdIterationId?: string;
   membersVersion?: number;
   members?: ProjectMemberRecord[];
+  archivedAt?: string;
   [key: string]: unknown;
 }
 
@@ -322,6 +397,10 @@ interface UserRecord {
   gitHubCredentialConfigured?: boolean;
   gitSshKeyConfigured?: boolean;
   gitHttpCredentialsConfigured?: boolean;
+  codexApiKeyConfigured?: boolean;
+  claudeCodeApiKeyConfigured?: boolean;
+  codeBuddyApiKeyConfigured?: boolean;
+  agentCliCredentials?: Record<string, { apiKeyConfigured?: boolean }>;
   [key: string]: unknown;
 }
 
@@ -365,7 +444,9 @@ interface IssueRecord {
   closureAllowed?: boolean;
   deletionAllowed?: boolean;
   deletionBlock?: IssueDeletionBlockInfo | null;
-  externalRef?: { externalId?: string; externalState?: string; [key: string]: unknown } | null;
+  externalRef?: { externalId?: string; externalIid?: string | number; externalState?: string; externalUrl?: string; [key: string]: unknown } | null;
+  repositoryId?: string;
+  repositoryIds?: string[];
   assigneeUserId?: number | string;
   assigneeId?: string;
   assigneeType?: string;
@@ -415,10 +496,22 @@ interface ScheduleAssistantReference {
   missing?: boolean;
 }
 
+interface ScheduleJobBlocker {
+  alignRunId?: string;
+  since?: string | number;
+  defaultBranch?: string;
+  integrateBranch?: string;
+  repositoryName?: string;
+  repositoryId?: string;
+  conflictFiles?: string[];
+  conflictBlocks?: Array<{ file?: string; ours?: string; theirs?: string }>;
+}
+
 interface ScheduleJobRecord {
   id: string;
   name?: string;
   projectId?: string;
+  enabled?: boolean;
   skipDispatch?: boolean;
   sharedTaskId?: string;
   sharedTaskVersion?: number;
@@ -426,9 +519,19 @@ interface ScheduleJobRecord {
   references?: ScheduleAssistantReference[];
   assistantPrompt?: string;
   assistantModel?: string;
+  workflowId?: string;
+  useIssueWorkflow?: boolean;
+  source?: string;
+  issueStatuses?: string[];
+  maxDispatch?: number;
   cron?: string;
   intervalSec?: number;
   timeoutMinutes?: number;
+  sessionMode?: string;
+  sessionKeep?: number;
+  fixedSessionId?: string;
+  lastSessionId?: string;
+  lastSessionGone?: boolean;
   lastTraceId?: string;
   lastStatus?: string;
   lastError?: string;
@@ -436,6 +539,9 @@ interface ScheduleJobRecord {
   lastPulled?: number;
   lastDispatched?: number;
   lastRunAt?: string | number;
+  nextRunAt?: string | number;
+  notifications?: NotificationBinding[];
+  blockers?: ScheduleJobBlocker[];
   [key: string]: unknown;
 }
 
@@ -464,7 +570,18 @@ interface AppDataStore {
   }>;
   skills: SkillRecord[];
   mcpServers: McpServerRecord[];
-  syncConfig?: { tapdMcpUrl?: string; [key: string]: unknown };
+  syncConfig?: {
+    tapdMcpUrl?: string;
+    gongfengMcpUrl?: string;
+    gongfengProjectId?: string;
+    lastSyncAt?: string | number;
+    lastSyncStatus?: string;
+    autoSyncIntervalSec?: number;
+    autoSyncEnabled?: boolean;
+    [key: string]: unknown;
+  };
+  syncing?: boolean;
+  schedulerEnabled?: boolean;
   assistantDefaults?: { executor?: string; model?: string; effort?: string };
   capabilities?: { docker?: boolean; [key: string]: unknown };
   executors: Array<{ id: string; kind?: string; model?: string; name?: string; [key: string]: unknown }>;
@@ -505,7 +622,23 @@ interface AppState {
   selectedNode: string | null;
   connectFrom: string | null;
   connectCursor: unknown;
-  activeRun: unknown;
+  activeRun: RunRecord | null;
+  runModalProjectId?: string;
+  runModalDependenciesOnly?: boolean;
+  runModalKnowledgeRefs?: KnowledgeRefInput[] | null;
+  runners?: RunnerRecord[];
+  runnerProjectId?: string;
+  defaultRunnerId?: string;
+  personalDefaultRunnerId?: string;
+  projectDefaultRunnerId?: string;
+  projectRunnerMode?: string;
+  platformRunner?: RunnerRecord | null;
+  cloudPool?: { configured?: boolean; online?: number } | null;
+  minRunnerVersion?: string;
+  minPrivilegedSandboxRunnerVersion?: string;
+  runnerBindCode?: { code?: string; expiresAt?: string | number } | null;
+  approvalItems?: RunRecord[];
+  approvalSelection?: Set<string>;
   selectedAgent: string | null;
   agentDraft?: AgentRecord | null;
   genericTemplateAgents?: AgentRecord[];
@@ -716,7 +849,6 @@ declare var PREVIEW_BUILD_AGENT_ID: string;
 declare function renderProperties(): void;
 declare function dirty(): void;
 declare function markWorkflowClean(): void;
-declare function cachedRun(id: string): RunRecord | null | undefined;
 declare function issueSnapshotTicket(): unknown;
 declare function applyIssueSnapshot(ticket: unknown, data: { runs: RunRecord[]; tasks: TaskRecord[]; issues: IssueRecord[] }): void;
 declare function renderDashboard(): void;
@@ -726,16 +858,13 @@ declare function listenForGongfengOAuth(): void;
 declare function showRunDetail(id: string): void;
 declare function showRunList(): void;
 declare function evoApplyRoute(): void;
-declare function preloadApprovalBadge(): void;
 declare function renderThemeToggle(): void;
 declare function setSettingsSidebarExpanded(expanded: boolean, focusToggle?: boolean): void;
 declare function bindFlowDesigner(): void;
 declare function switchFlowWorkflow(id: string): Promise<boolean>;
 declare function setSOPSandboxChoice(wf: WorkflowDefinition, sandboxId: string): void;
-declare function flowReadOnly(): boolean;
-declare function openRunModal(workflowId?: string, opts?: Record<string, unknown>): void;
+declare function flowReadOnly(wf?: WorkflowDefinition | null): boolean;
 declare function setFlowView(view: string): void;
-declare function refreshRunners(silent?: boolean): Promise<unknown> | void;
 declare function toggleTheme(): void;
 declare function renderThemeSegment(options?: { snap?: boolean }): void;
 declare function saveWorkflow(): Promise<WorkflowDefinition | undefined>;
@@ -745,11 +874,8 @@ declare function setIssueView(view: string, persist?: boolean): void;
 declare function startRun(): void;
 declare function renderAgentPreview(draft: AgentRecord | null | undefined): void;
 declare function refreshIssues(): Promise<unknown>;
-declare function syncNow(): void;
 declare function openImportTAPDModal(): void;
 declare function importTAPDStory(e: Event): void;
-declare function openScheduleJobModal(kind: string, job?: ScheduleJobRecord | Record<string, unknown>): Promise<unknown> | void;
-declare function refreshAISchedules(): Promise<unknown>;
 declare function createSOPFromWizard(e: Event): void;
 declare function setSOPWizardStep(step: number): void;
 declare function openSOPWizard(): void;
@@ -757,21 +883,12 @@ declare function saveRepository(e: Event): void;
 declare function cancelIssueEdit(): void;
 declare function saveIssue(e: Event): void;
 declare function dispatchIssue(): void;
-declare function saveSyncConfig(): void;
-declare function saveScheduleJob(e: Event | { preventDefault: () => void; currentTarget: HTMLElement | null }, opts?: { runNow?: boolean }): void;
-declare function refreshScheduleTimingPreview(): void;
-declare function syncScheduleJobTiming(): void;
-declare function bindScheduleModelPicker(): void;
-declare function pushIssue(provider: string): void;
-declare function refreshSyncStatus(): void;
 declare function bindIssueHeadingMenu(): void;
 declare function enhanceIssueFilters(): void;
-declare function closeScheduleJobModal(): void;
 declare function bindArtifactPreview(): void;
 declare function flowDesignerEscape(e: KeyboardEvent): boolean;
 declare function closeIssueDrawer(): void;
 declare function closeNodeDrawer(): boolean;
-declare function bindApprovalReminders(): void;
 declare function refreshObs(): void;
 declare function exportObsReport(): void;
 declare function switchObsTab(tab: string | undefined): void;
@@ -780,9 +897,6 @@ declare function copyText(text: string, label: string): void;
 declare function renderWorkflowMeta(): void;
 declare function reloadMissingWorkflowRoles(): void;
 declare function renderUserBadge(): void;
-declare function refreshApprovals(): void;
-declare function renderSync(): void;
-declare function renderApprovals(silent?: boolean): void;
 declare function renderObsTabs(): void;
 declare function renderEvolutionView(): void;
 declare function renderPlatformNav(): void;
@@ -798,7 +912,6 @@ declare function closeCredentialWizard(silent?: boolean): void;
 declare function captureIssueListSettings(): { projectId?: string } | undefined;
 declare function restoreIssueListSettings(saved: { projectId?: string }): void;
 declare function storeCredentialUser(user: UserRecord): void;
-declare function renderScheduleJobs(): void;
 declare function openIssueDetail(issueId: string, dtab?: string): void;
 declare function notifyCredentialsChanged(): void;
 declare var credentialWizard: { kind?: string } | null | undefined;
@@ -814,20 +927,12 @@ declare function credentialFieldHTML(opts: { label: string; name: string; type?:
 declare function credentialUser(): UserRecord;
 declare function renderCredentialGitGroup(): void;
 declare function addNode(type: string, opts?: { agentId?: string; at?: { x: number; y: number } }): void;
-declare function flowReadOnlyReason(): string;
+declare function flowReadOnlyReason(wf?: WorkflowDefinition | null): string;
 declare var flowNodeMetrics: ((id: string) => { w: number; h: number } | null) | undefined;
 declare var flowNodeTint: ((node: WorkflowNode) => string) | undefined;
 declare function parseGongfengRepoURL(url: string): GitRepositoryInfo | null;
 declare var sopSandboxLabel: ((profile: Record<string, unknown>) => string) | undefined;
 declare function rememberCredentialGitHosts(creds: unknown[]): void;
-declare function scheduleJobsInView(jobs: ScheduleJobRecord[] | null | undefined, projectId?: string): ScheduleJobRecord[];
-declare function scheduleJobTimingLabel(job: Record<string, unknown>): string;
-declare var scheduleModalVersion: number;
-declare var scheduleSharedPrompt: string;
-declare var scheduleAssistantReferences: ScheduleAssistantReference[];
-declare function renderScheduleReferenceWarning(): void;
-declare function syncSchedulePromptEditor(): void;
-declare function bindScheduleRowMenus(host: ParentNode | null): void;
 declare function openRunFromId(id: string, opts?: { forceRuns?: boolean }): void;
 declare function userAvatarHTML(user: UserRecord | null | undefined, size?: number): string;
 declare function repoDisplayPath(info: GitRepositoryInfo | null | undefined, fallback?: string): string;
@@ -884,10 +989,35 @@ declare function openArtifactPreview(opts: {
   loading: string;
   opener?: Element | null;
 }): AbortSignal;
+declare function triggerIssue(issueId: string, workflowId?: string): Promise<void> | void;
+declare function startLiveRun(id: string): void;
+declare function syncRunControlState(runId: string): Promise<RunRecord | null>;
+declare function runControlToast(run: RunRecord | null | undefined, message: string): string;
+declare function artifactDeliveryName(artifact: ArtifactRecord | null | undefined): string;
+declare function renderRunDetail(r: RunRecord | null | undefined): void;
+declare function previewReviewDiff(runId?: string, opener?: Element | null): Promise<void>;
+declare function previewArtifact(run: RunRecord, artifactId?: string, opener?: Element | null): Promise<void>;
+declare function isRunRetrospectiveArtifact(artifact: ArtifactRecord | null | undefined): boolean;
+declare function credentialCatalogHTML(
+  kind: CredentialKindSpec,
+  user: UserRecord,
+  opts?: { runnerLogin?: boolean; label?: string; savedModels?: unknown[] }
+): string;
+declare function loadCredentialEffortCatalogs(): Promise<void>;
+declare function refreshCredentialCatalogEfforts(catalog: Element | null): void;
+declare function credentialCatalogDirty(catalog: Element | null): boolean;
+declare function syncCredentialCatalogProbe(catalog: Element | null): void;
+declare function syncCredentialCatalogEfforts(row: Element | null): void;
+declare function credentialCatalogAction(action: string, row: Element, catalog: Element, button: Element): void;
+declare function startCredentialCatalogDrag(event: PointerEvent, grip: Element): void;
+declare function credentialCatalogKeydown(event: KeyboardEvent): void;
+declare function credentialCatalogPayload(catalog: Element | null): unknown[] | null;
+declare function validateCredentialCatalog(catalog: Element | null, models: unknown[]): boolean;
+declare function saveCredential(key: string, values?: Record<string, unknown>, options?: Record<string, unknown>): Promise<void>;
 declare function renderRequirementMarkdown(text: unknown): string;
 declare function trackerRefOf(issue: IssueRecord | null | undefined): unknown;
 declare function runnableWorkflowOptions(): WorkflowDefinition[];
-declare function defaultSOPForIssue(issue: { projectId?: string; kind?: string }): string;
+declare function defaultSOPForIssue(issue: { projectId?: string; kind?: string; source?: string }): string;
 declare function sopDeclaredArtifacts(wf: WorkflowDefinition): Array<{ name: string }>;
 declare function updateIssueBaseBranchInput(input: Element | null, hint: Element | null, repositoryIds: string[]): void;
 declare function clarifyOptionLabel(opt: unknown): string;
@@ -1421,6 +1551,9 @@ interface CredentialKindSpec {
   name?: string;
   short?: string;
   agentCli?: boolean;
+  models?: { engine?: string; name?: string; [key: string]: unknown };
+  extra?: { url?: unknown; [key: string]: unknown };
+  [key: string]: unknown;
 }
 
 declare var CREDENTIAL_KINDS: CredentialKindSpec[];
