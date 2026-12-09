@@ -59,6 +59,10 @@ web/native-chat/
 /web/app/shared-schedules.js
 /web/app/schedule-executions.js
 /web/app/project-wizard.js
+/web/app/evolution-simple.js
+/web/app/evolution-review.js
+/web/app/evolution-home.js
+/web/app/evolution-story.js
 __pycache__/
 *.pyc
 .venv/

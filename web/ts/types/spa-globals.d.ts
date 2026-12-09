@@ -668,3 +668,335 @@ declare function projectWorkflowName(workflowId?: string): string;
 declare function bindUserSearches(host: Element): void;
 declare function openProjectAdminDetail(id: string): void;
 declare function repoDisplayPath(info: GitRepositoryInfo | null | undefined, fallback?: string): string;
+
+interface EvoAssetRef {
+  id?: string;
+  assetKind?: string;
+  assetId?: string;
+  assetName?: string;
+}
+
+interface EvoOccurrence {
+  runId?: string;
+  detail?: string;
+}
+
+interface EvoCluster {
+  kind?: string;
+  label?: string;
+  runs?: number;
+  count?: number;
+  runId?: string;
+  lastSeenAt?: string;
+  occurrences?: EvoOccurrence[];
+}
+
+interface EvoFinding {
+  id: string;
+  assetKind?: string;
+  assetId?: string;
+  assetName?: string;
+  status?: string;
+  severity?: string;
+  proposalId?: string;
+  summary?: string;
+  closeNote?: string;
+  snoozedUntil?: string;
+  sampleRunIds?: string[];
+  updatedAt?: string;
+  lastSeenAt?: string;
+  triage?: { verdict?: string; score?: number; kinds?: Record<string, number> };
+  clusters?: EvoCluster[];
+}
+
+interface EvoIssueRow {
+  f: EvoFinding;
+  c: EvoCluster;
+  key: string;
+  title: string;
+}
+
+interface EvoMeasurement {
+  tokens?: number;
+  toolCalls?: number;
+  executionMs?: number;
+}
+
+interface EvoReplay {
+  id: string;
+  group: string;
+  sourceRunId?: string;
+  runId?: string;
+  sourceScore?: number;
+  score?: number;
+  outcome?: string;
+  finishedAt?: string;
+  error?: string;
+  sourceMeasurements?: EvoMeasurement;
+  replayMeasurements?: EvoMeasurement;
+}
+
+interface EvoReviewChange {
+  title?: string;
+  reason?: string;
+  before?: string;
+  after?: string;
+  sourceRunIds?: string[];
+}
+
+interface EvoCanaryArm {
+  runs: number;
+  clean?: number;
+}
+
+interface EvoCanaryState {
+  status?: string;
+  percent?: number;
+  minRuns?: number;
+  auto?: boolean;
+  verdict?: string;
+  control?: EvoCanaryArm;
+  canary?: EvoCanaryArm;
+}
+
+interface EvoWatchState {
+  status?: string;
+  prevVersion?: number;
+  version?: number;
+  baselineReady?: boolean;
+  verdict?: string;
+  baseline?: EvoCanaryArm;
+  current?: EvoCanaryArm;
+}
+
+interface EvoReleaseDimension {
+  name: string;
+  weight: number;
+  before: number;
+  after: number;
+}
+
+interface EvoReleaseEvaluation {
+  replayId?: string;
+  sourceRunId?: string;
+  replayRunId?: string;
+  scores?: {
+    before: number;
+    after: number;
+    threshold: number;
+    model?: string;
+    dimensions: EvoReleaseDimension[];
+  };
+}
+
+interface EvoProposalSummary {
+  passed?: boolean;
+  finished?: number;
+  total?: number;
+  fixed?: number;
+  regressed?: number;
+  unchanged?: number;
+  changed?: number;
+  blocked?: number;
+  verdict?: string;
+}
+
+interface EvoProposal {
+  id: string;
+  findingId?: string;
+  assetKind?: string;
+  assetId?: string;
+  assetName?: string;
+  title?: string;
+  status?: string;
+  baseVersion?: number;
+  releasedVersion?: number;
+  baseHash?: string;
+  baseContent?: string;
+  candidateContent?: string;
+  rationale?: string;
+  error?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  decidedAt?: string;
+  replays?: EvoReplay[];
+  summary?: EvoProposalSummary;
+  review?: { problem?: string; reason?: string; changes?: EvoReviewChange[] };
+  canary?: EvoCanaryState | null;
+  watch?: EvoWatchState | null;
+  releaseEvaluation?: EvoReleaseEvaluation | null;
+}
+
+interface EvoQueueItem {
+  id: string;
+  assetKind?: string;
+  assetId?: string;
+  findingId?: string;
+  title?: string;
+  status?: string;
+  updatedAt?: string;
+}
+
+interface EvoAssetGroup {
+  key: string;
+  asset: EvoAssetRef;
+  issues: EvoIssueRow[];
+  proposals: EvoProposal[];
+  queue: EvoQueueItem[];
+  p?: EvoProposal | null;
+  r?: EvoIssueRow | null;
+  conflict?: boolean;
+  title?: string;
+  history?: boolean;
+}
+
+interface EvoEvidenceRef {
+  type: 'replay' | 'run' | string;
+  id: string;
+}
+
+interface EvoEvidenceRunNode {
+  status?: string;
+  attempt?: number;
+  reworkCount?: number;
+  output?: string;
+  error?: string;
+  feedback?: string;
+  gateResult?: { summary?: string; decision?: string };
+}
+
+interface EvoEvidenceArtifact {
+  id: string;
+  nodeId?: string;
+  name?: string;
+  path?: string;
+  mediaType?: string;
+  size?: number;
+  attempt?: number;
+}
+
+interface EvoEvidenceRun {
+  id: string;
+  input?: string;
+  nodes?: Record<string, EvoEvidenceRunNode>;
+  artifacts?: EvoEvidenceArtifact[];
+  workflowSnapshot?: { nodes?: WorkflowNode[] };
+}
+
+interface EvoEvidenceArtifactPair {
+  name: string;
+  before: string | undefined;
+  after: string | undefined;
+}
+
+interface EvoEvidenceData {
+  record?: { runId: string; nodeId?: string; detail?: string; issueTitle?: string } | null;
+  run?: EvoEvidenceRun | null;
+  replay?: EvoReplay | null;
+  comparison?: {
+    nodes: Array<{ id: string; shaped?: boolean; reused?: boolean; changed?: boolean; source?: { reason?: string }; replay?: { reason?: string } }>;
+  };
+  source?: { run?: EvoEvidenceRun | null; error?: string };
+  candidate?: { run?: EvoEvidenceRun | null; error?: string };
+  artifactEvidence?: Record<string, { loading: boolean; pairs: EvoEvidenceArtifactPair[] }>;
+}
+
+interface EvoModalState {
+  projectId?: string | null;
+  proposal?: EvoProposal | null;
+  proposalId?: string;
+  row?: EvoIssueRow | null;
+  data?: { items?: Array<{ runId: string; issueTitle?: string }> } | null;
+  evidence?: EvoEvidenceRef | null;
+  evidenceNode?: string;
+  evidenceOpener?: HTMLElement | null;
+  evidenceRequest?: unknown;
+  evidenceData?: EvoEvidenceData | null;
+  compareFilter: string;
+  diffExpanded?: boolean;
+  diffContext?: boolean;
+  diffSplit?: boolean;
+  sourceKind?: string;
+  openerKey?: string;
+  liveVersion?: { liveHash?: string } | null;
+  liveVersionError?: boolean;
+  [key: string]: unknown;
+}
+
+interface EvoOverview {
+  queue?: EvoQueueItem[];
+  health?: Array<{ runs?: number }>;
+  sops?: unknown[];
+  sopDetection?: { enabled?: boolean; model?: string };
+  [key: string]: unknown;
+}
+
+interface EvoState {
+  tab: string;
+  projectId: string | null;
+  overview: EvoOverview | null;
+  error: string;
+  list: { section: string; status: string; sop: string; q: string; sort: string; page: number };
+  modal: EvoModalState | null;
+  diagnosing: boolean;
+  lastCheck: { projectId: string; runs: number; findings: number; at: string } | null;
+  checkError: string;
+  [key: string]: unknown;
+}
+
+declare var evo: EvoState;
+declare var kb: { drawer: { seq: number }; [key: string]: unknown };
+declare var EVO_CANARY_PERCENTS: number[];
+declare var EVO_CANARY_STATUS: Record<string, [string, string]>;
+declare var EVO_WATCH_STATUS: Record<string, [string, string]>;
+declare var EVO_SIGNALS: Record<string, string>;
+declare var EVO_GROUPS: Record<string, [string, string]>;
+declare var EVO_OUTCOMES: Record<string, [string, string]>;
+declare var EVO_SCORES: string[];
+declare var EVO_SNOOZE_DAYS: number;
+declare function kbBadge(label: string, tone?: string, title?: string): string;
+declare function relativeTime(value: string | number | Date): string;
+declare function evoAssetKey(kind: string | undefined, id: string | undefined): string;
+declare function evoIssueRows(): EvoIssueRow[];
+declare function evoAllProposals(): EvoProposal[];
+declare function evoOpenProposal(id: string, fromRoute?: boolean): void;
+declare function evoOpenFinding(id: string, key?: string, fromRoute?: boolean): void;
+declare function evoLevelOf(kind: string | undefined, id: string | undefined): number;
+declare function evoChangeState(p: EvoProposal | null | undefined): { label: string; tone: string; note?: string };
+declare function evoDrawerOpen(title: string, sub: string, body: string, foot: string, opt?: { openerKey?: string; wide?: boolean }): void;
+declare function evoDrawerClose(): void;
+declare function evoProjectId(): string;
+declare function evoActive(): boolean;
+declare function evoAfterChange(openProposal?: string, context?: { pid: string | null; detail: EvoModalState | null }): Promise<void>;
+declare function evoSyncTraffic(): void;
+declare function evoSetDetailTab(key: string, remember?: boolean): void;
+declare function evoProductName(name: string | undefined, kind: string | undefined, id: string | undefined): string;
+declare function evoFindingWorkflows(finding: EvoFinding | null | undefined): WorkflowDefinition[];
+declare function evoKindLabel(kind: string | undefined): string;
+declare function evoDiffStats(oldText: string | undefined, newText: string | undefined): { add: number; del: number };
+declare function evoLineDiff(oldText: string | undefined, newText: string | undefined): Array<[string, string]>;
+declare function evoBeforeAfterHTML(p: EvoProposal, fullContext?: boolean, changesOnly?: boolean, compact?: boolean): string;
+declare function evoDiffHTML(oldText: string, newText: string, fullContext?: boolean, compact?: boolean, changesOnly?: boolean, lineLabels?: [string, string] | null): string;
+declare function evoFindingStats(r: EvoIssueRow): string;
+declare function evoIssueState(f: EvoFinding): string;
+declare function evoSnoozed(f: EvoFinding): boolean;
+declare function evoDismissButtonHTML(f: EvoFinding): string;
+declare function evoTime(t: string | undefined): string;
+declare function evoStatusBadge(map: Record<string, [string, string]>, key: string | undefined): string;
+declare function evoResultText(text: string | undefined): string;
+declare function evoNodeSideHTML(x: { status?: string; rework?: number; decision?: string }): string;
+declare function evoEvidenceRunLink(id: string | undefined, label: string): string;
+declare function evoReplaySourceChanged(replay: EvoReplay, source: { run?: EvoEvidenceRun | null; error?: string } | undefined): boolean;
+declare function evoReplayJudgmentHTML(replay: EvoReplay, source: { run?: EvoEvidenceRun | null; error?: string } | undefined): string;
+declare function evoProblemText(text: string | undefined): string;
+declare function evoHistoricalScore(score: number | undefined): string;
+declare function evoRenderComparisonList(m: EvoModalState): void;
+declare function evoSelectEvidence(selection: EvoEvidenceRef, refresh?: boolean, reveal?: boolean): Promise<void>;
+declare function evoUnifiedRows(): EvoAssetGroup[];
+declare function evoListCategory(row: Partial<EvoAssetGroup>): string;
+declare function evoListProgress(row: EvoAssetGroup): { label: string; tone: string };
+declare function evoIssueDate(t: string | undefined): string;
+declare function evoIcon(name: string): string;
+declare function evoDiagnose(btn?: HTMLElement | null): Promise<void> | void;
+declare function evoSOPIsEnabledView(): boolean;
+declare function evoSOPHomeHTML(): string;

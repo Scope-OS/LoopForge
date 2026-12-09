@@ -1,37 +1,37 @@
 // 首页按问题组织当前的改进；复用真实数据和原有操作。
 // 视觉令牌与图标沿用 Harness UI（MIT），见 harness-ui-LICENSE.txt。
 function evoHomeCheck(){return evo.lastCheck?.projectId===evoProjectId()?evo.lastCheck:null}
-function evoHomeButton(label,attr,primary=false){
+function evoHomeButton(label: string, attr: string, primary=false): string{
   return `<button type="button" class="kb-btn${primary?' primary':''}" ${attr}>${label}</button>`;
 }
-function evoHomeSyncChecking(){
-  $$('#evoDiagnose,[data-evo-rediagnose],[data-evo-home-check]').forEach(b=>b.disabled=evo.diagnosing);
+function evoHomeSyncChecking(): void{
+  $$<HTMLButtonElement>('#evoDiagnose,[data-evo-rediagnose],[data-evo-home-check]').forEach(b=>b.disabled=evo.diagnosing);
   $$('#evoDiagnose [data-evo-check-label],[data-evo-home-check] [data-evo-check-label]').forEach(el=>el.textContent=evo.diagnosing?'诊断中…':'发起诊断');
 }
-function evoHomeEmptyHTML(){
-  const check=evoHomeCheck(),hasRuns=check?check.runs>0:!!evo.overview?.health?.some(h=>h.runs>0);
+function evoHomeEmptyHTML(): string{
+  const check=evoHomeCheck(),hasRuns=check?check.runs>0:!!evo.overview?.health?.some(h=>(h.runs||0)>0);
   const title=check?check.findings?'检查已完成':hasRuns?'暂无待处理问题':'当前项目没有可分析的运行':'暂无改进记录';
   const note=check?check.findings?'刷新列表查看处理进度。':hasRuns?'产物不符合预期时，在运行详情反馈具体问题。':'先完成一条使用角色或规则的任务，再回来检查。':hasRuns?'点击右上角发起诊断，或在运行详情反馈问题。':'先完成一条任务，再从运行结果开始改进。';
   const action=check?.findings?evoHomeButton('刷新列表','data-evo-reload'):evoHomeButton(`${evoReviewIcon('play')}查看运行`,'data-evo-home-runs');
   return `<section class="evo-home-empty" aria-labelledby="evoHomeEmptyTitle"><div class="evo-home-empty-mark">${evoReviewIcon(check&&hasRuns?'check':'workflow')}</div><h2 id="evoHomeEmptyTitle">${title}</h2><p>${escapeHTML(note)}</p><div class="evo-home-empty-actions">${action}</div></section>`;
 }
-function evoHomeBrief(raw,limit=28){
+function evoHomeBrief(raw: unknown, limit=28): string{
   const first=String(raw||'').trim().split(/[。！？\r\n]/u,1)[0].trim();
   return evoStoryBrief(first,limit);
 }
-function evoHomeProblem(row){
+function evoHomeProblem(row: EvoAssetGroup): string{
   const {p,r}=row;
   if(p?.review?.problem)return evoHomeBrief(p.review.problem);
   const raw=r?.title||p?.title||row.title||'改进问题';
   // Execution wrappers repeat internal instructions. The signal type is a clearer list title.
-  if(/^agent submitted terminal failure:/i.test(raw))return EVO_SIGNALS[r?.c?.kind]||'节点失败';
+  if(/^agent submitted terminal failure:/i.test(raw))return (r?.c?.kind&&EVO_SIGNALS[r.c.kind])||'节点失败';
   return evoHomeBrief(raw)||'改进问题';
 }
-function evoHomeUpdated(row){
-  return (row.history&&evoTime(row.p.decidedAt))||evoTime(row.p?.updatedAt)||
+function evoHomeUpdated(row: EvoAssetGroup): string{
+  return (row.history&&evoTime(row.p?.decidedAt))||evoTime(row.p?.updatedAt)||
     evoTime(row.r?.f.updatedAt)||evoTime(row.r?.f.lastSeenAt)||evoTime(row.queue?.[0]?.updatedAt);
 }
-function evoHomeRowHTML(row){
+function evoHomeRowHTML(row: EvoAssetGroup): string{
   const {p,r,asset,key}=row,state=evoListProgress(row);
   const problem=evoHomeProblem(row),rawProblem=p?.review?.problem||r?.title||p?.title||problem;
   const change=p?.review?.changes?.[0]?.title||(p?.status!=='drafting'&&p?.title!==rawProblem?p?.title:'')||'';
@@ -40,7 +40,7 @@ function evoHomeRowHTML(row){
   const glyph=r?.c?.kind==='user_feedback'?'user':'alert';
   const updated=evoHomeUpdated(row),date=updated?new Date(updated):null;
   const time=date&&!Number.isNaN(+date)?`<time datetime="${escapeHTML(updated)}" data-tooltip="${escapeHTML(date.toLocaleString())}">${escapeHTML(evoIssueDate(updated))}</time>`:'—';
-  const destination=row.history?`data-evo-proposal="${escapeHTML(p.id)}"`:`data-evo-asset-group="${escapeHTML(key)}"`;
+  const destination=row.history?`data-evo-proposal="${escapeHTML(p?.id)}"`:`data-evo-asset-group="${escapeHTML(key)}"`;
   return `
     <button type="button" class="evo-home-row" ${destination} data-evo-key="${escapeHTML(key)}">
       <span class="evo-home-mark">${evoFindingPriorityHTML(r?.f)||evoReviewIcon(glyph)}</span>
@@ -54,16 +54,16 @@ function evoHomeRowHTML(row){
       <span class="evo-home-chevron">${evoIcon('chevron')}</span>
     </button>`;
 }
-function evoHomeStatusHTML(){
+function evoHomeStatusHTML(): string{
   const check=evoHomeCheck();
   const checkNote=check?`<p class="evo-home-check-note" role="status">${evoReviewIcon('check')}${lfT(`上次检查 ${check.runs} 次运行 · ${check.findings} 个问题`,`Last checked ${check.runs} runs · ${check.findings} issues`)}<span>${escapeHTML(relativeTime(check.at))}</span></p>`:'';
   const error=evo.checkError?`<div class="evo-home-check-error" role="alert">${lfT('检查失败：','Check failed: ')}${escapeHTML(evo.checkError)}${evoHomeButton(lfT('重试','Retry'),'data-evo-home-check')}</div>`:'';
   return error+checkNote;
 }
-function evoReadErrorHTML(){
+function evoReadErrorHTML(): string{
   return evo.error?`<div class="evo-home-check-error" role="alert">读取失败：${escapeHTML(evo.error)}${evoHomeButton('重试','data-evo-reload')}</div>`:'';
 }
-function evoHomeBuckets(all){
+function evoHomeBuckets(all: EvoAssetGroup[]): Record<string, EvoAssetGroup[]>{
   return {
     all,
     active:all.filter(r=>evoListCategory(r)==='todo'),
@@ -72,9 +72,9 @@ function evoHomeBuckets(all){
     rolled_back:all.filter(r=>r.p?.status==='rolled_back')
   };
 }
-function evoHomeSummaryHTML(){
+function evoHomeSummaryHTML(): string{
   const groups=evoHomeBuckets(evoUnifiedRows());
-  const stats=[
+  const stats: Array<[string, string, number, string]>=[
     ['alert','待处理问题',groups.active.length,'warn'],
     ['refresh','迭代中',groups.doing.length,'accent'],
     ['arrow-up','已发布',evoAllProposals().filter(p=>p.status==='released').length,'success']
@@ -86,14 +86,14 @@ function evoHomeSummaryHTML(){
 }
 const EVO_TASK_SECTIONS=[['tasks','改进任务'],['released','近期发布'],['rolled_back','回滚记录']];
 const EVO_TASK_STATUSES=[['all','全部状态'],['active','待处理'],['doing','迭代中'],['released','已发布'],['rolled_back','已回滚']];
-function evoHomeSectionRows(all){
+function evoHomeSectionRows(all: EvoAssetGroup[]): EvoAssetGroup[]{
   return evo.list.section==='released'||evo.list.section==='rolled_back'?all.flatMap(group=>group.proposals
     .filter(p=>p.status===evo.list.section).map(p=>({
-      key:`proposal:${p.id}`,history:true,p,asset:p,
-      r:group.issues.find(r=>r.f.id===p.findingId||r.f.proposalId===p.id)
+      key:`proposal:${p.id}`,history:true,p,asset:p,issues:[],proposals:[p],queue:[],
+      r:group.issues.find(r=>r.f.id===p.findingId||r.f.proposalId===p.id)||null
     }))):evoHomeBuckets(all)[evo.list.status]||all;
 }
-function evoHomeListHTML(all){
+function evoHomeListHTML(all: EvoAssetGroup[]): string{
   const q=(evo.list.q||'').trim().toLocaleLowerCase();
   const list=evoHomeSectionRows(all).filter(row=>{
     const workflows=evoFindingWorkflows(row.r?.f);
@@ -101,10 +101,10 @@ function evoHomeListHTML(all){
       (!q||[evoHomeProblem(row),row.r?.title,row.asset.assetName,row.p?.title,row.p?.review?.changes?.[0]?.title,...workflows.map(w=>w.name)]
         .some(v=>String(v||'').toLocaleLowerCase().includes(q)));
   });
-  const needsAttention=r=>r.p?.watch?.status==='degraded'||r.p?.summary?.regressed>0;
-  const priority={todo:0,doing:1,done:2};
-  const impact=r=>r.r?.f.triage?.score||0;
-  const newest=(a,b)=>(Date.parse(evoHomeUpdated(b))||0)-(Date.parse(evoHomeUpdated(a))||0);
+  const needsAttention=(r: EvoAssetGroup)=>r.p?.watch?.status==='degraded'||(r.p?.summary?.regressed||0)>0;
+  const priority: Record<string, number>={todo:0,doing:1,done:2};
+  const impact=(r: EvoAssetGroup)=>r.r?.f.triage?.score||0;
+  const newest=(a: EvoAssetGroup, b: EvoAssetGroup)=>(Date.parse(evoHomeUpdated(b))||0)-(Date.parse(evoHomeUpdated(a))||0);
   list.sort(evo.list.sort==='recent'||evo.list.section&&evo.list.section!=='tasks'?
     newest:(a,b)=>Number(needsAttention(b))-Number(needsAttention(a))||
     impact(b)-impact(a)||priority[evoListCategory(a)]-priority[evoListCategory(b)]||newest(a,b));
@@ -117,7 +117,7 @@ function evoHomeListHTML(all){
   const columns=rows?'<div class="evo-home-columns" aria-hidden="true"><span>问题 / 关联 LOOP</span><span>改动摘要</span><span>当前阶段</span><span>更新</span></div>':'';
   return `<section id="evoUnifiedList" class="evo-home-list" aria-label="任务记录">${columns}${rows||empty}</section>${pager}`;
 }
-function evoHomeTasksHTML(all){
+function evoHomeTasksHTML(all: EvoAssetGroup[]): string{
   if(!all.length)return evoHomeEmptyHTML();
   const section=evo.list.section||'tasks';
   const workflows=[...new Map(all.flatMap(group=>group.issues.flatMap(r=>evoFindingWorkflows(r.f))).map(w=>[w.id,w])).values()];
@@ -134,7 +134,7 @@ function evoHomeTasksHTML(all){
     </div>
     <div id="evoHomeResults">${evoHomeListHTML(all)}</div>`;
 }
-function evoHomeHTML(){
+function evoHomeHTML(): string{
   if(typeof evoSOPIsEnabledView==='function'&&evoSOPIsEnabledView())return evoSOPHomeHTML();
   const all=evoUnifiedRows();
   const backToSOP=Array.isArray(evo.overview?.sops)?'<div class="evo-sop-mode-banner"><button type="button" class="kb-btn quiet small" data-evo-sop-mode="sop">‹ 返回 LOOP 进化列表</button></div>':'';
@@ -144,28 +144,29 @@ function evoHomeHTML(){
     <section id="evoWorkspaceTasks" class="evo-workspace-tasks" aria-label="改进任务">${evoHomeTasksHTML(all)}</section>
   </div>`;
 }
-function evoUpdateHomeResults(){
+function evoUpdateHomeResults(): void{
   const results=$('#evoHomeResults');
   if(!results)return;
   results.innerHTML=evoHomeListHTML(evoUnifiedRows());
-  window.AgentFlowHarnessIcons?.hydrate(results);
+  window.AgentFlowHarnessIcons?.hydrate?.(results);
 }
-function evoUpdateWorkspaceTasks(){
+function evoUpdateWorkspaceTasks(): void{
   const tasks=$('#evoWorkspaceTasks');
   if(!tasks)return;
-  const key=tasks.contains(document.activeElement)?document.activeElement.dataset.evoKey:'';
+  const active=document.activeElement as HTMLElement | null;
+  const key=active&&tasks.contains(active)?active.dataset.evoKey:'';
   tasks.innerHTML=evoHomeTasksHTML(evoUnifiedRows());
-  window.AgentFlowHarnessIcons?.hydrate(tasks);
-  if(key)tasks.querySelector(`[data-evo-key="${CSS.escape(key)}"]`)?.focus({preventScroll:true});
+  window.AgentFlowHarnessIcons?.hydrate?.(tasks);
+  if(key)tasks.querySelector<HTMLElement>(`[data-evo-key="${CSS.escape(key)}"]`)?.focus({preventScroll:true});
 }
 document.addEventListener('click',event=>{
-  const button=event.target.closest?.('[data-evo-home-check],[data-evo-home-runs]');
+  const button=(event.target as Element | null)?.closest?.<HTMLButtonElement>('[data-evo-home-check],[data-evo-home-runs]');
   if(!button||button.disabled||!evoActive())return;
-  if(button.hasAttribute('data-evo-home-check'))return evoDiagnose(button);
+  if(button.hasAttribute('data-evo-home-check')){evoDiagnose(button);return}
   switchView('runs');
 });
 
-function evoSOPDetectionHTML(){
+function evoSOPDetectionHTML(): string{
   const setting=evo.overview?.sopDetection;
   return `<form id="evoSOPDetection" class="evo-sop-detection kb-panel" aria-label="LOOP 自动检测设置">
     <label class="evo-sop-setting">
@@ -179,35 +180,35 @@ function evoSOPDetectionHTML(){
     <footer><span data-evo-detection-status role="status"></span><button type="submit" class="kb-btn small" disabled>保存</button></footer>
   </form>`;
 }
-function evoBindSOPDetection(form){
+function evoBindSOPDetection(form: HTMLFormElement | null): void{
   if(!form)return;
-  const pid=evo.projectId,setting=evo.overview?.sopDetection||{},enabled=form.elements?.enabled||form.querySelector('[name="enabled"]');
+  const pid=evo.projectId,setting=evo.overview?.sopDetection||{},enabled=(form.elements?.namedItem('enabled') as HTMLInputElement | null)||form.querySelector<HTMLInputElement>('[name="enabled"]');
   if(!enabled)return;
-  const model=form.querySelector('[data-feature-model]'),submit=form.querySelector('[type=submit]');
-  const status=form.querySelector('[data-evo-detection-status]');
-  const picker=form.querySelector('.evo-sop-model');
+  const model=form.querySelector<HTMLInputElement | HTMLSelectElement>('[data-feature-model]'),submit=form.querySelector<HTMLButtonElement>('[type=submit]');
+  const status=form.querySelector<HTMLElement>('[data-evo-detection-status]');
+  const picker=form.querySelector<HTMLFieldSetElement>('.evo-sop-model');
   let changed=false,pending=false;
   const refresh=()=>{
-    picker.disabled=pending||!enabled.checked;
-    submit.disabled=pending||!changed||(enabled.checked&&!model?.value);
+    if(picker)picker.disabled=pending||!enabled.checked;
+    if(submit)submit.disabled=pending||!changed||(enabled.checked&&!model?.value);
   };
-  enabled.onchange=()=>{changed=true;status.textContent='';refresh()};
+  enabled.onchange=()=>{changed=true;if(status)status.textContent='';refresh()};
   window.AgentFlowAssistantModels?.bindFeaturePicker(picker,{
-    model:setting.model||'',keepSaved:true,onChange:()=>{changed=true;status.textContent='';refresh()}
+    model:setting.model||'',keepSaved:true,onChange:()=>{changed=true;if(status)status.textContent='';refresh()}
   })?.then(refresh);
   form.onsubmit=async event=>{
     event.preventDefault();
-    if(submit.disabled||pid!==evoProjectId())return;
+    if(submit?.disabled||pid!==evoProjectId())return;
     pending=true;refresh();enabled.disabled=true;
     try{
-      const next=await api(`/api/evolution/sop-detection?projectId=${encodeURIComponent(pid)}`,{
+      const next=await api<{ enabled?: boolean; model?: string }>(`/api/evolution/sop-detection?projectId=${encodeURIComponent(pid||'')}`,{
         method:'PUT',body:JSON.stringify({enabled:enabled.checked,model:model?.value||''})
       });
       if(!form.isConnected||pid!==evoProjectId())return;
-      evo.overview.sopDetection=next;
-      changed=false;status.textContent='已保存';enabled.checked=next.enabled;
+      if(evo.overview)evo.overview.sopDetection=next;
+      changed=false;if(status)status.textContent='已保存';enabled.checked=!!next.enabled;
     }catch(err){
-      if(form.isConnected)status.textContent=err.message;
+      if(form.isConnected&&status)status.textContent=(err as Error).message;
     }finally{
       pending=false;enabled.disabled=false;refresh();
     }
