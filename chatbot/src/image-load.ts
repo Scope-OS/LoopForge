@@ -1,5 +1,12 @@
+export type ImageLoadStatus = "loading" | "loaded" | "error";
+
+export interface ImageElementLike {
+  complete?: boolean;
+  naturalWidth: number;
+}
+
 /** Cache-busting URL for the nth reload; data:/blob: sources are reused as-is. */
-export function retryImageURL(url, attempt) {
+export function retryImageURL(url: string, attempt: number): string {
   if (!url || !attempt || /^(data|blob):/i.test(url)) return url;
   const hashAt = url.indexOf("#");
   const base = hashAt === -1 ? url : url.slice(0, hashAt);
@@ -9,7 +16,7 @@ export function retryImageURL(url, attempt) {
 }
 
 /** Status for an <img> that may have finished (e.g. from cache) before React attached handlers. */
-export function initialImageStatus(img) {
+export function initialImageStatus(img?: ImageElementLike | null): ImageLoadStatus {
   if (!img?.complete) return "loading";
   return img.naturalWidth > 0 ? "loaded" : "error";
 }
@@ -22,11 +29,14 @@ export const imageAutoRetries = 2;
  * transcript, so the first attachment fetch can still 404. Retry those a couple
  * of times instead of asking the user to refresh the page.
  */
-export function shouldAutoRetryImage(status, attempt) {
+export function shouldAutoRetryImage(
+  status: ImageLoadStatus | string,
+  attempt: number,
+): boolean {
   return status === "error" && attempt < imageAutoRetries;
 }
 
 /** Backoff before the attempt-th silent reload, in ms. */
-export function imageRetryDelay(attempt) {
+export function imageRetryDelay(attempt: number): number {
   return 500 * (attempt + 1);
 }

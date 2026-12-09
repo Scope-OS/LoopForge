@@ -5,7 +5,36 @@ export const MENU_GAP = 8;
 export const MENU_MAX_HEIGHT = 360;
 export const MENU_WIDTH = 300;
 
-export function intersectRects(a, b) {
+export interface RectBounds {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+}
+
+export interface AnchorRect extends RectBounds {
+  width: number;
+  height: number;
+}
+
+export type MenuSide = "above" | "below";
+
+export interface PlaceMenuOptions {
+  margin?: number;
+  gap?: number;
+  maxHeight?: number;
+}
+
+export interface MenuPlacement {
+  side: MenuSide;
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  maxHeight: number;
+}
+
+export function intersectRects(a: RectBounds, b: RectBounds): RectBounds {
   return {
     top: Math.max(a.top, b.top),
     left: Math.max(a.left, b.left),
@@ -15,7 +44,10 @@ export function intersectRects(a, b) {
 }
 
 /** Vertical room is the viewport cut by clipping ancestors; horizontal room is the viewport. */
-export function availableBounds(viewport, clips = []) {
+export function availableBounds(
+  viewport: RectBounds,
+  clips: ReadonlyArray<RectBounds> = [],
+): RectBounds {
   const clipped = clips.reduce(intersectRects, viewport);
   return {
     top: clipped.top,
@@ -26,7 +58,10 @@ export function availableBounds(viewport, clips = []) {
 }
 
 /** False once the trigger has scrolled out of the visible area. */
-export function anchorVisible(anchorRect, bounds) {
+export function anchorVisible(
+  anchorRect: AnchorRect,
+  bounds: RectBounds,
+): boolean {
   return (
     anchorRect.width > 0 &&
     anchorRect.height > 0 &&
@@ -43,17 +78,21 @@ export function anchorVisible(anchorRect, bounds) {
  * (used while searching so the menu does not jump).
  */
 export function placeMenu(
-  anchorRect,
-  bounds,
-  naturalHeight,
+  anchorRect: AnchorRect,
+  bounds: RectBounds,
+  naturalHeight: number,
   width = MENU_WIDTH,
-  keepSide = null,
-  { margin = MENU_MARGIN, gap = MENU_GAP, maxHeight = MENU_MAX_HEIGHT } = {},
-) {
+  keepSide: MenuSide | null = null,
+  {
+    margin = MENU_MARGIN,
+    gap = MENU_GAP,
+    maxHeight = MENU_MAX_HEIGHT,
+  }: PlaceMenuOptions = {},
+): MenuPlacement {
   const above = Math.max(0, anchorRect.top - bounds.top - gap - margin);
   const below = Math.max(0, bounds.bottom - anchorRect.bottom - gap - margin);
   const wanted = Math.max(0, Math.min(naturalHeight, maxHeight));
-  const side =
+  const side: MenuSide =
     keepSide === "above" || keepSide === "below"
       ? keepSide
       : above >= wanted || above >= below

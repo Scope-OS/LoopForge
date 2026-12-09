@@ -1,4 +1,30 @@
-const levels = {
+export type EffortLevelId =
+  | "none"
+  | "thinking"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max"
+  | "ultra"
+  | "ultracode";
+
+export interface EffortMetadata {
+  label: string;
+  icon: string;
+  detail: string;
+}
+
+export interface EffortOption extends EffortMetadata {
+  id: EffortLevelId | "";
+}
+
+export interface EffortModelLike {
+  efforts?: ReadonlyArray<string> | null;
+}
+
+const levels: Record<EffortLevelId, EffortMetadata> = {
   none: { label: "关闭", icon: "sparkles", detail: "不使用额外推理。" },
   thinking: { label: "开启", icon: "brain", detail: "开启思考模式。" },
   minimal: { label: "最低", icon: "effort-low", detail: "只做最少推理，优先尽快返回。" },
@@ -11,17 +37,24 @@ const levels = {
   ultracode: { label: "极致", icon: "effort-max", detail: "使用模型的 ultracode 思考强度，耗时可能更长。" },
 };
 
-export function modelEffort(model, value) {
-  return model?.efforts?.includes(value) ? value : "";
+function isKnownEffort(value: unknown): value is EffortLevelId {
+  return typeof value === "string" && Object.hasOwn(levels, value);
 }
 
-export function knownEffort(value) {
-  return typeof value === "string" && Object.hasOwn(levels, value) ? value : "";
+export function modelEffort(
+  model?: EffortModelLike | null,
+  value?: string | null,
+): string {
+  return typeof value === "string" && model?.efforts?.includes(value) ? value : "";
 }
 
-export function effortOptions(model) {
+export function knownEffort(value: unknown): EffortLevelId | "" {
+  return isKnownEffort(value) ? value : "";
+}
+
+export function effortOptions(model?: EffortModelLike | null): EffortOption[] {
   return [
     { id: "", label: "默认", icon: "sparkles", detail: "使用当前模型的默认思考强度。" },
-    ...(model?.efforts || []).filter(knownEffort).map((id) => ({ id, ...levels[id] })),
+    ...(model?.efforts || []).filter(isKnownEffort).map((id) => ({ id, ...levels[id] })),
   ];
 }

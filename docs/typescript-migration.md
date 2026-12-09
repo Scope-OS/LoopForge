@@ -151,3 +151,8 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/local-id.js` | `chatbot/src/local-id.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 leaf utility |
 | `chatbot/src/title-reveal.js` | `chatbot/src/title-reveal.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 leaf utility |
 | `chatbot/src/artifact-autoreveal.js` | `chatbot/src/artifact-autoreveal.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 leaf utility |
+| `chatbot/src/image-load.js` | `chatbot/src/image-load.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 leaf utility |
+| `chatbot/src/menu-placement.js` | `chatbot/src/menu-placement.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 leaf utility |
+| `chatbot/src/composer-preferences.js` | `chatbot/src/composer-preferences.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 leaf hook/storage utility |
+| `chatbot/src/effort.js` | `chatbot/src/effort.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 leaf utility |
+| `chatbot/src/mentions.js` | `chatbot/src/mentions.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 leaf utility |

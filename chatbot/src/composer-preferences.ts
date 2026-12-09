@@ -2,7 +2,14 @@ import { useRef, useState } from "react";
 
 const prefix = "loopforge.assistant.";
 
-export function readComposerPreference(name) {
+export type ComposerOptionsRecord = Record<string, unknown>;
+
+export interface ComposerOptionsStore {
+  readOptions: (scope: string) => ComposerOptionsRecord;
+  saveOptions: (scope: string, value: ComposerOptionsRecord | null) => void;
+}
+
+export function readComposerPreference(name: string): string | null {
   try {
     return localStorage.getItem(prefix + name);
   } catch {
@@ -10,7 +17,10 @@ export function readComposerPreference(name) {
   }
 }
 
-export function writeComposerPreference(name, value) {
+export function writeComposerPreference(
+  name: string,
+  value: string | null,
+): boolean {
   try {
     if (value === null) localStorage.removeItem(prefix + name);
     else localStorage.setItem(prefix + name, value);
@@ -22,22 +32,29 @@ export function writeComposerPreference(name, value) {
 
 // Each conversation or draft has its own key. Keep choices in memory when
 // browser storage is unavailable so switching away still preserves them.
-export function useComposerOptions(userId) {
-  const unsaved = useRef(new Map());
+export function useComposerOptions(
+  userId?: string | number | null,
+): ComposerOptionsStore {
+  const unsaved = useRef<Map<string, string>>(new Map());
   const [, refresh] = useState(0);
-  const keyFor = (scope) => `conversation.${userId}.${scope}`;
+  const keyFor = (scope: string): string => `conversation.${userId}.${scope}`;
 
-  function readOptions(scope) {
+  function readOptions(scope: string): ComposerOptionsRecord {
     if (userId == null) return {};
     const key = keyFor(scope);
     try {
-      return JSON.parse(unsaved.current.get(key) ?? readComposerPreference(key)) || {};
+      const raw = unsaved.current.get(key) ?? readComposerPreference(key);
+      if (raw == null) return {};
+      return (JSON.parse(raw) as ComposerOptionsRecord | null) || {};
     } catch {
       return {};
     }
   }
 
-  function saveOptions(scope, value) {
+  function saveOptions(
+    scope: string,
+    value: ComposerOptionsRecord | null,
+  ): void {
     if (userId == null) return;
     const key = keyFor(scope);
     if (writeComposerPreference(key, value === null ? null : JSON.stringify(value)))
