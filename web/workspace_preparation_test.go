@@ -21,7 +21,7 @@ const workspaceRequest=()=>new Promise(resolve=>completePoll=resolve);
 const runId='test';
 let retryAction;const setTimeout=fn=>{retryAction=fn;return 2},clearTimeout=()=>{};
 const setInterval=()=>1,clearInterval=()=>{};
-eval(source.slice(source.indexOf('  async function refreshEnvironment('),source.indexOf('  let currentInfo=')));
+eval(source.slice(source.indexOf('async function refreshEnvironment('),source.indexOf('let currentInfo =')));
 (async()=>{
  const preparation=prepareEnvironment();
  assert.equal(preparingEnvironment,true);

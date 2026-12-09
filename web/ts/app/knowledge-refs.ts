@@ -1,7 +1,38 @@
 // Both the SOP editor / run modal and the conversation composer use the same selection UI.
-window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save) {
-  const getRefId = r => String(r?.connectorId || r?.mcpServerId || '').trim();
-  const parseSourceDisplay = (rawName, rawId) => {
+interface KnowledgeReferenceOption {
+  id: string;
+  name?: string;
+  typeName?: string;
+  scoped?: boolean;
+  missing?: boolean;
+}
+
+interface KnowledgeSubSource {
+  id: string;
+  name?: string;
+}
+
+interface KnowledgeReaderError {
+  error: string;
+}
+
+type KnowledgeRefReaderResult = KnowledgeRefInput | KnowledgeReaderError | null;
+
+function knowledgeRefErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object' && 'message' in err) {
+    return String((err as { message?: unknown }).message ?? '');
+  }
+  return '';
+}
+
+window.editKnowledgeRefs = async function editKnowledgeRefs(
+  project: string,
+  refs: KnowledgeRefInput[] | null | undefined,
+  save: (nextRefs: KnowledgeRefInput[]) => Promise<void> | void,
+): Promise<void> {
+  const getRefId = (r: KnowledgeRefInput | null | undefined): string => String(r?.connectorId || r?.mcpServerId || '').trim();
+  const parseSourceDisplay = (rawName: string | undefined, rawId: string): { name: string; space: string } => {
     const text = String(rawName || rawId || '').trim();
     const m = text.match(/^\[([^\]]+)\]\s*(.+)$/);
     if (m) return { name: m[2].trim(), space: m[1].trim() };
@@ -49,8 +80,8 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
   document.body.append(dialog);
   dialog.showModal();
 
-  const readers = [];
-  const load = async path => {
+  const readers: Array<(silent: boolean) => KnowledgeRefReaderResult> = [];
+  const load = async (path: string): Promise<unknown> => {
     const sep = project ? (path.includes('?') ? '&' : '?') + 'projectId=' + encodeURIComponent(project) : '';
     const response = await fetch(path + sep);
     if (!response.ok) throw new Error('知识库列表加载失败');
@@ -60,8 +91,8 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
   const refreshApplyState = () => {
     let valid = true;
     for (const read of readers) {
-      const state = read(true);
-      if (state && state.error) {
+      const refState = read(true);
+      if (refState && 'error' in refState) {
         valid = false;
         break;
       }
@@ -72,10 +103,12 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
   try {
     status.textContent = '正在加载你的知识库连接器…';
     const rawOptions = await load('/api/knowledge/reference-options');
-    const options = Array.isArray(rawOptions) ? [...rawOptions] : [];
+    const options: KnowledgeReferenceOption[] = Array.isArray(rawOptions)
+      ? [...(rawOptions as KnowledgeReferenceOption[])]
+      : [];
     for (const ref of (refs || [])) {
       const rid = getRefId(ref);
-      if (rid && !options.some(s => s.id === rid)) {
+      if (rid && !options.some((s) => s.id === rid)) {
         options.push({ id: rid, name: rid + lfT('（已失效或无权限）', ' (expired or unauthorized)'), missing: true });
       }
     }
@@ -90,7 +123,7 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
       srvTitle.className = 'kr-service-title';
       const enabled = document.createElement('input');
       enabled.type = 'checkbox';
-      const previous = (refs || []).find(r => getRefId(r) === s.id);
+      const previous = (refs || []).find((r) => getRefId(r) === s.id);
       enabled.checked = !!previous;
       srvTitle.dataset.i18nData = '';
       srvTitle.append(enabled, document.createTextNode(s.name || s.id));
@@ -149,14 +182,14 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
       list.append(card);
 
       const selectedSet = () => new Set(
-        sourcesInput.value.split(/[,，]/).map(x => x.trim()).filter(Boolean)
+        sourcesInput.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
       );
 
       const syncChoiceUI = () => {
         const ids = selectedSet();
-        choices.querySelectorAll('.kr-source-row').forEach(row => {
-          const cb = row.querySelector('input[type="checkbox"]');
-          const on = ids.has(row.dataset.sourceId);
+        choices.querySelectorAll<HTMLElement>('.kr-source-row').forEach((row) => {
+          const cb = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
+          const on = ids.has(row.dataset.sourceId || '');
           if (cb) cb.checked = on;
           row.classList.toggle('selected', on);
         });
@@ -188,8 +221,8 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
           try {
             const response = await fetch(`/api/knowledge/connectors/${encodeURIComponent(s.id)}/sources`);
             if (!response.ok) throw new Error('子知识库列表加载失败');
-            const available = await response.json();
-            const items = Array.isArray(available) ? available : [];
+            const available: unknown = await response.json();
+            const items: KnowledgeSubSource[] = Array.isArray(available) ? (available as KnowledgeSubSource[]) : [];
             choices.innerHTML = '';
             if (!items.length) {
               choices.innerHTML = '<div class="kr-source-row"><span class="kr-source-meta">该连接器未返回可细分列表，可改选「全部来源」</span></div>';
@@ -230,7 +263,7 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
             errRow.className = 'kr-source-row';
             const errMeta = document.createElement('span');
             errMeta.className = 'kr-source-meta';
-            errMeta.textContent = e?.message || '子知识库列表加载失败';
+            errMeta.textContent = knowledgeRefErrorMessage(e) || '子知识库列表加载失败';
             errRow.append(errMeta);
             choices.append(errRow);
           }
@@ -243,7 +276,7 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
       mode.addEventListener('change', update);
       update();
 
-      readers.push(silent => {
+      readers.push((silent: boolean) => {
         if (!enabled.checked) return null;
         if (s.missing) {
           if (silent) return { error: '请移除已失效连接器' };
@@ -285,7 +318,7 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
       status.className = 'kr-status';
       status.textContent = '正在校验并保存…';
       try {
-        const nextRefs = readers.map(read => read(false)).filter(Boolean);
+        const nextRefs = readers.map((read) => read(false)).filter((ref): ref is KnowledgeRefInput => ref !== null);
         const sep = project ? '?projectId=' + encodeURIComponent(project) : '';
         const response = await fetch('/api/knowledge/reference-check' + sep, {
           method: 'POST',
@@ -293,19 +326,19 @@ window.editKnowledgeRefs = async function editKnowledgeRefs(project, refs, save)
           body: JSON.stringify({ knowledgeRefs: nextRefs }),
         });
         if (!response.ok) {
-          const errPayload = await response.json().catch(() => ({}));
+          const errPayload = await response.json().catch(() => ({})) as { error?: string };
           throw new Error(errPayload.error || '引用校验失败');
         }
         await save(nextRefs);
         dialog.close();
       } catch (e) {
         status.className = 'kr-status error';
-        status.textContent = e.message;
+        status.textContent = knowledgeRefErrorMessage(e);
         refreshApplyState();
       }
     };
   } catch (e) {
     status.className = 'kr-status error';
-    status.textContent = e.message;
+    status.textContent = knowledgeRefErrorMessage(e);
   }
 };

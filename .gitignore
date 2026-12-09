@@ -38,6 +38,10 @@ web/native-chat/
 /web/app/revisions.js
 /web/app/run-activation.js
 /web/app/notification-editor.js
+/web/i18n.js
+/web/i18n-en.js
+/web/vscode.js
+/web/app/knowledge-refs.js
 __pycache__/
 *.pyc
 .venv/

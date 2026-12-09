@@ -274,3 +274,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `web/app/revisions.js` | `web/ts/app/revisions.ts` | `/web/app/revisions.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 2 revision history modal, diff, and MCP import helpers |
 | `web/app/run-activation.js` | `web/ts/app/run-activation.ts` | `/web/app/run-activation.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 2 async run activation and workspace restore poller |
 | `web/app/notification-editor.js` | `web/ts/app/notification-editor.ts` | `/web/app/notification-editor.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 2 shared Bot notification editor for LOOPs & schedules |
+| `web/i18n.js` | `web/ts/i18n.ts` | `/web/i18n.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 runtime DOM translation and language switcher |
+| `web/i18n-en.js` | `web/ts/i18n-en.ts` | `/web/i18n-en.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 English translation dictionaries |
+| `web/vscode.js` | `web/ts/vscode.ts` | `/web/vscode.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 VS Code Web workbench bootstrapper & toolbar; updated `web/workspace_preparation_test.go` slice spacing |
+| `web/app/knowledge-refs.js` | `web/ts/app/knowledge-refs.ts` | `/web/app/knowledge-refs.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 personal knowledge connector picker (also imported by `chatbot/src/`) |

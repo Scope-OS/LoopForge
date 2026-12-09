@@ -5,7 +5,7 @@
   const root = document.documentElement;
   const lang = root.dataset.lang === 'en' ? 'en' : 'zh';
   window.lfLang = () => lang;
-  window.lfSetLang = next => {
+  window.lfSetLang = (next?: string) => {
     const value = next === 'en' ? 'en' : 'zh';
     const current = root.dataset.lang === 'en' ? 'en' : 'zh';
     if (value === current || root.classList.contains('lang-leaving')) return;
@@ -13,9 +13,9 @@
     try { localStorage.setItem('loopforge.lang', value); } catch { /* A blocked store keeps the previous language after reload. */ }
     // Pages that hold unsaved input (the login form) stash it before the reload.
     try { window.dispatchEvent(new Event('loopforge:lang-leave')); } catch { /* Listeners must not block the switch. */ }
-    const groups = [...document.querySelectorAll('.lang-switch')];
+    const groups = [...document.querySelectorAll<HTMLElement>('.lang-switch')];
     for (const group of groups) {
-      group.querySelectorAll('[data-lang-value]').forEach(btn => {
+      group.querySelectorAll<HTMLElement>('[data-lang-value]').forEach((btn) => {
         const on = btn.dataset.langValue === value;
         btn.classList.toggle('active', on);
         btn.setAttribute('aria-checked', String(on));
@@ -27,25 +27,26 @@
     root.classList.add('lang-leaving');
     let done = false;
     const finish = () => { if (!done) { done = true; location.reload(); } };
-    const indicator = groups.find(group => group.getClientRects().length)?.querySelector(':scope > [data-sliding-indicator]');
+    const indicator = groups.find((group) => group.getClientRects().length)?.querySelector(':scope > [data-sliding-indicator]');
     if (indicator) {
-      indicator.addEventListener('transitionend', event => {
-        if (event.target === indicator && (event.propertyName === 'transform' || event.propertyName === 'width')) finish();
+      indicator.addEventListener('transitionend', (event: Event) => {
+        const te = event as TransitionEvent;
+        if (te.target === indicator && (te.propertyName === 'transform' || te.propertyName === 'width')) finish();
       });
     }
     setTimeout(finish, 560);
   };
-  window.lfT = (zh, en) => (lang === 'en' ? en : zh);
+  window.lfT = (zh: string, en?: string): string => (lang === 'en' ? (en as string) : zh);
 
-  function bindLangSwitch() {
+  function bindLangSwitch(): void {
     const current = root.dataset.lang === 'en' ? 'en' : 'zh';
-    document.querySelectorAll('.lang-switch').forEach(group => {
+    document.querySelectorAll<HTMLElement>('.lang-switch').forEach((group) => {
       if (current === 'en') group.setAttribute('aria-label', 'Language');
-      group.querySelectorAll('[data-lang-value]').forEach(btn => {
+      group.querySelectorAll<HTMLElement>('[data-lang-value]').forEach((btn) => {
         const on = btn.dataset.langValue === current;
         if (current === 'en') {
           const chinese = btn.dataset.langValue === 'zh';
-          if (chinese && btn.textContent.trim() === '中') btn.textContent = 'ZH';
+          if (chinese && btn.textContent?.trim() === '中') btn.textContent = 'ZH';
           btn.setAttribute('aria-label', chinese ? 'Chinese' : 'English');
         }
         btn.classList.toggle('active', on);
@@ -53,16 +54,16 @@
         btn.tabIndex = on ? 0 : -1;
         if (btn.dataset.langBound) return;
         btn.dataset.langBound = '1';
-        btn.addEventListener('click', () => window.lfSetLang(btn.dataset.langValue));
+        btn.addEventListener('click', () => window.lfSetLang?.(btn.dataset.langValue));
       });
       if (!group.dataset.langKeys) {
         group.dataset.langKeys = '1';
-        group.addEventListener('keydown', event => {
+        group.addEventListener('keydown', (event: KeyboardEvent) => {
           if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          const buttons = [...group.querySelectorAll('[data-lang-value]')];
+          const buttons = [...group.querySelectorAll<HTMLElement>('[data-lang-value]')];
           if (!buttons.length) return;
           event.preventDefault();
-          const index = Math.max(0, buttons.findIndex(btn => btn.classList.contains('active')));
+          const index = Math.max(0, buttons.findIndex((btn) => btn.classList.contains('active')));
           const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
           buttons[nextIndex].focus();
           buttons[nextIndex].click();
@@ -71,7 +72,7 @@
       window.AgentFlowSlidingTabs?.mount(group, { activeSelector: '.active', auto: true, compact: true, cacheKey: group.id || 'lang-switch' });
     });
   }
-  function finishLangEnter() {
+  function finishLangEnter(): void {
     if (!root.classList.contains('lang-enter')) return;
     try { sessionStorage.removeItem('loopforge.lang.motion'); } catch { /* The flag only skips the splash on the next load. */ }
     const shell = document.querySelector('.app-shell, .login-card');
@@ -79,13 +80,14 @@
     requestAnimationFrame(() => requestAnimationFrame(() => {
       root.classList.add('lang-shown');
       if (!shell) { clear(); return; }
-      shell.addEventListener('transitionend', event => {
-        if (event.target === shell && event.propertyName === 'opacity') clear();
+      shell.addEventListener('transitionend', (event: Event) => {
+        const te = event as TransitionEvent;
+        if (te.target === shell && te.propertyName === 'opacity') clear();
       });
       setTimeout(clear, 700);
     }));
   }
-  function startLangMotion() {
+  function startLangMotion(): void {
     bindLangSwitch();
     finishLangEnter();
   }
@@ -94,26 +96,26 @@
 
   if (lang !== 'en') return;
 
-  const fragmentsDict = window.LF_I18N_EN || {};
-  const dict = {...window.LF_I18N_EXACT_EN, ...fragmentsDict};
+  const fragmentsDict: Record<string, string> = window.LF_I18N_EN || {};
+  const dict: Record<string, string> = { ...window.LF_I18N_EXACT_EN, ...fragmentsDict };
   const HAN = /[\u3400-\u9fff\u300c\u300d\uff0c\u3002\uff1a\uff08\uff09\u3001\uff1b\uff01\uff1f]/;
   const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT']);
   const SKIP_SEL = '[data-i18n-skip],.monaco-editor,.xterm,.log-line,.run-log,.markdown-body,[contenteditable="true"]';
   // User-authored text only gets whole-string dictionary hits, never fragment
   // rewrites, so a sentence typed by a person is not turned into mixed prose.
   const DATA_SEL = '[data-i18n-data],.ai-user-bubble,.ai-think-body,.collab-process-body,.collab-list-item,.issue-title-cell b,#issueDetailTitle,.detail-desc,.comment-row p';
-  const ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip', 'data-tooltip'];
+  const ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip', 'data-tooltip'] as const;
   // data-i18n-data-attrs="aria-label title" marks only those attributes as
   // user data, for an element whose own copy must still be translated (a card
   // labelled with the asset name it shows).
-  const dataAttr = (el, name) => !!el.closest(DATA_SEL) || (el.getAttribute('data-i18n-data-attrs') || '').split(/\s+/).includes(name);
+  const dataAttr = (el: Element, name: string): boolean => !!el.closest?.(DATA_SEL) || (el.getAttribute?.('data-i18n-data-attrs') || '').split(/\s+/).includes(name);
   // data-i18n-skip-attrs="title" leaves those attributes untouched: the page
   // already wrote them in the active language around a name people typed.
-  const skipAttr = (el, name) => (el.getAttribute('data-i18n-skip-attrs') || '').split(/\s+/).includes(name);
-  const fragmentKeys = Object.keys(fragmentsDict).filter(key => key.length > 1).sort((a, b) => b.length - a.length);
+  const skipAttr = (el: Element, name: string): boolean => (el.getAttribute('data-i18n-skip-attrs') || '').split(/\s+/).includes(name);
+  const fragmentKeys = Object.keys(fragmentsDict).filter((key) => key.length > 1).sort((a, b) => b.length - a.length);
   const fragmentHan = /[\u3400-\u9fff]/;
-  const groupFragments = keys => {
-    const groups = new Map();
+  const groupFragments = (keys: string[]): Map<string, string[]> => {
+    const groups = new Map<string, string[]>();
     for (const key of keys) {
       const candidates = groups.get(key[0]) || [];
       candidates.push(key);
@@ -122,16 +124,16 @@
     return groups;
   };
   const fragments = groupFragments(fragmentKeys);
-  const sentences = groupFragments(fragmentKeys.filter(key => key.length >= 6 && HAN.test(key)));
+  const sentences = groupFragments(fragmentKeys.filter((key) => key.length >= 6 && HAN.test(key)));
   // Keep the previous left-to-right, longest-match behavior without compiling
   // every dictionary phrase into one large regular expression.
-  function replaceFragments(text, groups, bounded) {
+  function replaceFragments(text: string, groups: Map<string, string[]>, bounded: boolean): string {
     let out = '';
     let previousEnd = 0;
     for (let i = 0; i < text.length; i++) {
       const candidates = groups.get(text[i]);
       if (!candidates || (bounded && i > 0 && fragmentHan.test(text[i - 1]))) continue;
-      const key = candidates.find(candidate => text.startsWith(candidate, i) &&
+      const key = candidates.find((candidate) => text.startsWith(candidate, i) &&
         (!bounded || !fragmentHan.test(text[i + candidate.length] || '')));
       if (!key) continue;
       out += text.slice(previousEnd, i) + fragmentsDict[key];
@@ -140,23 +142,30 @@
     }
     return previousEnd ? out + text.slice(previousEnd) : text;
   }
-  const punct = [[/，/g, ', '], [/。/g, '. '], [/：/g, ': '], [/；/g, '; '], [/、/g, ', '], [/！/g, '! '], [/？/g, '? '], [/（/g, ' ('], [/）/g, ') '], [/「|」/g, '"'], [/『|』/g, '"']];
+  const punct: ReadonlyArray<readonly [RegExp, string]> = [
+    [/，/g, ', '], [/。/g, '. '], [/：/g, ': '], [/；/g, '; '], [/、/g, ', '],
+    [/！/g, '! '], [/？/g, '? '], [/（/g, ' ('], [/）/g, ') '], [/「|」/g, '"'], [/『|』/g, '"'],
+  ];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const UNITS = {次: ['time', 'times'], 步: ['step', 'steps'], 轮: ['round', 'rounds'], 项: ['item', 'items'], 个: ['', ''], 台: ['', ''], 条: ['', ''], 篇: ['doc', 'docs']};
+  const UNITS: Record<string, readonly [string, string]> = {
+    次: ['time', 'times'], 步: ['step', 'steps'], 轮: ['round', 'rounds'], 项: ['item', 'items'],
+    个: ['', ''], 台: ['', ''], 条: ['', ''], 篇: ['doc', 'docs'],
+  };
   // Translate counted nouns before a fragment such as 个任务 can hide the number.
   // Only a count that stands apart from other Chinese text is UI copy ("3 个模型",
   // "每 10 次"). One inside a name such as "每 2 次重试的修复 LOOP（3 个模型）" is
   // what the user typed, and rewriting it would leave "Every 2 runs重试的修复…".
   const CJK = '[\\u3000-\\u303f\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]';
-  const counted = body => new RegExp(`(?<!${CJK}\\s*)${body}(?!\\s*${CJK})`, 'g');
-  const countedNouns = [
+  const counted = (body: string): RegExp => new RegExp(`(?<!${CJK}\\s*)${body}(?!\\s*${CJK})`, 'g');
+  type RegexRule = readonly [RegExp, string | ((substring: string, ...args: string[]) => string)];
+  const countedNouns: RegexRule[] = [
     [counted('(?:共\\s*)?(\\d+)\\s*个自定义模型'), (_, n) => `${n} custom model${n === '1' ? '' : 's'}`],
     [counted('(?:共\\s*)?(\\d+)\\s*个模型'), (_, n) => `${n} model${n === '1' ? '' : 's'}`],
     [counted('(?:共\\s*)?(\\d+)\\s*个任务'), (_, n) => `${n} task${n === '1' ? '' : 's'}`],
     [counted('每\\s*(\\d+)\\s*次'), (_, n) => `Every ${n} run${n === '1' ? '' : 's'}`],
     [/每\s*(\d+)\s*分钟/g, (_, n) => `Every ${n} min`],
   ];
-  const patterns = [
+  const patterns: RegexRule[] = [
     // LOOP trace detection summary (internal/runeval/sop_detection.go): the fixed
     // wording survives whole-string lookup, the count needs a pattern.
     [/发现\s*(\d+)\s*条运行轨迹问题/g, (_, n) => `Found ${n} run trace issue${n === '1' ? '' : 's'}`],
@@ -164,10 +173,10 @@
     [/第\s*(\d+)\s*步[，,]\s*共\s*(\d+)\s*步/g, (_, step, total) => `Step ${step} of ${total}`],
     [/第\s*(\d+)\s*(?:阶段|Stage)/g, 'Stage $1'],
     [/第\s*(\d+)\s*(?:轮|Round)/g, 'Round $1'],
-    [/ · (高|中|低) · /g, (_, p) => ` · ${{高: 'High', 中: 'Medium', 低: 'Low'}[p]} · `],
+    [/ · (高|中|低) · /g, (_, p) => ` · ${({ 高: 'High', 中: 'Medium', 低: 'Low' } as Record<string, string>)[p]} · `],
     [/入\s*(\d+)\s*\/\s*出\s*(\d+)/g, 'In $1 / Out $2'],
-    [/(\d{4})年(\d{1,2})月/g, (_, y, m) => `${MONTHS[m - 1] || m} ${y}`],
-    [/(^|[^\d])(\d{1,2})月(?![\u3400-\u9fff])/g, (_, pre, m) => pre + (MONTHS[m - 1] || m)],
+    [/(\d{4})年(\d{1,2})月/g, (_, y, m) => `${MONTHS[Number(m) - 1] || m} ${y}`],
+    [/(^|[^\d])(\d{1,2})月(?![\u3400-\u9fff])/g, (_, pre, m) => pre + (MONTHS[Number(m) - 1] || m)],
     [/共\s*(\d+)\s*(?=[A-Za-z])/g, '$1 '],
     [/Last\s*1\s*times?\s*·\s*/g, 'Last run · '],
     [/共\s*(\d+)\s*(条|个|项)/g, (_, n) => `${n} ${Number(n) === 1 ? 'item' : 'items'}`],
@@ -187,13 +196,13 @@
   const REF = '([^\\s：]+)';
   // Causes returned by the sharing path (internal/repo/catalog_sharing.go) when publishing a task
   // shares a referenced LOOP; names in quotes are user data and stay as written.
-  const shareCauses = [
+  const shareCauses: ReadonlyArray<readonly [RegExp, (...args: string[]) => string]> = [
     [/^共享 LOOP 只能使用已共享的沙箱$/, () => 'a shared LOOP can only use shared sandboxes'],
     [/^沙箱不属于当前项目且尚未共享$/, () => "its sandbox isn't in this project and isn't shared yet"],
     [/^角色 (".*") 不存在$/, (_, name) => `role ${name} doesn't exist`],
     [/^角色 (".*") 不属于当前项目且尚未共享$/, (_, name) => `role ${name} isn't in this project and isn't shared yet`],
   ];
-  const shareCause = cause => {
+  const shareCause = (cause: string): string => {
     for (const [re, rep] of shareCauses) if (re.test(cause)) return cause.replace(re, rep);
     return HAN.test(cause) ? translate(cause) : cause;
   };
@@ -201,11 +210,11 @@
   // writes itself or a name someone typed. Only the placeholders are product
   // copy; a name stays as typed even when it equals a dictionary key.
   const PLACEHOLDERS = new Set(['LoopForge 云端', '加载执行机器…', '执行机器加载失败', '由 Agent 选择', '任务运行环境']);
-  const placeholder = name => PLACEHOLDERS.has(name) && Object.prototype.hasOwnProperty.call(dict, name) ? dict[name] : name;
-  const nword = (n, one, many) => `${n} ${n === '1' ? one : many}`;
-  const spoke = (n, partial) => `${nword(n, 'person', 'people')} spoke${partial ? ', some earlier speakers were not recorded' : ''}`;
-  const CODEBUDDY_SITE_LABELS = { 国际站: 'International', 国内站: 'Mainland China', iOA: 'iOA' };
-  const wrapped = [
+  const placeholder = (name: string): string => PLACEHOLDERS.has(name) && Object.prototype.hasOwnProperty.call(dict, name) ? dict[name] : name;
+  const nword = (n: string, one: string, many: string): string => `${n} ${n === '1' ? one : many}`;
+  const spoke = (n: string, partial?: string): string => `${nword(n, 'person', 'people')} spoke${partial ? ', some earlier speakers were not recorded' : ''}`;
+  const CODEBUDDY_SITE_LABELS: Record<string, string> = { 国际站: 'International', 国内站: 'Mainland China', iOA: 'iOA' };
+  const wrapped: ReadonlyArray<readonly [RegExp, (...args: string[]) => string]> = [
     // First, so a cause ending in 不存在 etc. is not taken for a reference by the rules below.
     [new RegExp(`共享任务引用资产不可用：共享 ${REF} 失败：(.+?)(?=\\s*$)`), (_, ref, cause) => `${SHARED_REF}failed to share ${ref}: ${shareCause(cause)}`],
     [new RegExp(`共享任务引用资产不可用：${REF} 不存在或尚未共享(?=\\s*$)`), (_, ref) => `${SHARED_REF}${ref} doesn't exist or isn't shared yet`],
@@ -269,7 +278,7 @@
     [/^运行 (.+) 的「(.+)」节点在等待人工确认，帮我分析具体卡在哪里、原因是什么、需要谁做什么。$/, (_, run, node) => `Run ${run}, node “${node}”, is waiting for approval. Help me see where it is stuck, why, and who needs to do what.`],
   ];
   // Text before the wrapped error (a caller's own prefix) still goes through the usual passes.
-  function translateWrapped(text) {
+  function translateWrapped(text: string): string | null {
     for (const [re, rep] of wrapped) {
       const m = re.exec(text);
       if (!m) continue;
@@ -278,12 +287,12 @@
     }
     return null;
   }
-  const cache = new Map();
+  const cache = new Map<string, string>();
 
   // Labels added for product chrome. A requirement or role titled the same way
   // stays as typed; product surfaces still go through translate().
-  const productOnly = window.LF_I18N_PRODUCT_ONLY || {};
-  function translateExact(text) {
+  const productOnly: Record<string, boolean> = window.LF_I18N_PRODUCT_ONLY || {};
+  function translateExact(text: string): string {
     const trimmed = text && text.trim();
     if (!trimmed || Object.prototype.hasOwnProperty.call(productOnly, trimmed)) return text;
     return Object.prototype.hasOwnProperty.call(dict, trimmed) ? text.replace(trimmed, dict[trimmed]) : text;
@@ -291,14 +300,18 @@
 
   // Output of translateWrapped can still hold user names in Chinese. Writing it back to a text
   // node fires the observer again, and that second pass must not run the fragment rules over it.
-  const wrappedDone = new Set();
+  const wrappedDone = new Set<string>();
 
-  function translate(text) {
+  function applyRegexRule(input: string, [re, rep]: RegexRule): string {
+    return typeof rep === 'string' ? input.replace(re, rep) : input.replace(re, rep);
+  }
+
+  function translate(text: string): string {
     if (!text || !HAN.test(text) || wrappedDone.has(text)) return text;
     const hit = cache.get(text);
     if (hit !== undefined) return hit;
     const trimmed = text.trim();
-    let out;
+    let out: string;
     const whole = Object.prototype.hasOwnProperty.call(dict, trimmed) ? null : translateWrapped(text);
     if (whole !== null) {
       if (cache.size > 20000) { cache.clear(); wrappedDone.clear(); }
@@ -310,10 +323,10 @@
       out = text.replace(trimmed, dict[trimmed]);
     } else {
       out = text;
-      for (const [re, rep] of countedNouns) out = out.replace(re, rep);
+      for (const rule of countedNouns) out = applyRegexRule(out, rule);
       out = replaceFragments(out, fragments, true);
       if (HAN.test(out)) out = replaceFragments(out, sentences, false);
-      for (const [re, rep] of patterns) out = out.replace(re, rep);
+      for (const rule of patterns) out = applyRegexRule(out, rule);
     }
     if (out !== text) {
       for (const [re, rep] of punct) out = out.replace(re, rep);
@@ -328,23 +341,23 @@
   window.lfTranslate = translate;
   window.lfTranslateExact = translateExact;
 
-  function skipped(el) {
-    return !el || SKIP.has(el.tagName) || (el.closest && el.closest(SKIP_SEL));
+  function skipped(el: Element | null): boolean {
+    return !el || SKIP.has(el.tagName) || !!(el.closest && el.closest(SKIP_SEL));
   }
-  function translateText(node) {
+  function translateText(node: Node): void {
     const parent = node.parentElement;
-    if (skipped(parent)) return;
-    const text = node.nodeValue;
+    if (!parent || skipped(parent)) return;
+    const text = node.nodeValue ?? '';
     const inline = window.LF_I18N_INLINE_EN;
     const next = parent.closest(DATA_SEL) ? translateExact(text)
       : inline && Object.hasOwn(inline, text) ? inline[text] : translate(text);
     if (next !== node.nodeValue) node.nodeValue = next;
   }
-  function translateAttrs(el) {
+  function translateAttrs(el: Element): void {
     if (el.closest && el.closest(SKIP_SEL)) return;
     for (const name of ATTRS) {
-      if (el.getAttribute && skipAttr(el, name)) continue;
-      const value = el.getAttribute && el.getAttribute(name);
+      if (typeof el.getAttribute === 'function' && skipAttr(el, name)) continue;
+      const value = typeof el.getAttribute === 'function' ? el.getAttribute(name) : null;
       if (value && HAN.test(value)) {
         const buildTitle = name === 'title' && el.classList.contains('loopforge-build');
         const next = buildTitle ? value.replace(/^镜像版本 /, 'Build commit ')
@@ -352,45 +365,49 @@
         if (next !== value) el.setAttribute(name, next);
       }
     }
-    if (el.tagName === 'INPUT' && /^(button|submit|reset)$/i.test(el.type) && HAN.test(el.value)) el.value = translate(el.value);
+    const inputEl = el as HTMLInputElement;
+    if (el.tagName === 'INPUT' && /^(button|submit|reset)$/i.test(inputEl.type) && HAN.test(inputEl.value)) {
+      inputEl.value = translate(inputEl.value);
+    }
   }
-  function walk(node) {
-    if (node.nodeType === 3) return translateText(node);
+  function walk(node: Node): void {
+    if (node.nodeType === 3) { translateText(node); return; }
     if (node.nodeType !== 1) return;
-    if (skipped(node)) { if (node.tagName === 'TEXTAREA') translateAttrs(node); return; }
-    translateAttrs(node);
+    const el = node as Element;
+    if (skipped(el)) { if (el.tagName === 'TEXTAREA') translateAttrs(el); return; }
+    translateAttrs(el);
     for (const child of [...node.childNodes]) walk(child);
   }
-  function translateTitle() {
+  function translateTitle(): void {
     const next = translate(document.title);
     if (next !== document.title) document.title = next;
   }
 
-  const observer = new MutationObserver(records => {
+  const observer = new MutationObserver((records) => {
     for (const r of records) {
       if (r.type === 'childList') r.addedNodes.forEach(walk);
       else if (r.type === 'characterData') translateText(r.target);
-      else if (r.type === 'attributes') translateAttrs(r.target);
+      else if (r.type === 'attributes') translateAttrs(r.target as Element);
     }
   });
-  window.lfTranslateRoot = node => {
+  window.lfTranslateRoot = (node: Node | ShadowRoot) => {
     if (node.nodeType === 11) node.childNodes.forEach(walk);
     else walk(node);
-    observer.observe(node, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS});
+    observer.observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [...ATTRS] });
   };
-  function start() {
-    window.lfTranslateRoot(document.body);
+  function start(): void {
+    window.lfTranslateRoot?.(document.body);
     translateTitle();
     const title = document.querySelector('title');
-    if (title) new MutationObserver(translateTitle).observe(title, {childList: true, characterData: true, subtree: true});
+    if (title) new MutationObserver(translateTitle).observe(title, { childList: true, characterData: true, subtree: true });
   }
   if (document.body) start();
-  else document.addEventListener('DOMContentLoaded', start, {once: true});
+  else document.addEventListener('DOMContentLoaded', start, { once: true });
 
   const nativeConfirm = window.confirm.bind(window);
   const nativeAlert = window.alert.bind(window);
   const nativePrompt = window.prompt.bind(window);
-  window.confirm = message => nativeConfirm(translate(String(message ?? '')));
-  window.alert = message => nativeAlert(translate(String(message ?? '')));
-  window.prompt = (message, value) => nativePrompt(translate(String(message ?? '')), value);
+  window.confirm = (message?: string) => nativeConfirm(translate(String(message ?? '')));
+  window.alert = (message?: unknown) => nativeAlert(translate(String(message ?? '')));
+  window.prompt = (message?: string, value?: string) => nativePrompt(translate(String(message ?? '')), value);
 })();

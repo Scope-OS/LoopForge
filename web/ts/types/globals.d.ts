@@ -138,12 +138,62 @@ interface SidebarMotionPlayback {
   reverse: () => void;
 }
 
+interface KnowledgeRefInput {
+  connectorId?: string;
+  mcpServerId?: string;
+  mode?: string;
+  sources?: string[];
+}
+
+interface TrustedTypePolicyLike {
+  createScriptURL?: (input: string) => string;
+}
+
+interface TrustedTypesFactoryLike {
+  createPolicy: (name: string, rules: { createScriptURL?: (value: string) => string }) => TrustedTypePolicyLike;
+}
+
+interface VSCodeDisposable {
+  dispose?: () => void;
+}
+
+interface VSCodeWorkbenchModule {
+  create: (container: HTMLElement, options: Record<string, unknown>) => VSCodeDisposable;
+  commands: {
+    executeCommand: (command: string, ...args: unknown[]) => Promise<unknown>;
+  };
+}
+
+interface AmdRequireFn {
+  (deps: string[], callback: (...modules: unknown[]) => void, errback?: (err: unknown) => void): void;
+  config: (options: Record<string, unknown>) => void;
+}
+
 interface Window {
   lfLanguageCookie?: (value: string) => void;
   lfT?: (zh: string, en?: string) => string;
   lfLang?: () => string;
+  lfSetLang?: (next?: string) => void;
   lfTranslate?: (text: string) => string;
+  lfTranslateExact?: (text: string) => string;
   lfTranslateRoot?: (root: Node | ShadowRoot) => void;
+  LF_I18N_EN?: Record<string, string>;
+  LF_I18N_EXACT_EN?: Record<string, string>;
+  LF_I18N_PRODUCT_ONLY?: Record<string, boolean>;
+  LF_I18N_INLINE_EN?: Record<string, string>;
+  editKnowledgeRefs?: (
+    project: string,
+    refs: KnowledgeRefInput[] | null | undefined,
+    save: (nextRefs: KnowledgeRefInput[]) => Promise<void> | void,
+  ) => Promise<void>;
+  switchView?: (view: string) => void;
+  agentflowIDEWorkbench?: VSCodeWorkbenchModule;
+  vscodeWorkbenchURL?: (id?: string, options?: { embed?: boolean }) => string;
+  vscodeWindowName?: (id?: string) => string;
+  openVSCodeWindow?: (id?: string) => boolean;
+  trustedTypes?: TrustedTypesFactoryLike;
+  require?: AmdRequireFn;
+  webPackagePaths?: Record<string, string>;
   HuiTooltip?: Readonly<HuiTooltipApi>;
   AgentFlowHoverInk?: { reset: () => void };
   AgentFlowSlidingTabs?: {
