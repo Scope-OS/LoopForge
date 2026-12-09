@@ -1943,6 +1943,7 @@ interface SettingsRouteTransition {
   motion: SidebarMotionPlayback | null;
   observer: MutationObserver | null;
   timer: ReturnType<typeof setTimeout> | number;
+  phase?: string;
 }
 
 function nativeChatProjectId(): string {
@@ -2165,7 +2166,7 @@ function mountNativeChat(): void {
           if (message.credential === 'executors' && message.returnToQuickAccess === true && activeViewName() === 'collaboration' && location.hash !== QUICK_ACCESS_EXECUTOR_SETTINGS) {
             history.pushState({ quickAccessExecutorReturn: true }, '', QUICK_ACCESS_EXECUTOR_SETTINGS);
           }
-          gotoCredential(String(message.credential), message.sshRemote);
+          gotoCredential(String(message.credential), typeof message.sshRemote === 'string' ? message.sshRemote : undefined);
         } else if (viewName === 'sandboxes' && message.action === 'create') {
           createConversationSandbox(typeof message.projectId === 'string' ? message.projectId : undefined).catch((error: unknown) => {
             toast(error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? ''));

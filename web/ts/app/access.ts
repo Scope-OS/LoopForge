@@ -1,22 +1,54 @@
+interface AccessTokenRecord {
+  id: string;
+  name?: string;
+  prefix?: string;
+  createdAt?: string;
+  lastUsedAt?: string;
+  expiresAt?: string;
+  revokedAt?: string;
+  retrievable?: boolean;
+}
+
+interface AccessTokenFormElement extends HTMLFormElement {
+  elements: HTMLFormControlsCollection & {
+    name: HTMLInputElement;
+    expiresInDays: HTMLSelectElement;
+  };
+}
+
+interface CommandPaletteItem {
+  kind: string;
+  title: string;
+  meta?: string;
+  id?: string;
+  key?: string;
+  project?: string;
+  workflowShortcut?: boolean;
+  aliases?: Array<string | undefined>;
+  match?: (q: string) => boolean;
+  action: () => unknown;
+}
+
 // 访问密钥：访问密钥的创建、撤销，以及通用 MCP 接入提示词复制。
-function accessMcpAgentPrompt(base,token){
+function accessMcpAgentPrompt(base: string, token: string): string{
   const endpoint = `${base}/mcp`;
   const rawToken = String(token || '').trim();
   const hasToken = !!rawToken && rawToken !== '<YOUR_PERSONAL_TOKEN>' && rawToken !== '<API_TOKEN>';
   const tokenValue = hasToken ? rawToken : '<API_TOKEN>';
+  const t = (zh: string, en: string) => window.lfT?.(zh, en) ?? zh;
   if(hasToken){
-    return window.lfT(
+    return t(
       `请为当前客户端接入 LoopForge 平台 MCP（Streamable HTTP，服务名建议 loopforge），并验证连通性。\n\n连接参数：\n- ENDPOINT: ${endpoint}\n- API_TOKEN: ${tokenValue}\n- 请求头: Authorization: Bearer ${tokenValue}\n\n要求：\n1. 按你当前 CLI / 客户端自身的用户级 MCP 配置方式新增或更新该服务，保留现有其他 MCP 配置，不要写入项目仓库。\n2. 上方参数已包含完整接入地址与访问密钥，直接使用即可，不要遗留占位符。\n3. 配置完成后通过 tools/list 或客户端 MCP 检查确认可正常获取工具列表；回复时请对密钥脱敏。`,
       `Connect your current CLI/client to the LoopForge platform MCP server (Streamable HTTP, suggested server name: loopforge) and verify the connection.\n\nConnection details:\n- ENDPOINT: ${endpoint}\n- API_TOKEN: ${tokenValue}\n- Header: Authorization: Bearer ${tokenValue}\n\nRequirements:\n1. Add or update this server in your user-level MCP configuration using your client's native method, preserving existing MCP servers and never writing credentials into project repositories.\n2. The endpoint and access key above are ready to use; do not ask for them again or leave placeholders.\n3. Verify the connection (for example via tools/list or your client's MCP check) and mask the key in your final reply.`
     );
   }
-  return window.lfT(
+  return t(
     `请为当前客户端接入 LoopForge 平台 MCP（Streamable HTTP，服务名建议 loopforge），并验证连通性。\n\n连接参数：\n- ENDPOINT: ${endpoint}\n- API_TOKEN: <API_TOKEN>\n- 请求头: Authorization: Bearer <API_TOKEN>\n\n要求：\n1. 按你当前 CLI / 客户端自身的用户级 MCP 配置方式新增或更新该服务，保留现有其他 MCP 配置，不要写入项目仓库。\n2. 当前 API_TOKEN 为占位符；写入配置前请先向我索取真实的访问密钥（可在 LoopForge「设置 → 访问密钥」获取或新建），切勿将占位符直接写入配置。\n3. 配置完成后通过 tools/list 或客户端 MCP 检查确认可正常获取工具列表；回复时请对密钥脱敏。`,
     `Connect your current CLI/client to the LoopForge platform MCP server (Streamable HTTP, suggested server name: loopforge) and verify the connection.\n\nConnection details:\n- ENDPOINT: ${endpoint}\n- API_TOKEN: <API_TOKEN>\n- Header: Authorization: Bearer <API_TOKEN>\n\nRequirements:\n1. Add or update this server in your user-level MCP configuration using your client's native method, preserving existing MCP servers and never writing credentials into project repositories.\n2. API_TOKEN is currently a placeholder; ask me for a real access key (from LoopForge Settings -> Access keys) before writing the config, and never save the placeholder literally.\n3. Verify the connection (for example via tools/list or your client's MCP check) and mask the key in your final reply.`
   );
 }
 // 对外展示的固定接入地址：优先使用部署下发的 APP_DOMAIN，避免硬编码固定域名。
-function getPublicBaseURL(){
+function getPublicBaseURL(): string{
   const configured = (typeof window !== 'undefined' && (window.__AGENTFLOW_APP_DOMAIN__ || window.__AGENTFLOW_PUBLIC_BASE_URL__))
     || (typeof state !== 'undefined' && state?.appDomain ? state.appDomain : '');
   return accessPublicBaseURL(configured, typeof window !== 'undefined' ? window.location : null);
@@ -24,27 +56,27 @@ function getPublicBaseURL(){
 // 接入片段会携带 Bearer Token：配置里显式的协议优先，否则跟随当前页面；
 // HTTPS 页面生成的地址不降级为 http://。只有配置显式写了 http:// 和非 443 端口时
 // 保留 http，因为把只提供 HTTP 的端口改成 https:// 会指向一个没有 TLS 的端口。
-function accessPublicBaseURL(configured, page){
+function accessPublicBaseURL(configured: string, page: { protocol?: string; host?: string } | null): string{
   const secure = page?.protocol === 'https:';
   const fallback = (secure ? 'https:' : 'http:') + '//' + (page?.host || 'loopforge.example.com');
   const raw = String(configured || '').trim();
   if(!raw) return fallback;
   const explicitScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
-  let url;
+  let url: URL;
   try{ url = new URL(explicitScheme ? raw : (secure ? 'https://' : 'http://') + raw) }catch(_){ return fallback }
   if(!['http:','https:'].includes(url.protocol) || !url.host) return fallback;
   const explicitHTTPPort = explicitScheme && url.protocol === 'http:' && url.port && url.port !== '443';
   if(secure && !explicitHTTPPort) url.protocol = 'https:';
   return url.protocol + '//' + url.host + url.pathname.replace(/\/+$/, '');
 }
-function accessViewActive(){return !!$('#guideView')?.classList.contains('active')}
+function accessViewActive(): boolean{return !!$('#guideView')?.classList.contains('active')}
 let credentialFocusRequest=0;
-function cancelCredentialFocus(){credentialFocusRequest++}
-function gotoCredential(name,sshRemote){
+function cancelCredentialFocus(): void{credentialFocusRequest++}
+function gotoCredential(name: string, sshRemote?: string): void{
   const request=++credentialFocusRequest;
   if(!Object.hasOwn(CREDENTIAL_FIELDS,name)&&!credentialKind(name)?.agentCli){switchView('settings');return}
-  if(name==='gitSshKey')return openGitSSHKeys(sshRemote);
-  if(name==='gitHttpCredentials')return openGitHTTPCredentials();
+  if(name==='gitSshKey'){openGitSSHKeys(sshRemote);return}
+  if(name==='gitHttpCredentials'){openGitHTTPCredentials();return}
   switchView('settings');
   const requestedRoute=settingsRouteTransition;
   const focusAfter=performance.now()+150;
@@ -65,7 +97,7 @@ function gotoCredential(name,sshRemote){
       const group=panel.querySelector('[data-credential-group="model"]');
       if(matchMedia('(max-width:1000px)').matches)setSettingsSidebarExpanded(false);
       group?.scrollIntoView({block:'nearest',behavior:'instant'});
-      const select=group?.querySelector('[data-credential-add-menu]');
+      const select=group?.querySelector<HTMLSelectElement>('[data-credential-add-menu]');
       if(select)window.HuiSelect?.enhance(select)?.open();
       return;
     }
@@ -77,8 +109,8 @@ function gotoCredential(name,sshRemote){
 }
 // Personal credential fields and the errors they cause. Keep the rules in
 // sync with chatbot/src/credentials.js.
-const CREDENTIAL_FIELDS={executors:'执行器',codeBuddyApiKey:'CodeBuddy API Key',codexApiKey:'Codex API Key',claudeCodeApiKey:'Claude Code API Key',gitToken:'GitHub Git Token',gitSshKey:'Git SSH 密钥',gitHttpCredentials:'Git 访问令牌'};
-const CREDENTIAL_RULES=[
+const CREDENTIAL_FIELDS: Record<string, string>={executors:'执行器',codeBuddyApiKey:'CodeBuddy API Key',codexApiKey:'Codex API Key',claudeCodeApiKey:'Claude Code API Key',gitToken:'GitHub Git Token',gitSshKey:'Git SSH 密钥',gitHttpCredentials:'Git 访问令牌'};
+const CREDENTIAL_RULES: Array<[string, RegExp]>=[
   ['executors',/配置至少一个 CLI 的凭据|选择已配置个人凭据的执行器/],
   ['codexApiKey',/Codex[^。\n]{0,64}(?:API Key|\b40[13]\b)|\b40[13]\b[^。\n]{0,64}Codex/i],
   ['claudeCodeApiKey',/Claude Code[^。\n]{0,16}API Key/i],
@@ -86,79 +118,81 @@ const CREDENTIAL_RULES=[
   ['gitSshKey',/Git SSH (?:密钥|私钥)/i],
   ['gitToken',/Git Token|工蜂[^。\n]{0,12}令牌|could not read Username|Authentication failed|HTTP Basic: Access denied|terminal prompts disabled|requested URL returned error: 40[13]/i],
 ];
-function credentialHint(text){
+function credentialHint(text: string): { field: string; label: string; owner: boolean } | null{
   const message=String(text||'');
   if(!message)return null;
   const rule=CREDENTIAL_RULES.find(([,re])=>re.test(message));
   const owner=/责任人|Owner|该账号/i.test(message);
   if(rule)return {field:rule[0],label:CREDENTIAL_FIELDS[rule[0]],owner};
   const cli=CREDENTIAL_KINDS.find(kind=>kind.agentCli&&new RegExp(`\\b${kind.name}[^。\\n]{0,20}API Key`,'i').test(message));
-  return cli?{field:cli.key,label:cli.short,owner}:null;
+  return cli?{field:cli.key,label:cli.short||cli.name||cli.key,owner}:null;
 }
-function credentialActionHTML(text){
+function credentialActionHTML(text: string): string{
   const hint=credentialHint(text);
   if(!hint)return '';
   return `<div class="credential-action"><button type="button" class="button ghost small" data-goto-credential="${hint.field}">去配置 ${escapeHTML(hint.label)} →</button>${hint.owner?'<small>需由责任人本人在个人配置中配置</small>':''}</div>`;
 }
 document.addEventListener('click',e=>{
-  const button=e.target.closest?.('[data-goto-credential]');
-  if(button)gotoCredential(button.dataset.gotoCredential);
+  const button=(e.target as Element | null)?.closest?.<HTMLElement>('[data-goto-credential]');
+  if(button?.dataset.gotoCredential)gotoCredential(button.dataset.gotoCredential);
 });
 // renderAll() repaints every page, so only the active 访问密钥 page may fetch
 // the token list; Bearer sessions get 401 there and would poison the state.
-function renderGuide(openCreate=false){if($('#accessBody')&&accessViewActive())renderAccessTokens(openCreate)}
+function renderGuide(openCreate=false): void{if($('#accessBody')&&accessViewActive())renderAccessTokens(openCreate)}
 // loadAccessTokens always settles accessTokensStatus, and only repaints when the
 // user is still on 访问密钥, so a slow or failing request can never leave the
 // loading placeholder on top of another page.
-async function loadAccessTokens(){
+async function loadAccessTokens(): Promise<void>{
   state.accessTokensStatus='loading';state.accessTokensError='';
   try{
-    const list=await api('/api/auth/tokens',{silent:true});
+    const list=await api<AccessTokenRecord[]>('/api/auth/tokens',{silent:true});
     state.accessTokens=Array.isArray(list)?list:[];
     state.accessTokensStatus='ready';
   }catch(e){
-    state.accessTokens=[];state.accessTokensStatus='error';state.accessTokensError=e.message||'加载失败';
+    state.accessTokens=[];state.accessTokensStatus='error';state.accessTokensError=(e as Error).message||'加载失败';
   }
   if(accessViewActive())renderAccessTokens();
 }
-const accessRevealedSecrets=new Map();
-function resetAccessViewDraft(){accessRevealedSecrets.clear()}
-function isAccessTokenSelectable(t){
+const accessRevealedSecrets=new Map<string, string>();
+function resetAccessViewDraft(): void{accessRevealedSecrets.clear()}
+function isAccessTokenSelectable(t: AccessTokenRecord | null | undefined): boolean{
   return !!(t && (t.retrievable || (state.revealedToken && t.id === state.revealedTokenId) || accessRevealedSecrets.has(t.id)));
 }
-async function resolveAccessTokenSecret(id){
+async function resolveAccessTokenSecret(id: string): Promise<string>{
   if(!id)return '';
   if(state.revealedToken && id === state.revealedTokenId){
     accessRevealedSecrets.set(id, state.revealedToken);
     return state.revealedToken;
   }
-  if(accessRevealedSecrets.has(id))return accessRevealedSecrets.get(id);
+  if(accessRevealedSecrets.has(id))return accessRevealedSecrets.get(id)!;
   const ownerId = state.currentUser?.id;
-  const res = await api(`/api/auth/tokens/${encodeURIComponent(id)}/reveal`, {method:'POST', silent:true});
+  const res = await api<{ token?: string }>(`/api/auth/tokens/${encodeURIComponent(id)}/reveal`, {method:'POST', silent:true});
   const plain = String(res?.token || '').trim();
-  if(!plain)throw new Error(window.lfT('未能获取访问密钥明文','Could not retrieve the access key'));
+  if(!plain)throw new Error(window.lfT?.('未能获取访问密钥明文','Could not retrieve the access key')||'未能获取访问密钥明文');
   if(accessViewActive() && state.currentUser?.id === ownerId){
     accessRevealedSecrets.set(id, plain);
   }
   return plain;
 }
-async function copyMcpPromptForToken(base, tokenId, button){
+async function copyMcpPromptForToken(base: string, tokenId: string, button: HTMLButtonElement | null): Promise<void>{
   const direct = (tokenId && (accessRevealedSecrets.get(tokenId) || (tokenId === state.revealedTokenId ? state.revealedToken : '')))
     || (!tokenId && state.revealedToken) || '';
-  const okMsg = window.lfT('已复制，请粘贴到 AI CLI 对话中并发送', 'Prompt copied. Paste it into your AI CLI chat and send it.');
+  const okMsg = window.lfT?.('已复制，请粘贴到 AI CLI 对话中并发送', 'Prompt copied. Paste it into your AI CLI chat and send it.')||'已复制，请粘贴到 AI CLI 对话中并发送';
   if(direct){
-    return copyText(accessMcpAgentPrompt(base, direct), okMsg);
+    copyText(accessMcpAgentPrompt(base, direct), okMsg);
+    return;
   }
   if(!tokenId){
-    return copyText(
+    copyText(
       accessMcpAgentPrompt(base, ''),
-      window.lfT('已复制提示词模板，发送前请将 <API_TOKEN> 替换为你的访问密钥', 'Prompt template copied. Replace <API_TOKEN> with your access key before sending.')
+      window.lfT?.('已复制提示词模板，发送前请将 <API_TOKEN> 替换为你的访问密钥', 'Prompt template copied. Replace <API_TOKEN> with your access key before sending.')||'已复制提示词模板，发送前请将 <API_TOKEN> 替换为你的访问密钥'
     );
+    return;
   }
   if(button) button.disabled = true;
   try{
     if(typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function' && window.isSecureContext){
-      let revealErr = null;
+      let revealErr: unknown = null;
       const textBlobPromise = resolveAccessTokenSecret(tokenId).then(
         secret => new Blob([accessMcpAgentPrompt(base, secret)], {type:'text/plain'}),
         err => { revealErr = err; throw err; }
@@ -170,18 +204,19 @@ async function copyMcpPromptForToken(base, tokenId, button){
       }catch(clipErr){
         if(revealErr) throw revealErr;
         const secret = await resolveAccessTokenSecret(tokenId);
-        return copyText(accessMcpAgentPrompt(base, secret), okMsg);
+        copyText(accessMcpAgentPrompt(base, secret), okMsg);
+        return;
       }
     }
     const secret = await resolveAccessTokenSecret(tokenId);
-    return copyText(accessMcpAgentPrompt(base, secret), okMsg);
+    copyText(accessMcpAgentPrompt(base, secret), okMsg);
   }catch(err){
-    toast(err.message || window.lfT('读取访问密钥失败','Failed to load access key'), 'err');
+    toast((err as Error).message || window.lfT?.('读取访问密钥失败','Failed to load access key')||'读取访问密钥失败', 'err');
   }finally{
     if(button && button.isConnected) button.disabled = false;
   }
 }
-function accessTokenSetupHTML({base,token,activeTokens,selectableTokens,selectedId}){
+function accessTokenSetupHTML({base,token,activeTokens,selectableTokens,selectedId}: {base: string; token: string; activeTokens: AccessTokenRecord[]; selectableTokens: AccessTokenRecord[]; selectedId: string}): string{
   const endpoint = `${base}/mcp`;
   const revealed = !!token;
   const hasSelected = !!(selectedId && selectableTokens.some(t => t.id === selectedId)) || revealed;
@@ -199,13 +234,13 @@ function accessTokenSetupHTML({base,token,activeTokens,selectableTokens,selected
     ? `<label class="token-select-field">
         <span>选择访问密钥</span>
         <select class="select" data-mcp-token-select>
-          ${selectableTokens.length === 0 ? `<option value="" selected disabled>${escapeHTML(window.lfT('暂无可直接选用的密钥（请新建）','No selectable keys yet (create one below)'))}</option>` : ''}
+          ${selectableTokens.length === 0 ? `<option value="" selected disabled>${escapeHTML(window.lfT?.('暂无可直接选用的密钥（请新建）','No selectable keys yet (create one below)')||'暂无可直接选用的密钥（请新建）')}</option>` : ''}
           ${activeTokens.map(t => {
             const canPick = isAccessTokenSelectable(t);
             const isSelected = canPick && t.id === selectedId;
             const meta = canPick
               ? `${t.prefix}••••`
-              : window.lfT(`${t.prefix}•••• · 旧密钥请新建`, `${t.prefix}•••• · legacy`);
+              : window.lfT?.(`${t.prefix}•••• · 旧密钥请新建`, `${t.prefix}•••• · legacy`)||`${t.prefix}•••• · 旧密钥请新建`;
             return `<option value="${escapeHTML(t.id)}" data-i18n-skip data-option-icon="key" data-meta="${escapeHTML(meta)}"${isSelected ? ' selected' : ''}${canPick ? '' : ' disabled'}>${escapeHTML(t.name)} (${escapeHTML(t.prefix)}••••)</option>`;
           }).join('')}
         </select>
@@ -263,11 +298,12 @@ function accessTokenSetupHTML({base,token,activeTokens,selectableTokens,selected
     ${footer}
   </section>`;
 }
-function bindAccessTokenSetup(panel,base,token,selectedId){
+function bindAccessTokenSetup(panel: HTMLElement | null, base: string, token: string, selectedId: string){
+  if(!panel) return null;
   const endpoint = `${base}/mcp`;
-  const copyPrompt = panel.querySelector('[data-copy-mcp-prompt]');
-  const copyEndpoint = panel.querySelector('[data-copy-endpoint]');
-  const tokenSelect = panel.querySelector('[data-mcp-token-select]');
+  const copyPrompt = panel.querySelector<HTMLButtonElement>('[data-copy-mcp-prompt]');
+  const copyEndpoint = panel.querySelector<HTMLButtonElement>('[data-copy-endpoint]');
+  const tokenSelect = panel.querySelector<HTMLSelectElement>('[data-mcp-token-select]');
   const hint = panel.querySelector('#token-paste-hint');
   const copyNote = panel.querySelector('#token-copy-note');
   function currentTokenId(){
@@ -277,25 +313,27 @@ function bindAccessTokenSetup(panel,base,token,selectedId){
   function syncPromptState(){
     const activeId = currentTokenId();
     const hasToken = !!activeId || !!token;
-    panel.classList.toggle('has-token', hasToken);
-    hint.textContent = hasToken
-      ? window.lfT(
+    panel!.classList.toggle('has-token', hasToken);
+    if(hint) hint.textContent = hasToken
+      ? window.lfT?.(
         '将提示词粘贴到你的 AI CLI 对话中并发送，CLI 会自动按自身方式完成配置并验证连接。',
         'Paste the prompt into your AI CLI chat and send it. The CLI will configure and verify the connection on its own.'
-      )
-      : window.lfT(
+      )||'将提示词粘贴到你的 AI CLI 对话中并发送，CLI 会自动按自身方式完成配置并验证连接。'
+      : window.lfT?.(
         '在下方创建并选择一个访问密钥后即可直接复制完整提示词；也可先复制含占位符的提示词模板。',
         'Create and select an access key below to copy a ready-to-use prompt, or copy the template with a placeholder first.'
-      );
-    copyNote.innerHTML = hasToken
-      ? `${huiIcon('lock')}${escapeHTML(window.lfT('已包含接入地址和所选访问密钥', 'Includes endpoint and the selected access key'))}`
-      : `${huiIcon('key')}${escapeHTML(window.lfT('已包含接入地址，发送前需填入访问密钥', 'Includes endpoint; provide your access key before sending'))}`;
-    window.AgentFlowHarnessIcons?.hydrate(copyNote);
-    copyPrompt.onclick = () => copyMcpPromptForToken(base, activeId, copyPrompt);
+      )||'在下方创建并选择一个访问密钥后即可直接复制完整提示词；也可先复制含占位符的提示词模板。';
+    if(copyNote){
+      copyNote.innerHTML = hasToken
+        ? `${huiIcon('lock')}${escapeHTML(window.lfT?.('已包含接入地址和所选访问密钥', 'Includes endpoint and the selected access key')||'已包含接入地址和所选访问密钥')}`
+        : `${huiIcon('key')}${escapeHTML(window.lfT?.('已包含接入地址，发送前需填入访问密钥', 'Includes endpoint; provide your access key before sending')||'已包含接入地址，发送前需填入访问密钥')}`;
+      window.AgentFlowHarnessIcons?.hydrate?.(copyNote);
+    }
+    if(copyPrompt) copyPrompt.onclick = () => copyMcpPromptForToken(base, activeId, copyPrompt);
   }
   syncPromptState();
   if(copyEndpoint){
-    copyEndpoint.onclick = () => copyText(endpoint, window.lfT('接入地址已复制', 'MCP endpoint copied'));
+    copyEndpoint.onclick = () => copyText(endpoint, window.lfT?.('接入地址已复制', 'MCP endpoint copied')||'接入地址已复制');
   }
   if(tokenSelect){
     tokenSelect.addEventListener('change', () => {
@@ -306,9 +344,9 @@ function bindAccessTokenSetup(panel,base,token,selectedId){
       }
     });
   }
-  const copyRaw = panel.querySelector('[data-copy-revealed]');
+  const copyRaw = panel.querySelector<HTMLButtonElement>('[data-copy-revealed]');
   if(copyRaw) copyRaw.onclick = () => copyText(token,'访问密钥已复制');
-  const closeRevealed = panel.querySelector('[data-close-revealed]');
+  const closeRevealed = panel.querySelector<HTMLButtonElement>('[data-close-revealed]');
   if(closeRevealed) closeRevealed.onclick = () => {
     state.revealedToken = '';
     state.revealedTokenId = '';
@@ -317,37 +355,41 @@ function bindAccessTokenSetup(panel,base,token,selectedId){
   };
   return { syncPromptState, tokenSelect };
 }
-function renderAccessTokens(openCreate=false){
+function renderAccessTokens(_openCreate=false): void{
   const body=$('#accessBody'),user=state.currentUser,isGuest=!user||user.isGuest;
+  if(!body)return;
   if(isGuest){
     state.revealedToken='';state.revealedTokenId='';state.selectedMcpTokenId='';resetAccessViewDraft();
     body.innerHTML=`<div class="access-card access-tokens"><div class="token-empty"><b>请先登录</b><p>访问密钥必须绑定到登录用户。</p><button type="button" class="button primary" data-access-login>登录后申请</button></div></div>`;
-    body.querySelector('[data-access-login]').onclick=()=>{if(state.loginUrl)location.href=state.loginUrl};
+    const login=body.querySelector<HTMLButtonElement>('[data-access-login]');
+    if(login)login.onclick=()=>{if(state.loginUrl)location.href=state.loginUrl};
     return;
   }
   if(state.accessTokensStatus==='idle'){loadAccessTokens()}
   if(state.accessTokensStatus==='loading'){body.innerHTML='<div class="access-card access-tokens"><div class="token-empty">正在加载访问密钥…</div></div>';return}
   if(state.accessTokensStatus==='error'){
     body.innerHTML=`<div class="access-card access-tokens"><div class="token-empty"><b>访问密钥列表加载失败</b><p>${escapeHTML(state.accessTokensError)}</p><div style="display:flex;gap:8px;justify-content:center"><button type="button" class="button primary small" data-retry-tokens>重试</button><button type="button" class="button ghost small" data-access-login>重新登录</button></div></div></div>`;
-    body.querySelector('[data-retry-tokens]').onclick=()=>{state.accessTokensStatus='idle';renderAccessTokens()};
-    body.querySelector('[data-access-login]').onclick=()=>{if(state.loginUrl)location.href=state.loginUrl};
+    const retry=body.querySelector<HTMLButtonElement>('[data-retry-tokens]');
+    if(retry)retry.onclick=()=>{state.accessTokensStatus='idle';renderAccessTokens()};
+    const login=body.querySelector<HTMLButtonElement>('[data-access-login]');
+    if(login)login.onclick=()=>{if(state.loginUrl)location.href=state.loginUrl};
     return;
   }
-  const prevForm = body.querySelector('#accessTokenForm');
+  const prevForm = body.querySelector<AccessTokenFormElement>('#accessTokenForm');
   const draftName = prevForm?.elements?.name?.value || '';
   const draftDays = prevForm?.elements?.expiresInDays?.value || '';
-  const prevReveal = body.querySelector('.token-reveal');
+  const prevReveal = body.querySelector<HTMLElement>('.token-reveal');
   const reveal = state.revealedToken || '';
   const sameRevealMode = prevReveal && prevReveal.dataset.revealed === (reveal ? '1' : '0');
-  const keyInfoOpen = sameRevealMode && !!prevReveal.querySelector('.token-key-info')?.open;
-  const createMoreOpen = !!body.querySelector('.token-create-more')?.open;
+  const keyInfoOpen = sameRevealMode && !!prevReveal.querySelector<HTMLDetailsElement>('.token-key-info')?.open;
+  const createMoreOpen = !!body.querySelector<HTMLDetailsElement>('.token-create-more')?.open;
   const activeElement = document.activeElement;
   const restoreFocusSelector = activeElement && body.contains(activeElement)
-    ? (activeElement.matches('[data-mcp-token-select]') ? '[data-mcp-token-select]' : activeElement.closest('#accessTokenForm') && activeElement.name === 'name' ? '#accessTokenForm [name="name"]' : '')
+    ? (activeElement.matches('[data-mcp-token-select]') ? '[data-mcp-token-select]' : activeElement.closest('#accessTokenForm') && activeElement instanceof HTMLInputElement && activeElement.name === 'name' ? '#accessTokenForm [name="name"]' : '')
     : '';
   const base = getPublicBaseURL();
   const now = Date.now();
-  const tokens = (Array.isArray(state.accessTokens) ? state.accessTokens : []).filter(t => !t.revokedAt);
+  const tokens = (Array.isArray(state.accessTokens) ? state.accessTokens as AccessTokenRecord[] : []).filter(t => !t.revokedAt);
   const activeTokens = tokens.filter(t => !t.expiresAt || Date.parse(t.expiresAt) > now);
   const selectableTokens = activeTokens.filter(isAccessTokenSelectable);
   let selectedId = state.selectedMcpTokenId || '';
@@ -358,13 +400,13 @@ function renderAccessTokens(openCreate=false){
   }
   state.selectedMcpTokenId = selectedId;
   const rows = tokens.map(t => {
-    const expired = t.expiresAt && Date.parse(t.expiresAt) <= now;
+    const expired = !!t.expiresAt && Date.parse(t.expiresAt) <= now;
     const expiry = t.expiresAt ? `有效至 ${new Date(t.expiresAt).toLocaleDateString()}` : '长期有效';
     const canCopyRow = !expired && isAccessTokenSelectable(t);
     return `<div class="token-row${expired ? ' revoked' : ''}">
       <span class="token-row-icon">${huiIcon('key')}</span>
       <div class="token-row-main"><b>${escapeHTML(t.name)}</b><code>${escapeHTML(t.prefix)}••••••••</code></div>
-      <div class="token-meta">创建 ${relativeTime(t.createdAt)} · ${t.lastUsedAt ? `最近使用 ${relativeTime(t.lastUsedAt)}` : '尚未使用'} · ${expired ? '已过期' : expiry}</div>
+      <div class="token-meta">创建 ${relativeTime(t.createdAt||'')} · ${t.lastUsedAt ? `最近使用 ${relativeTime(t.lastUsedAt)}` : '尚未使用'} · ${expired ? '已过期' : expiry}</div>
       ${expired ? '' : `<div class="token-row-actions">
         ${canCopyRow ? `<button type="button" class="button ghost small" data-copy-token-prompt="${escapeHTML(t.id)}">${huiIcon('copy')}<span>复制提示词</span></button>` : ''}
         <button type="button" class="button danger-outline small" data-revoke-token="${escapeHTML(t.id)}">撤销</button>
@@ -391,23 +433,23 @@ function renderAccessTokens(openCreate=false){
       <div class="token-list">${rows || '<div class="token-empty">还没有访问密钥，创建后即可接入 REST API 和 MCP。</div>'}</div>
       ${reveal ? `<details class="token-create-more"><summary class="button ghost small">${huiIcon('plus')}创建新密钥</summary>${form}</details>` : ''}
     </section>`;
-  const nextForm = body.querySelector('#accessTokenForm');
+  const nextForm = body.querySelector<AccessTokenFormElement>('#accessTokenForm');
   if(nextForm){
     if(draftName) nextForm.elements.name.value = draftName;
     if(draftDays && [...nextForm.elements.expiresInDays.options].some(o => o.value === draftDays)) nextForm.elements.expiresInDays.value = draftDays;
   }
   if(keyInfoOpen){
-    const info = body.querySelector('.token-key-info');
+    const info = body.querySelector<HTMLDetailsElement>('.token-key-info');
     if(info) info.open = true;
   }
   if(createMoreOpen){
-    const more = body.querySelector('.token-create-more');
+    const more = body.querySelector<HTMLDetailsElement>('.token-create-more');
     if(more) more.open = true;
   }
-  const setupBinding = bindAccessTokenSetup(body.querySelector('.token-reveal'), base, reveal, selectedId);
+  const setupBinding = bindAccessTokenSetup(body.querySelector<HTMLElement>('.token-reveal'), base, reveal, selectedId);
   body.querySelector('#accessTokenForm')?.addEventListener('submit',createPersonalToken);
-  body.querySelectorAll('[data-copy-token-prompt]').forEach(b=>b.onclick=()=>{
-    const id=b.dataset.copyTokenPrompt;
+  body.querySelectorAll<HTMLButtonElement>('[data-copy-token-prompt]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.copyTokenPrompt||'';
     state.selectedMcpTokenId=id;
     if(setupBinding?.tokenSelect && [...setupBinding.tokenSelect.options].some(o=>o.value===id&&!o.disabled)){
       setupBinding.tokenSelect.value=id;
@@ -415,18 +457,18 @@ function renderAccessTokens(openCreate=false){
     }
     copyMcpPromptForToken(base,id,b);
   });
-  body.querySelectorAll('[data-revoke-token]').forEach(b=>b.onclick=()=>revokePersonalToken(b.dataset.revokeToken));
-  window.AgentFlowHarnessIcons?.hydrate(body);
+  body.querySelectorAll<HTMLButtonElement>('[data-revoke-token]').forEach(b=>b.onclick=()=>revokePersonalToken(b.dataset.revokeToken||''));
+  window.AgentFlowHarnessIcons?.hydrate?.(body);
   if(restoreFocusSelector){
-    body.querySelector(restoreFocusSelector)?.focus?.({preventScroll:true});
+    body.querySelector<HTMLElement>(restoreFocusSelector)?.focus?.({preventScroll:true});
   }
 }
-async function createPersonalToken(e){
-  e.preventDefault();const form=e.currentTarget;
-  const submit=form.querySelector('button[type="submit"]');
+async function createPersonalToken(e: Event): Promise<void>{
+  e.preventDefault();const form=e.currentTarget as AccessTokenFormElement;
+  const submit=form.querySelector<HTMLButtonElement>('button[type="submit"]');
   if(submit)submit.disabled=true;
   try{
-    const result = await api('/api/auth/tokens',{method:'POST',body:JSON.stringify({name:form.elements.name.value.trim(),expiresInDays:Number(form.elements.expiresInDays.value)})});
+    const result = await api<{ token: string; metadata?: { id?: string } }>('/api/auth/tokens',{method:'POST',body:JSON.stringify({name:form.elements.name.value.trim(),expiresInDays:Number(form.elements.expiresInDays.value)})});
     form.elements.name.value='';
     const createdId = result.metadata?.id || '';
     if(createdId && result.token){
@@ -438,10 +480,10 @@ async function createPersonalToken(e){
     await loadAccessTokens();
     if(accessViewActive()) $('#token-setup-title')?.focus();
     toast('访问密钥已创建','ok');
-  }catch(err){toast(err.message,'err')}
+  }catch(err){toast((err as Error).message,'err')}
   finally{if(submit&&submit.isConnected)submit.disabled=false}
 }
-async function revokePersonalToken(id){
+async function revokePersonalToken(id: string): Promise<void>{
   if(!(await afConfirm({title:lfT('撤销访问密钥','Revoke access key'),message:lfT('撤销后，正在使用这个访问密钥的 API 和 MCP 客户端会立即失效。确定撤销？','API and MCP clients using this access key will stop working immediately. Revoke it?'),danger:true,confirmText:lfT('确定撤销','Revoke')})))return;
   try{
     await api(`/api/auth/tokens/${encodeURIComponent(id)}`,{method:'DELETE'});
@@ -455,86 +497,86 @@ async function revokePersonalToken(id){
     }
     await loadAccessTokens();
     toast('访问密钥已撤销','ok');
-  }catch(err){toast(err.message,'err')}
+  }catch(err){toast((err as Error).message,'err')}
 }
 
 
-let commandMatches=[],commandSelectedIndex=0;
-async function commandInProject(projectId,action){
+let commandMatches: CommandPaletteItem[]=[],commandSelectedIndex=0;
+async function commandInProject(projectId: string | undefined, action: () => unknown): Promise<unknown>{
   if(projectId){
     const project=(state.data.projects||[]).find(p=>p.id===projectId);
-    if(!project||project.restricted)return toast(lfT('无法查看此项目','This project is unavailable'),'warn');
+    if(!project||project.restricted){toast(lfT('无法查看此项目','This project is unavailable'),'warn');return}
     if(projectId!==state.projectFilter&&!await selectProject(projectId))return;
   }
   return action();
 }
-function openCommandIssue(issue){
+function openCommandIssue(issue: IssueRecord){
   return commandInProject(issue.projectId,async()=>{
     if(state.currentView!=='issues')await switchView('issues');
     await openIssueDetail(issue.id);
   });
 }
-function commandCatalog(){
-  const pages=[['collaboration','AI 工作台','和 AI 对话，派发与跟进任务'],['issues','需求列表','查看进度，触发或重试'],['approvals','待我确认','批准或退回卡住的需求'],['observability','统计','用量分析 · Token 与质量'],['settings','个人配置','账号、模型与执行凭据'],['projects','项目配置','项目、成员和仓库'],['bots','通道管理','企业微信、飞书、钉钉机器人通道'],['sops','流程模板','Issue 修复与需求开发'],['runs','运行记录','查看节点日志和产物'],['aiSchedules','定时任务','提示词任务、LOOP 触发与共享任务'],['agents','角色定义','管理角色和能力资产'],['evolution','RSI工作台','诊断问题、运行记录与修复提案'],['mcp','能力资产 · MCP','添加项目级或个人 MCP'],['rules','能力资产 · 规则','当前项目的行为与执行约束'],['skills','能力资产 · 技能','当前项目的技能和附加文件'],['runners','执行机器','用自己的电脑或 CVM 跑任务'],['sandboxes','沙箱管理','隔离方式、Dockerfile 与环境变量'],['guide','访问密钥','创建和撤销访问密钥']].map(([view,title,meta])=>({kind:'页面',title,meta,workflowShortcut:view==='sops',action:()=>switchView(view)}));
+function commandCatalog(): CommandPaletteItem[]{
+  const pages: CommandPaletteItem[]=[['collaboration','AI 工作台','和 AI 对话，派发与跟进任务'],['issues','需求列表','查看进度，触发或重试'],['approvals','待我确认','批准或退回卡住的需求'],['observability','统计','用量分析 · Token 与质量'],['settings','个人配置','账号、模型与执行凭据'],['projects','项目配置','项目、成员和仓库'],['bots','通道管理','企业微信、飞书、钉钉机器人通道'],['sops','流程模板','Issue 修复与需求开发'],['runs','运行记录','查看节点日志和产物'],['aiSchedules','定时任务','提示词任务、LOOP 触发与共享任务'],['agents','角色定义','管理角色和能力资产'],['evolution','RSI工作台','诊断问题、运行记录与修复提案'],['mcp','能力资产 · MCP','添加项目级或个人 MCP'],['rules','能力资产 · 规则','当前项目的行为与执行约束'],['skills','能力资产 · 技能','当前项目的技能和附加文件'],['runners','执行机器','用自己的电脑或 CVM 跑任务'],['sandboxes','沙箱管理','隔离方式、Dockerfile 与环境变量'],['guide','访问密钥','创建和撤销访问密钥']].map(([view,title,meta])=>({kind:'页面',title,meta,workflowShortcut:view==='sops',action:()=>switchView(view)}));
   const projects=new Map((state.data.projects||[]).map(project=>[project.id,project]));
-  const projectName=id=>projects.get(id)?.name||(id?lfT('共享来源项目','Shared source project'):lfT('平台','Platform'));
-  const currentOnly=$('#commandScopeFilter')?.value==='project'&&!!state.projectFilter;
-  const ownProject=id=>currentOnly?id===state.projectFilter:!id||Boolean(projects.has(id)&&!projects.get(id).restricted);
-  const issues=(state.data.issues||[]).filter(i=>ownProject(i.projectId)).map(i=>({kind:'需求',title:i.title,id:i.id,key:issueKeyFor(i,projects.get(i.projectId)),project:projectName(i.projectId),meta:issueStatusText(i),match:q=>issueMatchesQuery(i,projects.get(i.projectId),q),action:()=>openCommandIssue(i)}));
-  const runs=sopRuns(state.data.runs).filter(r=>ownProject(runProjectId(r))).map(r=>({kind:'运行',title:runIssueTitle(r),id:r.id,key:r.id,project:projectName(runProjectId(r)),meta:`${runDisplayStatus(r)} · ${r.workflowSnapshot?.name||r.workflowId}`,action:()=>commandInProject(runProjectId(r),()=>openRunFromId(r.id,{forceRuns:true}))}));
-  const sops=(state.data.workflows||[])
+  const projectName=(id: string | undefined)=>projects.get(id||'')?.name||(id?lfT('共享来源项目','Shared source project'):lfT('平台','Platform'));
+  const currentOnly=$<HTMLSelectElement>('#commandScopeFilter')?.value==='project'&&!!state.projectFilter;
+  const ownProject=(id: string | undefined)=>currentOnly?id===state.projectFilter:!id||Boolean(projects.has(id)&&!projects.get(id)?.restricted);
+  const issues: CommandPaletteItem[]=(state.data.issues||[]).filter(i=>ownProject(i.projectId)).map(i=>({kind:'需求',title:i.title||i.id,id:i.id,key:issueKeyFor(i,projects.get(i.projectId||'')),project:projectName(i.projectId),meta:issueStatusText(i),match:q=>issueMatchesQuery(i,projects.get(i.projectId||''),q),action:()=>openCommandIssue(i)}));
+  const runs: CommandPaletteItem[]=sopRuns(state.data.runs).filter(r=>ownProject(runProjectId(r))).map(r=>({kind:'运行',title:runIssueTitle(r),id:r.id,key:r.id,project:projectName(runProjectId(r)),meta:`${runDisplayStatus(r)} · ${r.workflowSnapshot?.name||r.workflowId}`,action:()=>commandInProject(runProjectId(r),()=>openRunFromId(r.id,{forceRuns:true}))}));
+  const sops: CommandPaletteItem[]=(state.data.workflows||[])
     .filter(w=>catalogGeneric(w)||ownProject(w.projectId)||w.status!=='archived'&&catalogShared(w.projectId,w.shared))
     .map(w=>{
       const builtIn=catalogGeneric(w);
       const source=builtIn?lfT('内置模板','Built-in template'):w.sourceProjectName||projectName(w.projectId);
       const status=w.status==='archived'?'已归档':w.status==='published'?'已发布':'草稿';
-      return {kind:'LOOP',title:w.name,id:w.id,key:w.id,project:source,meta:status,aliases:['sop','sops','loop','loops','流程','流程模板',w.description,...(w.tags||[])],action:()=>{
+      return {kind:'LOOP',title:w.name||w.id,id:w.id,key:w.id,project:source,meta:status,aliases:['sop','sops','loop','loops','流程','流程模板',w.description,...(w.tags||[])],action:()=>{
         if(builtIn)return openGenericTemplateModal(w.id);
         const project=!currentOnly&&!w.shared?w.projectId:'';
         return commandInProject(project,()=>openSOPDesigner(w.id));
       }};
     });
-  const agents=(state.data.agents||[]).filter(a=>ownProject(a.projectId)||catalogShared(a.projectId,a.shared)).map(a=>({kind:'Agent',title:a.name,id:a.id,key:a.id,project:projectName(a.projectId),meta:a.description,action:()=>commandInProject(a.shared?'':a.projectId,async()=>{await switchView('agents');if(activeViewName()==='agents')openAgentWizard(a)})}));
-  const actions=[
+  const agents: CommandPaletteItem[]=(state.data.agents||[]).filter(a=>ownProject(a.projectId)||catalogShared(a.projectId,a.shared)).map(a=>({kind:'Agent',title:a.name||a.id,id:a.id,key:a.id,project:projectName(a.projectId),meta:a.description,action:()=>commandInProject(a.shared?'':a.projectId,async()=>{await switchView('agents');if(activeViewName()==='agents')openAgentWizard(a)})}));
+  const actions: CommandPaletteItem[]=[
     {kind:'操作',title:'新建 LOOP',meta:'创建流程草稿',workflowShortcut:true,action:openSOPWizard},
     {kind:'操作',title:'搜索会话',meta:'按标题、项目或消息查找有权查看的会话',action:openNativeChatSearch}
   ];
   return [...actions,...pages,...issues,...runs,...sops,...agents];
 }
-let commandOpener,commandLoad;
-function loadCommandScope(){
+let commandOpener: HTMLElement | null=null,commandLoad: Promise<unknown> | null=null;
+function loadCommandScope(): void{
   if(commandLoad)return;
-  commandLoad=refreshIssues().finally(()=>{commandLoad=null;if(!$('#commandPalette').hidden)renderCommandResults(true)});
+  commandLoad=refreshIssues().finally(()=>{commandLoad=null;if(!$('#commandPalette')?.hidden)renderCommandResults(true)});
 }
-function openCommandPalette(){
+function openCommandPalette(): void{
   if(!state.data)return;
-  const host=$('#commandPalette');
-  if(host.hidden)commandOpener=document.activeElement;
+  const host=$('#commandPalette');if(!host)return;
+  if(host.hidden)commandOpener=document.activeElement as HTMLElement | null;
   host.hidden=false;
-  $('#commandSearch').value='';
+  const search=$<HTMLInputElement>('#commandSearch');if(search)search.value='';
   if(!state.issueSnapshotReady)loadCommandScope();
   renderCommandResults();
-  requestAnimationFrame(()=>{if(!host.hidden)$('#commandSearch').focus()});
+  requestAnimationFrame(()=>{if(!host.hidden)$('#commandSearch')?.focus()});
 }
-function closeCommandPalette(){$('#commandPalette').hidden=true;commandOpener?.focus?.({preventScroll:true})}
-function moveCommandSelection(delta){
+function closeCommandPalette(): void{const host=$('#commandPalette');if(host)host.hidden=true;commandOpener?.focus?.({preventScroll:true})}
+function moveCommandSelection(delta: number): void{
   if(!commandMatches.length)return;
   commandSelectedIndex=(commandSelectedIndex+delta+commandMatches.length)%commandMatches.length;
   highlightCommandSelection();
 }
-function highlightCommandSelection(){
+function highlightCommandSelection(): void{
   $$('#commandResults [data-command-index]').forEach((el,i)=>{
     el.classList.toggle('selected',i===commandSelectedIndex);
     if(i===commandSelectedIndex)el.scrollIntoView({block:'nearest'});
   });
 }
-function renderCommandResults(keepSelection=false){
+function renderCommandResults(keepSelection: boolean | Event = false): void{
   const previous=keepSelection===true?commandMatches[commandSelectedIndex]:null;
-  const q=$('#commandSearch').value.normalize('NFKC').trim().toLocaleLowerCase();
+  const q=($<HTMLInputElement>('#commandSearch')?.value||'').normalize('NFKC').trim().toLocaleLowerCase();
   const project=(state.data.projects||[]).find(p=>p.id===state.projectFilter);
   const scope=$('#commandScope');
-  const scopeFilter=$('#commandScopeFilter');
-  if(scopeFilter){scopeFilter.querySelector('[value="project"]').disabled=!project;if(!project)scopeFilter.value='all'}
+  const scopeFilter=$<HTMLSelectElement>('#commandScopeFilter');
+  if(scopeFilter){const projOpt=scopeFilter.querySelector<HTMLOptionElement>('[value="project"]');if(projOpt)projOpt.disabled=!project;if(!project)scopeFilter.value='all'}
   if(scope)scope.textContent=scopeFilter?.value==='project'&&project
     ? lfT(`${project.name||project.id} · 含共享流程和内置模板`,`${project.name||project.id} · Includes shared workflows and built-in templates`)
     : lfT('所有可访问项目 · 含共享流程和内置模板','All accessible projects · Includes shared workflows and built-in templates');
@@ -548,16 +590,16 @@ function renderCommandResults(keepSelection=false){
   });
   const workflows=workflowQuery?matched.filter(x=>x.kind==='LOOP'):[];
   const results=workflowQuery?[...workflows,...matched.filter(x=>x.kind!=='LOOP').slice(0,12)]:matched.slice(0,12);
-  const labels={操作:lfT('操作','Actions'),页面:lfT('页面','Pages'),需求:lfT('需求','Requirements'),运行:lfT('运行','Runs'),LOOP:lfT('LOOP 流程','LOOP workflows'),Agent:lfT('角色','Roles')};
-  const groups=new Map();
+  const labels: Record<string, string>={操作:lfT('操作','Actions'),页面:lfT('页面','Pages'),需求:lfT('需求','Requirements'),运行:lfT('运行','Runs'),LOOP:lfT('LOOP 流程','LOOP workflows'),Agent:lfT('角色','Roles')};
+  const groups=new Map<string, CommandPaletteItem[]>();
   for(const item of results){
     if(!groups.has(item.kind))groups.set(item.kind,[]);
-    groups.get(item.kind).push(item);
+    groups.get(item.kind)!.push(item);
   }
   commandMatches=[...groups.values()].flat();
   commandSelectedIndex=previous?Math.max(0,commandMatches.findIndex(x=>x.kind===previous.kind&&x.id===previous.id&&x.title===previous.title)):0;
   let index=0;
-  const buttons=[...groups.entries()].map(([kind,items])=>`<h3 class="command-group" data-i18n-skip>${labels[kind]}</h3>`+items.map(x=>{
+  const buttons=[...groups.entries()].map(([kind,items])=>`<h3 class="command-group" data-i18n-skip>${labels[kind]||kind}</h3>`+items.map(x=>{
     const i=index++;
     return `<button data-command-index="${i}" type="button" class="${i===commandSelectedIndex?'selected':''}"><span class="command-kind">${escapeHTML(x.kind)}</span><span><b${x.id?' data-i18n-data':''}>${escapeHTML(x.title)}</b><small>${[x.key,x.project,x.meta].filter(Boolean).map((value,at)=>`<span${x.id&&at<2?' data-i18n-skip':''}>${escapeHTML(value)}</span>`).join(' · ')}</small></span><em aria-hidden="true">↵</em></button>`;
   }).join('')).join('');
@@ -568,8 +610,8 @@ function renderCommandResults(keepSelection=false){
       :'';
   const noWorkflow=workflowQuery&&!workflows.length?`<p class="command-result-status" data-i18n-skip>${lfT('此范围内没有可查看的流程。','There are no workflows in this scope.')}</p>`:'';
   const empty=buttons||status?'':'<div class="command-empty"><b>没有匹配结果</b><span>换一个标题、编号或页面名称试试</span></div>';
-  $('#commandResults').innerHTML=noWorkflow+buttons+status+empty;
+  const resultsEl=$('#commandResults');if(resultsEl)resultsEl.innerHTML=noWorkflow+buttons+status+empty;
   const retry=$('[data-command-retry]');
   if(retry)retry.onclick=()=>{loadCommandScope();renderCommandResults()};
 }
-function executeCommand(index){const item=commandMatches[index];if(!item)return;closeCommandPalette();item.action()}
+function executeCommand(index: number): void{const item=commandMatches[index];if(!item)return;closeCommandPalette();item.action()}

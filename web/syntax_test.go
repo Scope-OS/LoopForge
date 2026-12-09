@@ -744,7 +744,7 @@ const panel = {
 const document = {querySelector: selector => selector === '#personalSettingsContent #credentialPanel' ? panel : null};
 const opened = [], revealed = [];
 const openCredentialWizard = key => opened.push(key), revealCredentialRow = key => revealed.push(key);
-eval(code.slice(code.indexOf('let credentialFocusRequest=0;'), code.indexOf('const CREDENTIAL_RULES=')));
+eval(code.slice(code.indexOf('let credentialFocusRequest = 0;'), code.indexOf('const CREDENTIAL_RULES =')));
 gotoCredential('gitToken');
 assert.deepEqual(revealed, ['gitToken'], 'configured credentials expand in place');
 gotoCredential('codeBuddyApiKey');
@@ -1143,8 +1143,8 @@ func TestRequirementDirectCreateUI(t *testing.T) {
 	}
 	for _, want := range []string{
 		`function renderReqFooter(`, `function renderReqRepoChip(`, `persistRequirementComposer`, `agentflow.requirementComposer`, `未配置`, `if (modal.id === 'requirementModal')` + "\n" + `            return;`,
-		`assigneeUserId:Number(state.currentUser?.id)||0`, `fillReqWorkflow`, `selectedReqWorkflowId`, `可在详情里触发 LOOP`,
-		`createIssueFromChat(undefined, 'chat')`, `if(toChat)openIssueInChat(issue,{intent:'clarify'})`, `function openIssueInChat(`, `type: 'agentflow-chat-mention-issue'`, `&mentionIssue=`, `&mentionIntent=`,
+		`assigneeUserId: Number(state.currentUser?.id) || 0`, `fillReqWorkflow`, `selectedReqWorkflowId`, `可在详情里触发 LOOP`,
+		`createIssueFromChat(undefined, 'chat')`, "if (toChat)\n            openIssueInChat(issue, { intent: 'clarify' });", `function openIssueInChat(`, `type: 'agentflow-chat-mention-issue'`, `&mentionIssue=`, `&mentionIntent=`,
 	} {
 		if !strings.Contains(code, want) {
 			t.Fatalf("requirement composer behavior is missing %q", want)
@@ -2790,7 +2790,7 @@ func TestCodexStyleLeftMiniRailLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	access := string(accessBytes)
-	for _, want := range []string{"['observability','统计','用量分析 · Token 与质量']", "['issues','需求列表'"} {
+	for _, want := range []string{"['observability', '统计', '用量分析 · Token 与质量']", "['issues', '需求列表'"} {
 		if !strings.Contains(access, want) {
 			t.Fatalf("command palette is missing %q", want)
 		}

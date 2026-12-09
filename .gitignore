@@ -66,6 +66,10 @@ web/native-chat/
 /web/app/observability-dashboard.js
 /web/app/obs-charts.js
 /web/app/project-credentials.js
+/web/app/access.js
+/web/app/skillhub.js
+/web/app/composer.js
+/web/app/bots.js
 __pycache__/
 *.pyc
 .venv/

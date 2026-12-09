@@ -225,10 +225,12 @@ interface AgentFlowAssistantModelsApi {
   renderList: (menu: HTMLElement | null, selectedId: string, onPick: (id: string) => void) => void;
   renderOptions: (menu: HTMLElement | null, items: AssistantModelItem[], selectedId: string, onPick: (id: string) => void) => void;
 }
+declare var AgentFlowAssistantModels: AgentFlowAssistantModelsApi | undefined;
 
 interface Window {
   AgentFlowAssistantModels?: AgentFlowAssistantModelsApi;
   __AGENTFLOW_APP_DOMAIN__?: string;
+  __AGENTFLOW_PUBLIC_BASE_URL__?: string;
   lfLanguageCookie?: (value: string) => void;
   lfT?: (zh: string, en?: string) => string;
   lfLang?: () => string;
@@ -258,7 +260,7 @@ interface Window {
   AgentFlowSlidingTabs?: {
     mount: (root: HTMLElement | null, options?: SlidingTabsOptions) => SlidingTabsController;
   };
-  AgentFlowHarnessIcons?: { hydrate?: (root?: ParentNode | null) => void };
+  AgentFlowHarnessIcons?: { hydrate?: (root?: ParentNode | null) => void; render?: (el: Element, name?: string) => void };
   HuiPopover?: Readonly<HuiPopoverApi>;
   HuiAuto?: Readonly<HuiAutoApi>;
   enhanceSelect?: (select: HTMLSelectElement | null) => HuiSelectInstance | null;
