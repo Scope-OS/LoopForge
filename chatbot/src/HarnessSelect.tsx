@@ -1,7 +1,7 @@
 // Harness UI Selector (MIT, see harness-ui-LICENSE.txt)
 // for React: a controlled replacement for <select>. onChange receives
 // {target: {value}} so handlers written for the native select keep working.
-import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import HarnessIcon from "./HarnessIcon";
 import { usePanelPresence } from "./usePanelPresence";
@@ -13,8 +13,23 @@ import {
   selectChangeEvent,
   selectedOption,
   showsSearch,
+  type NormalizedSelectOption,
+  type SelectChangeEvent,
+  type SelectOptionInput,
+  type SelectPanelPlacement,
 } from "./harness-select-model.js";
 import "./harness-controls.css";
+
+export interface HarnessSelectProps {
+  value?: string;
+  onChange?: (event: SelectChangeEvent) => void;
+  options?: ReadonlyArray<SelectOptionInput> | null;
+  disabled?: boolean;
+  ariaLabel?: string;
+  className?: string;
+  searchable?: boolean;
+  placeholder?: string;
+}
 
 export default function HarnessSelect({
   value,
@@ -25,18 +40,24 @@ export default function HarnessSelect({
   className = "",
   searchable,
   placeholder = "请选择",
-}) {
-  const trigger = useRef(null);
-  const panel = useRef(null);
-  const search = useRef(null);
+}: HarnessSelectProps): React.JSX.Element {
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
+  const search = useRef<HTMLInputElement | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const identity = `harness-select-${useId().replaceAll(":", "")}`;
   const [open, setOpen] = useState(false);
   const presence = usePanelPresence(open, 180);
   const [query, setQuery] = useState("");
-  const [position, setPosition] = useState({ top: 0, left: 0, width: 240, maxHeight: 360, placement: "bottom" });
-  const items = useMemo(() => normalizeOptions(options), [options]);
+  const [position, setPosition] = useState<SelectPanelPlacement>({
+    top: 0,
+    left: 0,
+    width: 240,
+    maxHeight: 360,
+    placement: "bottom",
+  });
+  const items = useMemo(() => normalizeOptions(options ?? undefined), [options]);
   const current = selectedOption(items, value);
   const withSearch = showsSearch(items, searchable);
   const visible = useMemo(() => filterOptions(items, query), [items, query]);
@@ -49,7 +70,15 @@ export default function HarnessSelect({
       { width: vv?.width || innerWidth, height: vv?.height || innerHeight },
       panel.current.scrollHeight,
     );
-    setPosition((old) => (Object.keys(next).every((key) => old[key] === next[key]) ? old : next));
+    setPosition((old) =>
+      old.top === next.top &&
+      old.left === next.left &&
+      old.width === next.width &&
+      old.maxHeight === next.maxHeight &&
+      old.placement === next.placement
+        ? old
+        : next,
+    );
   }, []);
 
   useLayoutEffect(() => {
@@ -57,17 +86,25 @@ export default function HarnessSelect({
   }, [presence.mounted, visible.length, place]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     setQuery("");
     const frame = requestAnimationFrame(() => {
       if (withSearch) search.current?.focus({ preventScroll: true });
-      else (panel.current?.querySelector('[aria-selected="true"]:not(:disabled)') ||
-        panel.current?.querySelector('[role="option"]:not(:disabled)'))?.focus({ preventScroll: true });
+      else (
+        panel.current?.querySelector<HTMLElement>('[aria-selected="true"]:not(:disabled)') ||
+        panel.current?.querySelector<HTMLElement>('[role="option"]:not(:disabled)')
+      )?.focus({ preventScroll: true });
     });
-    const inside = (target) => panel.current?.contains(target) || trigger.current?.contains(target);
-    const outside = (event) => { if (!inside(event.target)) setOpen(false); };
-    const scroll = (event) => { if (!panel.current?.contains(event.target)) setOpen(false); };
-    const resize = () => setOpen(false);
+    const inside = (target: EventTarget | null): boolean =>
+      target instanceof Node &&
+      Boolean(panel.current?.contains(target) || trigger.current?.contains(target));
+    const outside = (event: Event): void => {
+      if (!inside(event.target)) setOpen(false);
+    };
+    const scroll = (event: Event): void => {
+      if (!(event.target instanceof Node) || !panel.current?.contains(event.target)) setOpen(false);
+    };
+    const resize = (): void => setOpen(false);
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
     window.addEventListener("scroll", scroll, true);
@@ -85,16 +122,16 @@ export default function HarnessSelect({
     if (disabled) setOpen(false);
   }, [disabled]);
 
-  function close(focusTrigger) {
+  function close(focusTrigger?: boolean): void {
     setOpen(false);
     if (focusTrigger) trigger.current?.focus({ preventScroll: true });
   }
-  function choose(option) {
+  function choose(option: NormalizedSelectOption | undefined): void {
     if (!option || option.disabled) return;
     if (option.value !== current?.value) onChangeRef.current?.(selectChangeEvent(option.value));
     close(true);
   }
-  function keyDown(event) {
+  function keyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     if (event.nativeEvent?.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
@@ -114,8 +151,11 @@ export default function HarnessSelect({
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) || (inSearch && ["Home", "End"].includes(event.key))) return;
     event.preventDefault();
-    const buttons = [...(panel.current?.querySelectorAll('[role="option"]') || [])];
-    const index = nextOptionIndex(visible, buttons.indexOf(document.activeElement), event.key);
+    const buttons = [...(panel.current?.querySelectorAll<HTMLElement>('[role="option"]') || [])];
+    const currentIndex = document.activeElement instanceof HTMLElement
+      ? buttons.indexOf(document.activeElement)
+      : -1;
+    const index = nextOptionIndex(visible, currentIndex, event.key);
     buttons[index]?.focus({ preventScroll: true });
     buttons[index]?.scrollIntoView({ block: "nearest" });
   }

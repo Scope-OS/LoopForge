@@ -1,26 +1,69 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import HarnessIcon from "./HarnessIcon";
 import { usePanelPresence } from "./usePanelPresence";
 import "./permission-picker.css";
 
-const modes = [
+export type ApprovalMode = "confirm" | "assisted" | "auto";
+
+export interface PermissionModeOption {
+  id: string;
+  icon?: string;
+  glyph?: ReactNode;
+  label: string;
+  detail?: string;
+  tone?: string;
+  disabled?: boolean;
+}
+
+export interface PermissionPickerProps {
+  value?: string;
+  onSelect: (id: string) => void;
+  open: boolean;
+  disabled?: boolean;
+  onOpenChange: (open: boolean) => void;
+  label?: string;
+  icon?: string;
+  options?: PermissionModeOption[];
+  placeholder?: string;
+}
+
+const modes: PermissionModeOption[] = [
   { id: "confirm", icon: "gate", label: "请求批准", detail: "工作区文件和命令自动执行；平台写入由你确认，外部工具写入需要授权。" },
   { id: "assisted", icon: "confirmation-check", label: "帮我批准", detail: "工作区文件和命令自动执行；AI 独立审查平台及外部操作并直接放行或拒绝，无需人工确认。" },
   { id: "auto", icon: "priority-bolt", label: "完全权限", tone: "danger", detail: "工作区文件和命令自动执行；平台及外部操作使用当前账号权限直接执行。" },
 ];
 
-export function normalizeApprovalMode(value) {
-  return modes.some((mode) => mode.id === value) ? value : "confirm";
+export function normalizeApprovalMode(value?: string | null): ApprovalMode {
+  return modes.some((mode) => mode.id === value) ? (value as ApprovalMode) : "confirm";
 }
 
 // `glyph` is a rendered brand mark. Options that only set `icon` keep the Harness icon.
-export default function PermissionPicker({ value, onSelect, open: requestedOpen, disabled = false, onOpenChange, label = "操作确认方式", icon, options = modes, placeholder }) {
+export default function PermissionPicker({
+  value,
+  onSelect,
+  open: requestedOpen,
+  disabled = false,
+  onOpenChange,
+  label = "操作确认方式",
+  icon,
+  options = modes,
+  placeholder,
+}: PermissionPickerProps): React.JSX.Element {
   const open = requestedOpen && !disabled;
-  const trigger = useRef(null);
-  const panel = useRef(null);
-  const initialFocus = useRef(null);
-  const callbacks = useRef(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
+  const initialFocus = useRef<"first" | "last" | null>(null);
+  const callbacks = useRef({ onSelect, onOpenChange });
   callbacks.current = { onSelect, onOpenChange };
   const identity = `permission-picker-${useId().replaceAll(":", "")}`;
   const presence = usePanelPresence(open, 160);
@@ -49,7 +92,15 @@ export default function PermissionPicker({ value, onSelect, open: requestedOpen,
       left: Math.max(minX, Math.min(anchor.left, maxX - width)),
       top: Math.max(minY, Math.min(maxY - height, placement === "top" ? anchor.top - height - 6 : anchor.bottom + 6)),
     };
-    setPosition((old) => Object.keys(next).every((key) => old[key] === next[key]) ? old : next);
+    setPosition((old) =>
+      old.width === next.width &&
+      old.maxHeight === next.maxHeight &&
+      old.placement === next.placement &&
+      old.left === next.left &&
+      old.top === next.top
+        ? old
+        : next,
+    );
   }, []);
 
   useLayoutEffect(() => {
@@ -57,9 +108,9 @@ export default function PermissionPicker({ value, onSelect, open: requestedOpen,
   }, [presence.mounted, options.length, place]);
 
   useEffect(() => {
-    if (!open || !presence.mounted) return;
+    if (!open || !presence.mounted) return undefined;
     const frame = requestAnimationFrame(() => {
-      const items = [...(panel.current?.querySelectorAll('[role="menuitemradio"]') || [])];
+      const items = [...(panel.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') || [])];
       const selected = initialFocus.current === "first" ? items[0] :
         initialFocus.current === "last" ? items.at(-1) :
           items.find((item) => item.getAttribute("aria-checked") === "true") || items[0];
@@ -70,12 +121,12 @@ export default function PermissionPicker({ value, onSelect, open: requestedOpen,
   }, [open, presence.mounted]);
 
   useEffect(() => {
-    if (!presence.mounted) return;
+    if (!presence.mounted) return undefined;
     const observer = new ResizeObserver(place);
     if (trigger.current) observer.observe(trigger.current);
     if (panel.current) observer.observe(panel.current);
-    const scroll = (event) => {
-      if (!panel.current?.contains(event.target)) place();
+    const scroll = (event: Event): void => {
+      if (!(event.target instanceof Node) || !panel.current?.contains(event.target)) place();
     };
     window.addEventListener("resize", place);
     document.addEventListener("scroll", scroll, true);
@@ -91,17 +142,19 @@ export default function PermissionPicker({ value, onSelect, open: requestedOpen,
   }, [presence.mounted, place]);
 
   useEffect(() => {
-    if (!open) return;
-    const inside = (target) => trigger.current?.contains(target) || panel.current?.contains(target);
-    const outside = (event) => {
+    if (!open) return undefined;
+    const inside = (target: EventTarget | null): boolean =>
+      target instanceof Node &&
+      Boolean(trigger.current?.contains(target) || panel.current?.contains(target));
+    const outside = (event: Event): void => {
       if (!inside(event.target)) callbacks.current.onOpenChange(false);
     };
-    const parentOutside = (event) => {
+    const parentOutside = (event: Event): void => {
       if (event.target !== window.frameElement) callbacks.current.onOpenChange(false);
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside, true);
-    let parentDocument;
+    let parentDocument: Document | undefined;
     try {
       if (window.parent !== window) {
         parentDocument = window.parent.document;
@@ -119,17 +172,17 @@ export default function PermissionPicker({ value, onSelect, open: requestedOpen,
     };
   }, [open]);
 
-  function close(returnFocus = false) {
+  function close(returnFocus = false): void {
     if (returnFocus) trigger.current?.focus({ preventScroll: true });
     callbacks.current.onOpenChange(false);
   }
-  function choose(option) {
+  function choose(option: PermissionModeOption): void {
     if (option.disabled) return;
     callbacks.current.onSelect(option.id);
     close(true);
   }
-  function keyDown(event) {
-    if (event.isComposing || event.nativeEvent?.isComposing) return;
+  function keyDown(event: ReactKeyboardEvent<HTMLElement>): void {
+    if (event.nativeEvent?.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -143,10 +196,12 @@ export default function PermissionPicker({ value, onSelect, open: requestedOpen,
       return;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const items = [...(panel.current?.querySelectorAll('[role="menuitemradio"]') || [])];
+    const items = [...(panel.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') || [])];
     if (!items.length) return;
     event.preventDefault();
-    const index = items.indexOf(document.activeElement);
+    const index = document.activeElement instanceof HTMLElement
+      ? items.indexOf(document.activeElement)
+      : -1;
     const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
       index < 0 ? (event.key === "ArrowDown" ? 0 : items.length - 1) :
         (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;

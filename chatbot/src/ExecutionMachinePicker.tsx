@@ -1,13 +1,46 @@
 import React, { useEffect, useRef, useState } from "react";
 import HarnessIcon from "./HarnessIcon";
 import { SelectMenu } from "./ui";
-import { executionLocked } from "./execution-target";
-import { sandboxDriverPresentation } from "./SandboxPicker";
+import { executionLocked, type ExecutionTargetSession } from "./execution-target";
+import { sandboxDriverPresentation, type SandboxProfileLike } from "./SandboxPicker";
 import { uiText } from "./display-copy.js";
 import "./execution-machine-picker.css";
 
-export default function ExecutionMachinePicker({ chat, onManage }) {
-  const trigger = useRef(null);
+export interface ExecutionMachineRow {
+  id: string;
+  name?: string;
+  status?: string;
+  ownerUserId?: string;
+}
+
+export interface ExecutionMachineChatLike {
+  session?: (ExecutionTargetSession & { executionTarget?: { pool?: string; runnerId?: string } }) | null;
+  busy?: boolean;
+  machineSaving?: boolean;
+  readOnly?: boolean;
+  local?: boolean;
+  user?: { id?: string | number | null; isGuest?: boolean } | null;
+  defaultRunnerId?: string;
+  machines?: ExecutionMachineRow[];
+  availableMachines?: ExecutionMachineRow[];
+  machinesReady?: boolean;
+  machineError?: string;
+  cloudPool?: { configured?: boolean; online?: number } | null;
+  workspaceSandbox?: SandboxProfileLike | null;
+  refreshMachines?: () => unknown;
+  selectMachine: (id: string) => unknown;
+}
+
+export interface ExecutionMachinePickerProps {
+  chat: ExecutionMachineChatLike;
+  onManage?: () => void;
+}
+
+export default function ExecutionMachinePicker({
+  chat,
+  onManage,
+}: ExecutionMachinePickerProps): React.JSX.Element {
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const locked = executionLocked(chat.session);
   const disabled = !!(
@@ -44,7 +77,7 @@ export default function ExecutionMachinePicker({ chat, onManage }) {
     (runnerId
       ? machine?.status === "online"
       : chat.cloudPool?.configured
-        ? chat.cloudPool.online > 0
+        ? (chat.cloudPool.online ?? 0) > 0
         : true);
   const location = !known
     ? ""
@@ -72,7 +105,7 @@ export default function ExecutionMachinePicker({ chat, onManage }) {
             title={sandboxLabel}
           >
             <HarnessIcon name={sandboxType.icon} size={13} interactive={false} />
-            <span data-i18n-skip="">{sandbox.id}</span>
+            <span data-i18n-skip="">{sandbox!.id}</span>
           </span>
         ) : null}
       </span>
@@ -132,7 +165,7 @@ export default function ExecutionMachinePicker({ chat, onManage }) {
         label="会话执行机器"
         value={chat.defaultRunnerId || ""}
         options={options}
-        onSelect={(id) => void chat.selectMachine(id)}
+        onSelect={(id: string) => void chat.selectMachine(id)}
         onClose={() => setOpen(false)}
         anchorRef={trigger}
         searchable

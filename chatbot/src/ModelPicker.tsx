@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { validCustomModelID } from "./engines";
 import HarnessIcon from "./HarnessIcon";
@@ -6,16 +6,57 @@ import ModelProviderIcon from "./ModelProviderIcon";
 import { usePanelPresence } from "./usePanelPresence";
 import "./model-picker.css";
 
-const unavailable = (model) => !!(model.disabled || model.unavailable);
+export interface ModelPickerModel {
+  id: string;
+  name?: string;
+  family?: string;
+  engine?: string;
+  credits?: string | number | null;
+  disabled?: boolean;
+  unavailable?: boolean;
+}
+
+export interface ModelCredentialAction {
+  hint?: string;
+  label: string;
+  run: () => void;
+}
+
+export interface ModelPickerProps {
+  models: ModelPickerModel[];
+  value?: string;
+  label?: string;
+  open: boolean;
+  disabled?: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSelect: (id: string) => void;
+  onCustomModel?: ((id: string) => boolean) | null;
+  credentialSource?: string;
+  credentialAction?: ModelCredentialAction | null;
+}
+
+const unavailable = (model?: ModelPickerModel | null): boolean =>
+  Boolean(model?.disabled || model?.unavailable);
 const menuWidth = 240;
 
-export default function ModelPicker({ models, value, label, open: requestedOpen, disabled = false, onOpenChange, onSelect, onCustomModel, credentialSource, credentialAction }) {
+export default function ModelPicker({
+  models,
+  value,
+  label,
+  open: requestedOpen,
+  disabled = false,
+  onOpenChange,
+  onSelect,
+  onCustomModel,
+  credentialSource,
+  credentialAction,
+}: ModelPickerProps): React.JSX.Element {
   const canOpen = !disabled && (models.length > 0 || !!onCustomModel || !!credentialAction);
   const open = requestedOpen && canOpen;
-  const trigger = useRef(null);
-  const panel = useRef(null);
-  const search = useRef(null);
-  const callbacks = useRef(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
+  const search = useRef<HTMLInputElement | null>(null);
+  const callbacks = useRef({ onOpenChange, onSelect });
   callbacks.current = { onOpenChange, onSelect };
   const identity = `model-picker-${useId().replaceAll(":", "")}`;
   const presence = usePanelPresence(open, 180);
@@ -56,7 +97,15 @@ export default function ModelPicker({ models, value, label, open: requestedOpen,
       left: Math.max(minX, Math.min(anchor.left, maxX - width)),
       top: Math.max(minY, Math.min(maxY - height, placement === "top" ? anchorTop - 6 - height : anchorBottom + 6)),
     };
-    setPosition((old) => Object.keys(next).every((key) => old[key] === next[key]) ? old : next);
+    setPosition((old) =>
+      old.width === next.width &&
+      old.maxHeight === next.maxHeight &&
+      old.placement === next.placement &&
+      old.left === next.left &&
+      old.top === next.top
+        ? old
+        : next,
+    );
   }, []);
 
   useLayoutEffect(() => {
@@ -64,19 +113,19 @@ export default function ModelPicker({ models, value, label, open: requestedOpen,
   }, [presence.mounted, filtered.length, place]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     setQuery("");
     const frame = requestAnimationFrame(() => search.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [open]);
 
   useEffect(() => {
-    if (!presence.mounted) return;
+    if (!presence.mounted) return undefined;
     const observer = new ResizeObserver(place);
     if (panel.current) observer.observe(panel.current);
     if (trigger.current) observer.observe(trigger.current);
-    const onScroll = (event) => {
-      if (!panel.current?.contains(event.target)) place();
+    const onScroll = (event: Event): void => {
+      if (!(event.target instanceof Node) || !panel.current?.contains(event.target)) place();
     };
     window.addEventListener("resize", place);
     document.addEventListener("scroll", onScroll, true);
@@ -92,17 +141,19 @@ export default function ModelPicker({ models, value, label, open: requestedOpen,
   }, [presence.mounted, place]);
 
   useEffect(() => {
-    if (!open) return;
-    const inside = (target) => panel.current?.contains(target) || trigger.current?.contains(target);
-    const outside = (event) => {
+    if (!open) return undefined;
+    const inside = (target: EventTarget | null): boolean =>
+      target instanceof Node &&
+      Boolean(panel.current?.contains(target) || trigger.current?.contains(target));
+    const outside = (event: Event): void => {
       if (!inside(event.target)) callbacks.current.onOpenChange(false);
     };
-    const parentOutside = (event) => {
+    const parentOutside = (event: Event): void => {
       if (event.target !== window.frameElement) callbacks.current.onOpenChange(false);
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
-    let parentDocument;
+    let parentDocument: Document | undefined;
     try {
       if (window.parent !== window) {
         parentDocument = window.parent.document;
@@ -118,19 +169,19 @@ export default function ModelPicker({ models, value, label, open: requestedOpen,
     };
   }, [open]);
 
-  function choose(model) {
+  function choose(model?: ModelPickerModel): void {
     if (!model || unavailable(model)) return;
     callbacks.current.onSelect(model.id);
     callbacks.current.onOpenChange(false);
   }
-  function chooseCustom() {
-    if (validCustomModelID(customID) && onCustomModel(customID)) {
+  function chooseCustom(): void {
+    if (validCustomModelID(customID) && onCustomModel?.(customID)) {
       callbacks.current.onOpenChange(false);
       trigger.current?.focus({ preventScroll: true });
     }
   }
-  function keyDown(event) {
-    if (event.isComposing || event.nativeEvent?.isComposing) return;
+  function keyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (event.nativeEvent?.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -153,10 +204,12 @@ export default function ModelPicker({ models, value, label, open: requestedOpen,
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) ||
         (inSearch && ["Home", "End"].includes(event.key))) return;
-    const items = [...(panel.current?.querySelectorAll('[role^="menuitem"]:not(:disabled)') || [])];
+    const items = [...(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') || [])];
     if (!items.length) return;
     event.preventDefault();
-    const index = items.indexOf(document.activeElement);
+    const index = document.activeElement instanceof HTMLElement
+      ? items.indexOf(document.activeElement)
+      : -1;
     const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
       index < 0 ? (event.key === "ArrowDown" ? 0 : items.length - 1) :
       (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
@@ -247,7 +300,13 @@ export default function ModelPicker({ models, value, label, open: requestedOpen,
   );
 }
 
-function ModelOptionMetadata({ model, credentialSource }) {
+function ModelOptionMetadata({
+  model,
+  credentialSource,
+}: {
+  model: ModelPickerModel;
+  credentialSource?: string;
+}): React.JSX.Element | null {
   const text = [model.family, model.credits, credentialSource]
     .filter((item) => item !== undefined && item !== null && String(item).trim()).join(" · ");
   return text ? <small>{text}</small> : null;

@@ -196,3 +196,10 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/ConversationStatusIcon.jsx` | `chatbot/src/ConversationStatusIcon.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
 | `chatbot/src/SlidingTabs.jsx` | `chatbot/src/SlidingTabs.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
 | `chatbot/src/HarnessIcon.jsx` | `chatbot/src/HarnessIcon.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
+| `chatbot/src/ModelProviderIcon.jsx` | `chatbot/src/ModelProviderIcon.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
+| `chatbot/src/SessionContextMenu.jsx` | `chatbot/src/SessionContextMenu.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
+| `chatbot/src/HarnessSelect.jsx` | `chatbot/src/HarnessSelect.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
+| `chatbot/src/SandboxPicker.jsx` | `chatbot/src/SandboxPicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
+| `chatbot/src/ExecutionMachinePicker.jsx` | `chatbot/src/ExecutionMachinePicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
+| `chatbot/src/PermissionPicker.jsx` | `chatbot/src/PermissionPicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
+| `chatbot/src/ModelPicker.jsx` | `chatbot/src/ModelPicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |

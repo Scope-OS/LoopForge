@@ -4,9 +4,19 @@ import React, {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import "./session-context-menu.css";
+
+export interface SessionContextMenuProps {
+  x: number;
+  y: number;
+  anchor?: HTMLElement | null;
+  activeSessionId?: string | null;
+  onClose: () => void;
+  children?: ReactNode;
+}
 
 export default function SessionContextMenu({
   x,
@@ -15,9 +25,9 @@ export default function SessionContextMenu({
   activeSessionId,
   onClose,
   children,
-}) {
-  const root = useRef(null);
-  const closeTimer = useRef();
+}: SessionContextMenuProps): React.JSX.Element {
+  const root = useRef<HTMLDivElement | null>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
   const closing = useRef(false);
   const closeCallback = useRef(onClose);
   const initialSession = useRef(activeSessionId);
@@ -26,7 +36,7 @@ export default function SessionContextMenu({
   closeCallback.current = onClose;
 
   const close = useCallback(
-    (returnFocus = false) => {
+    (returnFocus = false): void => {
       if (closing.current) return;
       closing.current = true;
       setVisible(false);
@@ -43,7 +53,9 @@ export default function SessionContextMenu({
   );
 
   useLayoutEffect(() => {
-    const bounds = root.current.getBoundingClientRect();
+    const container = root.current;
+    if (!container) return undefined;
+    const bounds = container.getBoundingClientRect();
     const viewport = window.visualViewport;
     const left = viewport?.offsetLeft || 0;
     const top = viewport?.offsetTop || 0;
@@ -53,8 +65,8 @@ export default function SessionContextMenu({
       left: Math.max(left + 8, Math.min(x, left + width - bounds.width - 8)),
       top: Math.max(top + 8, Math.min(y, top + height - bounds.height - 8)),
     });
-    root.current
-      .querySelector('[role="menuitem"]:not(:disabled)')
+    container
+      .querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')
       ?.focus({ preventScroll: true });
     const frame = window.requestAnimationFrame(() => setVisible(true));
     return () => window.cancelAnimationFrame(frame);
@@ -65,21 +77,21 @@ export default function SessionContextMenu({
   }, [activeSessionId, close]);
 
   useEffect(() => {
-    const documents = [document];
+    const documents: Document[] = [document];
     try {
       if (window.parent !== window && window.parent.document !== document)
         documents.push(window.parent.document);
     } catch {
       /* The embedded workbench can also run across origins. */
     }
-    const outside = (event) => {
-      if (!root.current?.contains(event.target)) close();
+    const outside = (event: Event): void => {
+      if (!(event.target instanceof Node) || !root.current?.contains(event.target)) close();
     };
-    const scroll = (event) => {
-      if (!root.current?.contains(event.target)) close();
+    const scroll = (event: Event): void => {
+      if (!(event.target instanceof Node) || !root.current?.contains(event.target)) close();
     };
-    const resize = () => close();
-    const key = (event) => {
+    const resize = (): void => close();
+    const key = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -93,11 +105,13 @@ export default function SessionContextMenu({
       }
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
       const items = [
-        ...root.current.querySelectorAll('[role="menuitem"]:not(:disabled)'),
+        ...root.current.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
       ];
       if (!items.length) return;
       event.preventDefault();
-      const current = items.indexOf(document.activeElement);
+      const current = document.activeElement instanceof HTMLElement
+        ? items.indexOf(document.activeElement)
+        : -1;
       const next =
         event.key === "Home"
           ? 0
@@ -142,7 +156,7 @@ export default function SessionContextMenu({
         event.stopPropagation();
       }}
       onClick={(event) => {
-        if (event.target.closest('[role="menuitem"]')) close();
+        if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) close();
       }}
     >
       {children}

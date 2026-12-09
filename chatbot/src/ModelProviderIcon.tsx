@@ -4,15 +4,39 @@ import kimiCodeLogo from "./assets/provider-logos/kimi-code.png";
 import { engineBrand } from "./engines.js";
 import "./model-provider-icon.css";
 
+export interface ProviderModelLike {
+  id?: string | null;
+  name?: string | null;
+  family?: string | null;
+  engine?: string | null;
+}
+
+interface ProviderSvgMark {
+  body: string;
+  viewBox: string;
+  fill: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ModelProviderIconProps {
+  model?: string | ProviderModelLike | null;
+  brand?: string;
+  size?: number;
+  className?: string;
+}
+
 // Trusted, bundled brand artwork from Grasp and local assets. Source and
 // license notices are retained beside the SVGs in assets/provider-logos/README.md.
-const brandSources = import.meta.glob("./assets/provider-logos/*.svg", {
+const brandSources = import.meta.glob<string>("./assets/provider-logos/*.svg", {
   eager: true,
   query: "?raw",
   import: "default",
 });
 
-const modelBrands = [
+const modelBrands: Array<[RegExp, string]> = [
 	[/^(?:claude|anthropic|opus|sonnet|haiku|fable)(?:$|[-_.\s:\d])/i, "claude"],
   [/^(?:gpt|chatgpt|codex|openai)(?:$|[-_.\s:\d])|^o[1-9]\d?(?:$|[-_.\s:])/i, "openai"],
   [/^(?:gemini|google)(?:$|[-_.\s:\d])/i, "gemini"],
@@ -41,15 +65,18 @@ const colorBrands = new Set([
 ]);
 
 /** A visual label only. Never use inferred brands to route model requests. */
-export function modelProviderFor(model) {
+export function modelProviderFor(
+  model?: string | ProviderModelLike | null,
+): string {
   const values = typeof model === "string"
     ? [model]
     : [model?.family, model?.id, model?.name];
   for (const value of values) {
     const text = String(value || "").trim();
     const prefix = /^([a-z-]+):/i.exec(text)?.[1];
-    const id = engineBrand(prefix) ? text.slice(prefix.length + 1) : text;
-    if ((prefix === "cursor" || model?.engine === "cursor") && /^auto(?:-smart)?$/i.test(id)) return "cursor";
+    const id = prefix && engineBrand(prefix) ? text.slice(prefix.length + 1) : text;
+    if ((prefix === "cursor" || (typeof model === "object" && model?.engine === "cursor")) && /^auto(?:-smart)?$/i.test(id))
+      return "cursor";
     for (const part of id.split("/").reverse()) {
       const match = modelBrands.find(([pattern]) => pattern.test(part.trim()));
       if (match) return match[1];
@@ -59,35 +86,45 @@ export function modelProviderFor(model) {
     .find((value) => fallbackBrands.has(value)) || "";
 }
 
-export function hasProviderLogo(name) {
+export function hasProviderLogo(name: string): boolean {
   return name === "kimi-code" || Boolean(brandSources[`./assets/provider-logos/${name}.svg`]);
 }
 
-function artwork(name, prefix) {
+function artwork(name: string, prefix: string): ProviderSvgMark | null {
   const raw = brandSources[`./assets/provider-logos/${name}.svg`];
   if (!raw) return null;
-  const opening = raw.match(/<svg\b[^>]*>/i)?.[0];
-  const viewBox = opening?.match(/\bviewBox=["']([^"']+)["']/i)?.[1] || "0 0 24 24";
-  const fill = opening?.match(/\bfill=["']([^"']+)["']/i)?.[1] || "#000";
-  let body = raw.slice(raw.indexOf(opening) + opening.length, raw.lastIndexOf("</svg>"));
-  const ids = new Map();
-  body.replace(/\bid\s*=\s*["']([^"']+)["']/g, (_, id) => {
+  const opening = raw.match(/<svg\b[^>]*>/i)?.[0] || "";
+  const viewBox = opening.match(/\bviewBox=["']([^"']+)["']/i)?.[1] || "0 0 24 24";
+  const fill = opening.match(/\bfill=["']([^"']+)["']/i)?.[1] || "#000";
+  let body = raw.slice(opening ? raw.indexOf(opening) + opening.length : 0, raw.lastIndexOf("</svg>"));
+  const ids = new Map<string, string>();
+  body.replace(/\bid\s*=\s*["']([^"']+)["']/g, (_, id: string) => {
     ids.set(id, `${prefix}-${id}`);
     return _;
   });
   // Each inline copy owns its gradients/clips; repeated rows cannot collide.
   body = body.replace(/\bid\s*=\s*(["'])([^"']+)\1/g,
-    (_, quote, id) => `id=${quote}${ids.get(id)}${quote}`);
+    (_, quote: string, id: string) => `id=${quote}${ids.get(id)}${quote}`);
   body = body.replace(/url\(\s*(["']?)#([^\s)'"\]]+)\1\s*\)/g,
-    (original, _, id) => ids.has(id) ? `url(#${ids.get(id)})` : original);
+    (original, _, id: string) => ids.has(id) ? `url(#${ids.get(id)})` : original);
   body = body.replace(/\b((?:xlink:)?href)\s*=\s*(["'])#([^"']+)\2/g,
-    (original, attribute, quote, id) => ids.has(id)
+    (original, attribute: string, quote: string, id: string) => ids.has(id)
       ? `${attribute}=${quote}#${ids.get(id)}${quote}` : original);
   const [x, y, width, height] = viewBox.split(/[\s,]+/).map(Number);
   return { body, viewBox, fill, x, y, width, height };
 }
 
-function BrandSvg({ name, identity, motionKey, className = "" }) {
+function BrandSvg({
+  name,
+  identity,
+  motionKey,
+  className = "",
+}: {
+  name: string;
+  identity: string;
+  motionKey: number;
+  className?: string;
+}): React.JSX.Element | null {
   const prefix = `${identity}-${name}`;
   const mark = artwork(name, prefix);
   if (!mark) return null;
@@ -121,8 +158,13 @@ function BrandSvg({ name, identity, motionKey, className = "" }) {
 }
 
 /** `brand` names a bundled logo directly, for example a CLI rather than a model. */
-export default function ModelProviderIcon({ model, brand: named = "", size = 20, className = "" }) {
-  const host = useRef(null);
+export default function ModelProviderIcon({
+  model,
+  brand: named = "",
+  size = 20,
+  className = "",
+}: ModelProviderIconProps): React.JSX.Element {
+  const host = useRef<HTMLSpanElement | null>(null);
   const identity = `model-provider-${useId().replace(/[^\w-]/g, "")}`;
   const [motionKey, setMotionKey] = useState(0);
   const brand = named || modelProviderFor(model);
@@ -130,16 +172,22 @@ export default function ModelProviderIcon({ model, brand: named = "", size = 20,
 
   useEffect(() => {
     const element = host.current;
-    if (!element || !brand || image) return;
+    if (!element || !brand || image) return undefined;
     const control = element.closest('button, [role="option"], [role="button"], summary, a[href]') || element;
-    const play = () => {
+    const play = (): void => {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches ||
         control.closest('[disabled], [aria-disabled="true"], [aria-busy="true"], [inert]')) return;
       setMotionKey((key) => key + 1);
     };
-    const pointer = (event) => { if (event.pointerType !== "touch") play(); };
-    const press = (event) => { if (event.button === 0) play(); };
-    const focus = (event) => { if (event.target.matches(":focus-visible")) play(); };
+    const pointer = (event: Event): void => {
+      if ((event as PointerEvent).pointerType !== "touch") play();
+    };
+    const press = (event: Event): void => {
+      if ((event as PointerEvent).button === 0) play();
+    };
+    const focus = (event: Event): void => {
+      if (event.target instanceof Element && event.target.matches(":focus-visible")) play();
+    };
     control.addEventListener("pointerenter", pointer);
     control.addEventListener("pointerdown", press);
     control.addEventListener("focusin", focus);

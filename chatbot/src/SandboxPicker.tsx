@@ -4,24 +4,65 @@ import HarnessIcon from "./HarnessIcon";
 import { displayCopy, isEnglishUI, uiText } from "./display-copy.js";
 import "./sandbox-picker.css";
 
-const SANDBOX_KINDS = ["docker", "native"];
-const SANDBOX_KIND_LABELS = {
+export interface SandboxProfileLike {
+  id: string;
+  name?: string;
+  driver?: string;
+  projectId?: string;
+  shared?: boolean;
+}
+
+export interface SandboxProjectLike {
+  id: string;
+}
+
+export interface SandboxOption {
+  value: string;
+  label: string;
+  kind?: "docker" | "native";
+  disabled?: boolean;
+}
+
+export interface SandboxPickerChatLike {
+  projectId?: string;
+  busy?: boolean;
+  sandboxBusy?: boolean;
+  readOnly?: boolean;
+  sandboxLocked?: boolean;
+  workspaceSandbox?: SandboxProfileLike | null;
+  projects: SandboxProjectLike[];
+  sandboxes: SandboxProfileLike[];
+  sandboxProfileId?: string;
+  selectSandbox: (id: string) => unknown;
+}
+
+export interface SandboxPickerProps {
+  chat: SandboxPickerChatLike;
+  onCreate?: () => void;
+}
+
+const SANDBOX_KINDS: Array<"docker" | "native"> = ["docker", "native"];
+const SANDBOX_KIND_LABELS: Record<"docker" | "native", string> = {
   docker: "Docker",
   native: "系统轻量隔离",
 };
 
-export function sandboxDriverPresentation(driver) {
+export function sandboxDriverPresentation(driver?: string | null): {
+  label: string;
+  icon: string;
+} {
   if (driver === "" || driver === "docker") return { label: SANDBOX_KIND_LABELS.docker, icon: "sandbox-container" };
-  if (["native", "seatbelt", "bwrap"].includes(driver)) return { label: SANDBOX_KIND_LABELS.native, icon: "sandbox-shield" };
+  if (driver && ["native", "seatbelt", "bwrap"].includes(driver))
+    return { label: SANDBOX_KIND_LABELS.native, icon: "sandbox-shield" };
   return { label: driver || "未知类型", icon: "terminal" };
 }
 
-function sandboxKind(sandbox) {
+function sandboxKind(sandbox: SandboxProfileLike): "docker" | "native" {
   return !sandbox.driver || sandbox.driver === "docker" ? "docker" : "native";
 }
 
-function sandboxDisplayName(sandbox) {
-  const name = sandbox?.name || sandbox?.id;
+function sandboxDisplayName(sandbox?: SandboxProfileLike | null): string {
+  const name = sandbox?.name || sandbox?.id || "";
   if (sandbox?.id === "generic-docker" && (name === "Docker 隔离沙箱" || name === "通用后端容器沙箱")) {
     if (isEnglishUI()) return "Docker sandbox";
     const translated = displayCopy("Docker 隔离沙箱");
@@ -30,11 +71,15 @@ function sandboxDisplayName(sandbox) {
   return name;
 }
 
-export function conversationSandboxOptions(sandboxes, project, selected = "") {
+export function conversationSandboxOptions(
+  sandboxes: ReadonlyArray<SandboxProfileLike> | null | undefined,
+  project: SandboxProjectLike | null | undefined,
+  selected = "",
+): SandboxOption[] {
   const available = (sandboxes || [])
     .filter((s) => s.projectId === project?.id || s.shared)
     .sort((a, b) => SANDBOX_KINDS.indexOf(sandboxKind(a)) - SANDBOX_KINDS.indexOf(sandboxKind(b)));
-  const options = [
+  const options: SandboxOption[] = [
     { value: "", label: "由 Agent 选择" },
     ...available.map((s) => ({ value: s.id, label: sandboxDisplayName(s), kind: sandboxKind(s) })),
   ];
@@ -48,8 +93,8 @@ export function conversationSandboxOptions(sandboxes, project, selected = "") {
   return options;
 }
 
-export default function SandboxPicker({ chat, onCreate }) {
-  const trigger = useRef(null);
+export default function SandboxPicker({ chat, onCreate }: SandboxPickerProps): React.JSX.Element | null {
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const disabled = !!(
     chat.busy ||
@@ -88,7 +133,7 @@ export default function SandboxPicker({ chat, onCreate }) {
       id: o.value,
       label: o.label,
       system: !o.value,
-      description: o.value ? SANDBOX_KIND_LABELS[o.kind] : "按 AI 助手设置里倾向的沙箱和任务需要自动选择",
+      description: o.value && o.kind ? SANDBOX_KIND_LABELS[o.kind] : "按 AI 助手设置里倾向的沙箱和任务需要自动选择",
       icon: o.value ? "terminal" : "folder",
     }));
   return (
@@ -112,7 +157,7 @@ export default function SandboxPicker({ chat, onCreate }) {
         label="沙箱"
         value={chat.sandboxProfileId || ""}
         options={menuOptions}
-        onSelect={(id) => void chat.selectSandbox(id)}
+        onSelect={(id: string) => void chat.selectSandbox(id)}
         onClose={() => setOpen(false)}
         anchorRef={trigger}
         searchable
