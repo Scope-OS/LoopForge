@@ -89,10 +89,10 @@ func TestSOPCatalogWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(app), "if(name==='sops'){if(!staying&&state.data){sopCatalogMotion.reset();renderSOPCatalog()}refreshWorkflowMetrics()}") {
+	if !strings.Contains(string(app), "if (name === 'sops') {\n        if (!staying && state.data) {\n            sopCatalogMotion.reset();\n            renderSOPCatalog();\n        }\n        refreshWorkflowMetrics();\n    }") {
 		t.Fatal("entering #sopsView must reset the card reveal before the metrics refresh")
 	}
-	if !strings.Contains(string(app), "if(name!=='sops'&&typeof hideSOPCardMenu==='function')hideSOPCardMenu();") {
+	if !strings.Contains(string(app), "if (name !== 'sops' && typeof hideSOPCardMenu === 'function')\n        hideSOPCardMenu();") {
 		t.Fatal("leaving #sopsView must close the LOOP card ⋯ menu")
 	}
 	sops, err := os.ReadFile("app/sops.js")

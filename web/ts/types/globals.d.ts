@@ -170,6 +170,7 @@ interface AmdRequireFn {
 }
 
 interface Window {
+  __AGENTFLOW_APP_DOMAIN__?: string;
   lfLanguageCookie?: (value: string) => void;
   lfT?: (zh: string, en?: string) => string;
   lfLang?: () => string;

@@ -39,7 +39,7 @@ func TestShellAndChatShareThemePreference(t *testing.T) {
 		"matchMedia('(prefers-color-scheme: dark)')",
 		"themeMedia.addEventListener('change'",
 		"window.addEventListener('storage'",
-		"event.key===THEME_KEY",
+		"event.key === THEME_KEY",
 		"localStorage.removeItem(LEGACY_THEME_KEY)",
 	} {
 		if !strings.Contains(app, want) {
@@ -97,13 +97,13 @@ func TestProfilePopoverOwnsThemeSwitcher(t *testing.T) {
 		t.Error("renderThemeToggle should refresh the profile switcher so storage and system changes stay in sync")
 	}
 
-	apply := sourceLine(t, app, "function applyTheme(")
-	for _, want := range []string{"theme-fading", "prefers-reduced-motion: reduce", "previous!==next"} {
+	apply := app[strings.Index(app, "function applyTheme("):strings.Index(app, "\napplyTheme();")]
+	for _, want := range []string{"theme-fading", "prefers-reduced-motion: reduce", "previous !== next"} {
 		if !strings.Contains(apply, want) {
 			t.Errorf("applyTheme should contain %q, got %s", want, apply)
 		}
 	}
-	if !strings.Contains(app, "profileWrap.addEventListener('mouseenter',()=>snapThemeSegment())") || !strings.Contains(app, "renderThemeSegment({snap:true})") {
+	if !strings.Contains(app, "profileWrap.addEventListener('mouseenter', () => snapThemeSegment())") || !strings.Contains(app, "renderThemeSegment({ snap: true })") {
 		t.Error("opening the profile card should re-measure the switcher once it becomes visible")
 	}
 

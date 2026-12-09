@@ -42,6 +42,8 @@ web/native-chat/
 /web/i18n-en.js
 /web/vscode.js
 /web/app/knowledge-refs.js
+/web/app.js
+/web/app/start.js
 __pycache__/
 *.pyc
 .venv/

@@ -22,7 +22,7 @@ func TestRunQueueAssets(t *testing.T) {
 		"index.html":     `data-run-filter="queued">排队中`,
 		"product-v4.css": ".info-tip:hover .info-tip-panel",
 		"styles.css":     ".status.queued",
-		"app.js":         "if(name!=='runs')stopQueuedRunRefresh()",
+		"app.js":         "if (name !== 'runs')\n        stopQueuedRunRefresh()",
 	} {
 		data, err := os.ReadFile(name)
 		if err != nil {

@@ -357,7 +357,7 @@ func TestAccessGuideIsTheSingleOnboardingEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := string(js)
-	if !strings.Contains(code, `if(hash==='access')return 'guide'`) || !strings.Contains(code, `if(name==='access')name='guide'`) {
+	if !strings.Contains(code, `if (hash === 'access')`+"\n"+`        return 'guide';`) || !strings.Contains(code, `if (name === 'access')`+"\n"+`        name = 'guide';`) {
 		t.Fatal("legacy #/access links must redirect to #/guide")
 	}
 }
@@ -984,7 +984,7 @@ global.state = {
   }
 };
 eval(code.slice(code.indexOf('function runContext(r){'), code.indexOf('function taskTriggerInfo(')));
-eval(code.slice(code.indexOf('function runProjectId(r){'), code.indexOf('function preferredWorkflow(')));
+eval(code.slice(code.indexOf('function runProjectId('), code.indexOf('function preferredWorkflow(')));
 eval(code.slice(code.indexOf('function approvalItems(){'), code.indexOf('async function cancelRunFlow(')));
 assert.deepEqual(approvalItems().map(r => r.id), ['run-gslb']);
 state.projectFilter = 'platform';
@@ -1142,9 +1142,9 @@ func TestRequirementDirectCreateUI(t *testing.T) {
 		t.Fatal("script retry must skip the context prompt")
 	}
 	for _, want := range []string{
-		`function renderReqFooter(`, `function renderReqRepoChip(`, `persistRequirementComposer`, `agentflow.requirementComposer`, `未配置`, `if(modal.id==='requirementModal')return`,
+		`function renderReqFooter(`, `function renderReqRepoChip(`, `persistRequirementComposer`, `agentflow.requirementComposer`, `未配置`, `if (modal.id === 'requirementModal')` + "\n" + `            return;`,
 		`assigneeUserId:Number(state.currentUser?.id)||0`, `fillReqWorkflow`, `selectedReqWorkflowId`, `可在详情里触发 LOOP`,
-		`createIssueFromChat(undefined,'chat')`, `if(toChat)openIssueInChat(issue,{intent:'clarify'})`, `function openIssueInChat(`, `type:'agentflow-chat-mention-issue'`, `&mentionIssue=`, `&mentionIntent=`,
+		`createIssueFromChat(undefined, 'chat')`, `if(toChat)openIssueInChat(issue,{intent:'clarify'})`, `function openIssueInChat(`, `type: 'agentflow-chat-mention-issue'`, `&mentionIssue=`, `&mentionIntent=`,
 	} {
 		if !strings.Contains(code, want) {
 			t.Fatalf("requirement composer behavior is missing %q", want)
@@ -1477,7 +1477,7 @@ const assert = require('node:assert/strict');
 const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8');
 global.state = {listPages:{}};
 function escapeHTML(v){return String(v??'')}
-eval(code.slice(code.indexOf('const LIST_PAGE_SIZE='), code.indexOf('function goListPage')));
+eval(code.slice(code.indexOf('const LIST_PAGE_SIZE ='), code.indexOf('function goListPage')));
 const items = Array.from({length:45}, (_,i)=>i+1);
 const p1 = paginateList('issues', items);
 assert.equal(p1.size, 20);
@@ -1673,8 +1673,8 @@ func TestIssueFilterAndManualCloseUI(t *testing.T) {
 	}
 	app := string(appBytes)
 	for _, want := range []string{
-		"issueStatusFilter:''",
-		"issueAssigneeFilter:''",
+		"issueStatusFilter: ''",
+		"issueAssigneeFilter: ''",
 		"$('#issueStatusFilter')",
 		"$('#issueAssigneeFilter')",
 		"renderIssueAssigneeFilter",
@@ -1921,7 +1921,7 @@ global.document = {
 global.$ = () => mockEl();
 global.$$ = () => [];
 global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-eval(code + '; global.issueRow = issueRow; global.clarifyPane = clarifyPane; global.state = state;');
+eval(code + '; global.issueRow = issueRow; global.clarifyPane = clarifyPane; global.state = state; global.issueRunHealth = issueRunHealth; global.issueCurrentStage = issueCurrentStage;');
 
 // 1. Issue with pending confirm
 const pendingIssue = {
@@ -2150,8 +2150,8 @@ func TestPlatformAdminLivesOnItsOwnView(t *testing.T) {
 		t.Fatal("platform admin panel is still embedded in the LOOP catalog page")
 	}
 	for _, want := range []string{
-		"platform:'平台管理'",
-		"if(name==='platform')renderPlatformAdminPanel()",
+		"platform: '平台管理'",
+		"if (name === 'platform')\n        renderPlatformAdminPanel();",
 		"renderPlatformNav",
 	} {
 		if !strings.Contains(source, want) {
@@ -2163,7 +2163,7 @@ func TestPlatformAdminLivesOnItsOwnView(t *testing.T) {
 	if !strings.Contains(source, "group.hidden=!isPlatformAdmin()") {
 		t.Fatal("the platform nav entry is rendered for non-admins")
 	}
-	if !strings.Contains(source, "if(name==='platform'&&!isPlatformAdmin())name='collaboration'") {
+	if !strings.Contains(source, "if (name === 'platform' && !isPlatformAdmin())\n        name = 'collaboration';") {
 		t.Fatal("a hand-typed #/platform is not blocked for non-admins")
 	}
 	if strings.Contains(source, "state.sopScope==='generic'&&isPlatformAdmin()") {
@@ -2188,11 +2188,11 @@ func TestGenericRoleHydrationRetriesAfterFailure(t *testing.T) {
 	if end := strings.Index(body, "\nasync function refreshGenericWorkflowRoles("); end > 0 {
 		body = body[:end]
 	}
-	failure := strings.Index(body, "}catch(")
+	failure := strings.Index(body, "catch (")
 	if failure < 0 {
 		t.Fatal("hydrateGenericWorkflowRoles no longer handles load failures")
 	}
-	if strings.Contains(body[failure:], "state.genericTemplateAgentWorkflowId=id") {
+	if strings.Contains(body[failure:], "state.genericTemplateAgentWorkflowId = id") {
 		t.Fatal("a failed role load is cached as hydrated, so the gates never come back")
 	}
 	if !strings.Contains(body[failure:], "clearGenericTemplateAgents()") {
@@ -2772,7 +2772,7 @@ func TestCodexStyleLeftMiniRailLayout(t *testing.T) {
 	if !strings.Contains(appJs, "const noSidebarViews = ['issues', 'approvals', 'observability'];") {
 		t.Fatal("app.js must hide the sidebar on the rail-only pages: 需求列表, 待我确认, 统计")
 	}
-	managed := appJs[strings.Index(appJs, "const settingsManagementViews="):]
+	managed := appJs[strings.Index(appJs, "const settingsManagementViews ="):]
 	managed = managed[:strings.Index(managed, "\n")]
 	if strings.Contains(managed, "'observability'") {
 		t.Fatal("统计 must not enter settings management mode")
@@ -2782,7 +2782,7 @@ func TestCodexStyleLeftMiniRailLayout(t *testing.T) {
 			t.Fatalf("%s moved into the settings sidebar and must enter settings management mode", view)
 		}
 	}
-	if !strings.Contains(appJs, "observability:'统计'") {
+	if !strings.Contains(appJs, "observability: '统计'") {
 		t.Fatal("viewTitles.observability must be 统计")
 	}
 	accessBytes, err := Files.ReadFile("app/access.js")
@@ -2805,7 +2805,7 @@ func TestApprovalBadgeRefreshesOutsideApprovals(t *testing.T) {
 		}
 		return string(data)
 	}
-	if !strings.Contains(read("app.js"), "switchView(view);\n  settleBootLoader();\n  if(!['approvals','issues','runs','sops'].includes(state.currentView))preloadApprovalBadge();") {
+	if !strings.Contains(read("app.js"), "switchView(view);\n    settleBootLoader();\n    if (!['approvals', 'issues', 'runs', 'sops'].includes(state.currentView))\n        preloadApprovalBadge();") {
 		t.Fatal("boot must preload the approval badge when the first view does not fetch runs")
 	}
 	if !strings.Contains(read("app/approvals.js"), "async function preloadApprovalBadge(){try{const runs=await api('/api/runs',{silent:true});") {
