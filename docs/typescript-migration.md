@@ -220,3 +220,6 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/ChangesPanel.jsx` | `chatbot/src/ChangesPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 17 Wave 5 workspace changes panel |
 | `chatbot/src/MessageHistory.jsx` | `chatbot/src/MessageHistory.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 17 Wave 5 message history & turn scroller |
 | `chatbot/src/ActivityTrace.jsx` | `chatbot/src/ActivityTrace.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 17 Wave 5 activity timeline component |
+| `chatbot/src/ArtifactPanel.jsx` | `chatbot/src/ArtifactPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 18 Wave 5 artifact & preview panel |
+| `chatbot/src/RichContent.jsx` | `chatbot/src/RichContent.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 18 Wave 5 rich content & attachment renderer |
+| `chatbot/src/SidePanel.jsx` | `chatbot/src/SidePanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 18 Wave 5 side panel & draft card; updated `harness-select.test.mjs`, `webtest/tests/i18n-english-surface.test.mjs` |

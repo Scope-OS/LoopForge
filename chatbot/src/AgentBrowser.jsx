@@ -20,6 +20,7 @@ const startingLabel = () => uiText("正在启动 Agent 浏览器…", "Starting 
 // browser on the execution machine as a live screencast.
 // onAddElement, when given, lets the user pick an element of a native page
 // and add it to the composer as context for the Agent.
+/** @param {{ runId: string; request?: { id?: string | number; url?: string } | null; onRequestHandled?: (id?: string | number) => void; onAddElement?: ((ref: unknown) => void) | null }} props */
 export default function AgentBrowser({ runId, request = null, onRequestHandled = () => {}, onAddElement = null }) {
   // Decided before the first render, so a native page never starts a screencast.
   const [native, setNative] = useState(() => {

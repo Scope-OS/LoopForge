@@ -6,15 +6,25 @@ import React, {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
+  type ReactNode,
 } from "react";
-import Markdown, { defaultUrlTransform } from "react-markdown";
+import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createPortal } from "react-dom";
 import DOMPurify from "dompurify";
-import HarnessIcon from "./HarnessIcon";
+import HarnessIcon, { type HarnessIconProps } from "./HarnessIcon";
 import KnowledgeSources from "./KnowledgeSources";
 import SlidingTabs from "./SlidingTabs";
-import { attachmentURL, attachmentThumbnailURL, visibleText } from "./api";
+import {
+  attachmentURL,
+  attachmentThumbnailURL,
+  visibleText,
+  type ApiAssetLike,
+  type ApiAttachmentLike,
+  type ApiMessageLike,
+  type CollectedArtifact,
+} from "./api";
 import { definitionTarget } from "./platform.js";
 import { uiText } from "./display-copy.js";
 import {
@@ -32,6 +42,8 @@ import {
   knowledgeCitePrefix,
   maskIncompleteStreamingCitation,
   remarkKnowledgeCitations,
+  type KnowledgeRead,
+  type KnowledgeSummary,
 } from "./knowledge-citations.js";
 import "./agent-browser.css";
 import {
@@ -39,6 +51,7 @@ import {
   initialImageStatus,
   retryImageURL,
   shouldAutoRetryImage,
+  type ImageLoadStatus,
 } from "./image-load.js";
 import {
   presentationPages,
@@ -53,23 +66,106 @@ import {
 } from "./code-block.js";
 import "./artifact-preview.css";
 
-const Check = (props) => <HarnessIcon name="check" {...props} />;
-const Copy = (props) => <HarnessIcon name="copy" {...props} />;
-const Download = (props) => <HarnessIcon name="download" {...props} />;
-const ImageOff = (props) => <HarnessIcon name="image-off" {...props} />;
-const Refresh = (props) => <HarnessIcon name="refresh" {...props} />;
-const Spinner = (props) => <HarnessIcon name="spinner" {...props} />;
-const FileText = (props) => <HarnessIcon name="doc" {...props} />;
-const X = (props) => <HarnessIcon name="close" {...props} />;
+type RichIconProps = Omit<HarnessIconProps, "name">;
 
-export function safeSVG(source) {
+const Check = (props: RichIconProps) => <HarnessIcon name="check" {...props} />;
+const Copy = (props: RichIconProps) => <HarnessIcon name="copy" {...props} />;
+const Download = (props: RichIconProps) => <HarnessIcon name="download" {...props} />;
+const ImageOff = (props: RichIconProps) => <HarnessIcon name="image-off" {...props} />;
+const Refresh = (props: RichIconProps) => <HarnessIcon name="refresh" {...props} />;
+const Spinner = (props: RichIconProps) => <HarnessIcon name="spinner" {...props} />;
+const FileText = (props: RichIconProps) => <HarnessIcon name="doc" {...props} />;
+const X = (props: RichIconProps) => <HarnessIcon name="close" {...props} />;
+
+export interface CopyButtonProps {
+  value: string;
+  label?: string;
+  className?: string;
+}
+
+export interface CodeBlockProps {
+  language?: string;
+  source?: string;
+  filePath?: string;
+  rawFilePath?: string;
+  startLine?: number | null;
+  endLine?: number | null;
+  isReference?: boolean;
+}
+
+export type RichContentAsset = ApiAssetLike | CollectedArtifact;
+
+export interface RichContentProps {
+  message: unknown;
+  assets?: ReadonlyArray<RichContentAsset>;
+  projectId?: string;
+  knowledgeReads?: KnowledgeRead[] | null;
+  knowledgeSummary?: KnowledgeSummary | null;
+  citationsEnabled?: boolean;
+  streaming?: boolean;
+  onCitationClick?: ((citeIndex: number) => void) | null;
+}
+
+export interface ImageLightboxProps {
+  src: string;
+  alt?: string;
+  name?: string;
+  onClose: () => void;
+}
+
+export interface ZoomableImageProps {
+  src: string;
+  fullSrc?: string;
+  alt?: string;
+  name?: string;
+  className?: string;
+}
+
+export interface AttachmentItem extends ApiAttachmentLike {
+  id?: string;
+  name: string;
+  mimeType?: string;
+  localDataUrl?: string;
+  size?: number;
+}
+
+export interface AttachmentOpenPayload extends AttachmentItem {
+  url: string;
+  kind: "attachment";
+  source: string;
+}
+
+export interface AttachmentProps {
+  attachment: AttachmentItem;
+  sessionId?: string;
+  onOpen: (item: AttachmentOpenPayload) => void;
+  localPreviewURL?: string | null;
+}
+
+export interface ArtifactPreviewProps {
+  artifact?: CollectedArtifact | null;
+  knowledgeReads?: KnowledgeRead[] | null;
+  attempt?: number | string | null;
+}
+
+interface MarkdownAssetsContextValue {
+  assets: ReadonlyArray<RichContentAsset>;
+  projectId: string;
+  knowledgeReads: KnowledgeRead[] | null;
+  knowledgeSummary: KnowledgeSummary | null;
+  citationsEnabled: boolean;
+  streamingCiteOrder: Map<string, number> | null;
+  onCitationClick: ((citeIndex: number) => void) | null;
+}
+
+export function safeSVG(source: string): string {
   return DOMPurify.sanitize(source, {
     USE_PROFILES: { svg: true, svgFilters: true },
     FORBID_TAGS: ["script", "foreignObject", "animate", "set"],
     FORBID_ATTR: ["href", "xlink:href"],
   });
 }
-export function download(name, content, type = "text/plain") {
+export function download(name: string, content: string, type = "text/plain"): void {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement("a");
   a.href = url;
@@ -77,9 +173,13 @@ export function download(name, content, type = "text/plain") {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function CopyButton({ value, label = uiText("复制", "Copy"), className = "" }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
+export function CopyButton({
+  value,
+  label = uiText("复制", "Copy"),
+  className = "",
+}: CopyButtonProps): React.JSX.Element {
+  const [copied, setCopied] = useState<boolean>(false);
+  async function copy(): Promise<void> {
     try {
       if (navigator.clipboard?.writeText)
         await navigator.clipboard.writeText(value);
@@ -109,8 +209,8 @@ export function CopyButton({ value, label = uiText("复制", "Copy"), className 
     </button>
   );
 }
-export function Diagram({ source }) {
-  const [result, setResult] = useState({ svg: "", error: "" });
+export function Diagram({ source }: { source: string }): React.JSX.Element {
+  const [result, setResult] = useState<{ svg: string; error: string }>({ svg: "", error: "" });
   const id = useId().replace(/[^a-z0-9]/gi, "");
   useEffect(() => {
     let current = true;
@@ -158,10 +258,10 @@ export function Diagram({ source }) {
     </div>
   );
 }
-export function Slides({ source }) {
-  const [page, setPage] = useState(0);
-  const [exporting, setExporting] = useState(false),
-    [error, setError] = useState("");
+export function Slides({ source }: { source: string }): React.JSX.Element {
+  const [page, setPage] = useState<number>(0);
+  const [exporting, setExporting] = useState<boolean>(false),
+    [error, setError] = useState<string>("");
   const slides = presentationPages(source);
   const currentPage = Math.min(page, Math.max(0, slides.length - 1));
   return (
@@ -229,7 +329,7 @@ export function CodeBlock({
   startLine = null,
   endLine = null,
   isReference = false,
-}) {
+}: CodeBlockProps): React.JSX.Element {
   const meta = useMemo(() => {
     if (filePath || isReference) {
       const normalizedLang = String(language || "").toLowerCase();
@@ -253,7 +353,7 @@ export function CodeBlock({
   }, [language, filePath, rawFilePath, startLine, endLine, isReference]);
   const isHtml = meta.language === "html" || meta.language === "htm";
 
-  const [preview, setPreview] = useState(meta.visual);
+  const [preview, setPreview] = useState<boolean>(meta.visual);
   useEffect(() => {
     setPreview(meta.visual);
   }, [meta.visual]);
@@ -347,7 +447,7 @@ export function CodeBlock({
     </div>
   );
 }
-const MarkdownAssets = createContext({
+const MarkdownAssets = createContext<MarkdownAssetsContextValue>({
   assets: [],
   projectId: "",
   knowledgeReads: [],
@@ -357,15 +457,23 @@ const MarkdownAssets = createContext({
   onCitationClick: null,
 });
 // Set inside a link so inline code there does not become a nested control.
-const InsideLink = createContext(false);
+const InsideLink = createContext<boolean>(false);
 // file:///workspace/... survives URL sanitizing only to be opened in the Agent
 // browser; it is never rendered as an href.
-const markdownURL = (url) =>
+const markdownURL = (url: string): string =>
   /^file:\/\/\/workspace\//i.test(url) ||
   String(url || "").startsWith(knowledgeCitePrefix)
     ? url
     : defaultUrlTransform(url);
-function AgentBrowserLink({ target, open, children }) {
+function AgentBrowserLink({
+  target,
+  open,
+  children,
+}: {
+  target: string;
+  open: (target: string) => void;
+  children?: ReactNode;
+}): React.JSX.Element {
   return (
     <InsideLink.Provider value>
       <button
@@ -384,12 +492,12 @@ function AgentBrowserLink({ target, open, children }) {
     </InsideLink.Provider>
   );
 }
-function ExampleAddress({ children }) {
+function ExampleAddress({ children }: { children?: ReactNode }): React.JSX.Element {
   return <InsideLink.Provider value><span className="example-address">
     {children} <small>{uiText("示例地址", "Example address")}</small>
   </span></InsideLink.Provider>;
 }
-const markdownComponents = {
+const markdownComponents: Components = {
   pre: ({ children }) => <>{children}</>,
   code: ({ node, className, children }) => {
     const { assets, projectId } = useContext(MarkdownAssets);
@@ -402,7 +510,8 @@ const markdownComponents = {
         .split(/\s+/)
         .find((c) => c.startsWith("language-"))
         ?.slice("language-".length) || "";
-    const rawMeta = node?.data?.meta ? String(node.data.meta).trim() : "";
+    const metaValue = (node?.data as { meta?: unknown } | undefined)?.meta;
+    const rawMeta = metaValue ? String(metaValue).trim() : "";
     const parsed = parseCodeBlockMeta(rawLang, rawMeta);
     const hasFenceInfo = Boolean(rawLang || rawMeta);
     if (!insideLink && !hasFenceInfo && !source.includes("\n") && reservedExampleAddress(source))
@@ -411,7 +520,7 @@ const markdownComponents = {
       openInBrowser && !insideLink && !hasFenceInfo && !source.includes("\n")
         ? agentBrowserTarget(source)
         : "";
-    if (browserTarget)
+    if (browserTarget && openInBrowser)
       return (
         <AgentBrowserLink target={browserTarget} open={openInBrowser}>
           <code>{source}</code>
@@ -509,7 +618,7 @@ const markdownComponents = {
       );
     }
     const target = openInBrowser ? agentBrowserTarget(href) : "";
-    if (target)
+    if (target && openInBrowser)
       return (
         <AgentBrowserLink target={target} open={openInBrowser}>
           {children}
@@ -540,8 +649,7 @@ const markdownComponents = {
     </div>
   ),
 };
-const emptyAssets = [];
-/** @param {{ message: unknown; assets?: ReadonlyArray<unknown>; projectId?: string; knowledgeReads?: ReadonlyArray<import("./knowledge-citations.js").KnowledgeRead> | null; knowledgeSummary?: import("./knowledge-citations.js").KnowledgeSummary | null; citationsEnabled?: boolean; streaming?: boolean; onCitationClick?: ((citeIndex: number) => void) | null }} props */
+const emptyAssets: RichContentAsset[] = [];
 export function RichContent({
   message,
   assets = emptyAssets,
@@ -551,9 +659,10 @@ export function RichContent({
   citationsEnabled = false,
   streaming = false,
   onCitationClick = null,
-}) {
-  const rawText = typeof message === "string" ? message : visibleText(message);
-  const hasReads = Array.isArray(knowledgeReads) && knowledgeReads.length > 0;
+}: RichContentProps): React.JSX.Element {
+  const rawText = typeof message === "string" ? message : visibleText((message || {}) as ApiMessageLike);
+  const reads = Array.isArray(knowledgeReads) ? knowledgeReads : [];
+  const hasReads = reads.length > 0;
   const enableCites = hasReads || citationsEnabled;
   const text = useMemo(
     () =>
@@ -565,10 +674,10 @@ export function RichContent({
   const knowledgeSummary = useMemo(() => {
     if (!hasReads) return null;
     if (precomputedSummary) return precomputedSummary;
-    return buildKnowledgeSummary(knowledgeReads, [text], {
+    return buildKnowledgeSummary(reads, [text], {
       live: streaming,
     });
-  }, [hasReads, precomputedSummary, knowledgeReads, text, streaming]);
+  }, [hasReads, precomputedSummary, reads, text, streaming]);
   const displayText = useMemo(
     () =>
       hasReads && knowledgeSummary
@@ -579,13 +688,13 @@ export function RichContent({
   const streamingCiteOrder = useMemo(() => {
     if (!enableCites || hasReads) return null;
     const ids = extractCitedIdsInOrder([text]);
-    const map = new Map();
+    const map = new Map<string, number>();
     ids.forEach((id, idx) => map.set(id, idx + 1));
     return map;
   }, [enableCites, hasReads, text]);
   const plugins = useMemo(() => {
     if (!enableCites) return [remarkGfm, remarkWorkspaceLinks];
-    const resolveDocKey = (citeId) => {
+    const resolveDocKey = (citeId: string): string => {
       const entry = knowledgeSummary?.byCiteId?.get(citeId);
       if (entry?.citeIndex) return `cite:${entry.citeIndex}`;
       return `id:${citeId}`;
@@ -596,11 +705,11 @@ export function RichContent({
       [remarkKnowledgeCitations, { resolveDocKey }],
     ];
   }, [enableCites, knowledgeSummary]);
-  const contextValue = useMemo(
+  const contextValue = useMemo<MarkdownAssetsContextValue>(
     () => ({
       assets,
       projectId,
-      knowledgeReads,
+      knowledgeReads: reads,
       knowledgeSummary,
       citationsEnabled: enableCites,
       streamingCiteOrder,
@@ -609,7 +718,7 @@ export function RichContent({
     [
       assets,
       projectId,
-      knowledgeReads,
+      reads,
       knowledgeSummary,
       enableCites,
       streamingCiteOrder,
@@ -619,7 +728,7 @@ export function RichContent({
   const markdown = useMemo(
     () => (
       <Markdown
-        remarkPlugins={plugins}
+        remarkPlugins={plugins as never}
         components={markdownComponents}
         urlTransform={markdownURL}
       >
@@ -638,9 +747,14 @@ export function RichContent({
 // Full-window viewer shared by chat images, artifact previews and LOOP node
 // files. Double-click an image to open; Esc closes.
 // An empty download name lets the server's Content-Disposition filename win.
-export function ImageLightbox({ src, alt, name = "", onClose }) {
+export function ImageLightbox({
+  src,
+  alt,
+  name = "",
+  onClose,
+}: ImageLightboxProps): React.JSX.Element {
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
@@ -678,8 +792,14 @@ export function ImageLightbox({ src, alt, name = "", onClose }) {
   );
 }
 
-export function ZoomableImage({ src, fullSrc = src, alt, name, className }) {
-  const [zoom, setZoom] = useState(false);
+export function ZoomableImage({
+  src,
+  fullSrc = src,
+  alt,
+  name,
+  className,
+}: ZoomableImageProps): React.JSX.Element {
+  const [zoom, setZoom] = useState<boolean>(false);
   return (
     <>
       <img
@@ -701,22 +821,27 @@ export function ZoomableImage({ src, fullSrc = src, alt, name, className }) {
   );
 }
 
-export function Attachment({ attachment, sessionId, onOpen, localPreviewURL }) {
+export function Attachment({
+  attachment,
+  sessionId,
+  onOpen,
+  localPreviewURL,
+}: AttachmentProps): React.JSX.Element {
   const image = attachment.mimeType?.startsWith("image/");
-  const [zoom, setZoom] = useState(false);
-  const [status, setStatus] = useState("loading");
-  const [attempt, setAttempt] = useState(0);
-  const img = useRef(null);
-  const retriedAt = useRef(-Infinity);
-  const url = attachmentURL(attachment, sessionId);
-  const [failedLocalURL, setFailedLocalURL] = useState(null);
+  const [zoom, setZoom] = useState<boolean>(false);
+  const [status, setStatus] = useState<ImageLoadStatus>("loading");
+  const [attempt, setAttempt] = useState<number>(0);
+  const img = useRef<HTMLImageElement | null>(null);
+  const retriedAt = useRef<number>(-Infinity);
+  const url = attachmentURL(attachment, sessionId || "");
+  const [failedLocalURL, setFailedLocalURL] = useState<string | null>(null);
   const local = localPreviewURL && localPreviewURL !== failedLocalURL ? localPreviewURL : null;
-  const src = local || retryImageURL(attachmentThumbnailURL(url, attachment.mimeType), attempt);
+  const src = local || retryImageURL(attachmentThumbnailURL(url, attachment.mimeType) || url, attempt);
   // While a silent reload is pending the failure notice stays hidden, so the
   // first fetch of a just-sent message never flashes an error.
-  const retrying = image && shouldAutoRetryImage(status, attempt);
-  const shown = retrying ? "loading" : status;
-  const failed = image && shown === "error";
+  const retrying = Boolean(image) && shouldAutoRetryImage(status, attempt);
+  const shown: ImageLoadStatus = retrying ? "loading" : status;
+  const failed = Boolean(image) && shown === "error";
   useEffect(() => {
     if (image) setStatus(initialImageStatus(img.current));
   }, [image, src]);
@@ -731,7 +856,7 @@ export function Attachment({ attachment, sessionId, onOpen, localPreviewURL }) {
     }, imageRetryDelay(attempt));
     return () => clearTimeout(timer);
   }, [image, status, attempt]);
-  const retry = (e) => {
+  const retry = (e: React.SyntheticEvent): void => {
     e.preventDefault();
     e.stopPropagation();
     retriedAt.current = e.timeStamp;
@@ -739,7 +864,7 @@ export function Attachment({ attachment, sessionId, onOpen, localPreviewURL }) {
     setAttempt((n) => n + 1);
   };
   // The retry control unmounts on its first click, so the rest of a double-click lands on the card.
-  const continuesRetry = (e) =>
+  const continuesRetry = (e: MouseEvent<HTMLButtonElement>): boolean =>
     e.detail > 1 && e.timeStamp - retriedAt.current < 1000;
   return (
     <>
@@ -836,20 +961,24 @@ export function Attachment({ attachment, sessionId, onOpen, localPreviewURL }) {
 const PREVIEW_MAX_BYTES = 5 * 1024 * 1024;
 // Deliverables without a declared type are stored as Markdown, so the body
 // decides: NUL bytes or a mostly undecodable start mean binary content.
-function looksBinary(content) {
+function looksBinary(content: string): boolean {
   if (content.includes("\u0000")) return true;
   const head = content.slice(0, 65536);
   return (head.match(/\uFFFD/g) || []).length > head.length * 0.1;
 }
-export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
-  const [text, setText] = useState(null);
-  const [error, setError] = useState("");
-  const [mode, setMode] = useState("preview");
-  const [highlightedCite, setHighlightedCite] = useState(null);
-  const sourcesRef = useRef(null);
-  const highlightTimer = useRef(null);
+export function ArtifactPreview({
+  artifact,
+  knowledgeReads = [],
+  attempt,
+}: ArtifactPreviewProps): React.JSX.Element | null {
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string>("");
+  const [mode, setMode] = useState<"preview" | "source">("preview");
+  const [highlightedCite, setHighlightedCite] = useState<number | null>(null);
+  const sourcesRef = useRef<HTMLElement | null>(null);
+  const highlightTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
-  const handleCitationClick = (citeIndex) => {
+  const handleCitationClick = (citeIndex: number): void => {
     setHighlightedCite(citeIndex);
     window.clearTimeout(highlightTimer.current);
     highlightTimer.current = window.setTimeout(
@@ -882,9 +1011,8 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
       /^data:[^,]*;base64,/.test(artifact.localDataUrl || "")
     ) {
       try {
-        const encoded = artifact.localDataUrl.slice(
-          artifact.localDataUrl.indexOf(",") + 1,
-        );
+        const localUrl = artifact.localDataUrl || "";
+        const encoded = localUrl.slice(localUrl.indexOf(",") + 1);
         const bytes = Uint8Array.from(atob(encoded), (character) =>
           character.charCodeAt(0),
         );
@@ -905,8 +1033,8 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
         .then((value) => {
           if (current) setText(value);
         })
-        .catch((e) => {
-          if (current) setError(e.message);
+        .catch((e: unknown) => {
+          if (current) setError(e instanceof Error ? e.message : String(e));
         });
     return () => {
       current = false;
@@ -914,7 +1042,7 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
   }, [artifact?.id, artifact?.url, artifact?.localDataUrl, readable, oversized]);
   if (!artifact) return null;
   const source = artifact.url ? text : (artifact.content ?? text);
-  const binary = Boolean(artifact.url && text) && looksBinary(text);
+  const binary = Boolean(artifact.url && text) && looksBinary(text || "");
   const hasSource =
     typeof source === "string" && source.length > 0 && !error && !binary;
   const effectiveKind =
@@ -926,30 +1054,31 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
   const isMarkdown =
     effectiveKind !== "html" &&
     (artifact.mimeType?.startsWith("text/markdown") ||
-      ["markdown", "md"].includes(artifact.language?.toLowerCase()) ||
+      ["markdown", "md"].includes(artifact.language?.toLowerCase() || "") ||
       /\.mdx?$/i.test(artifact.name || ""));
   const canPreview =
     hasSource &&
-    (["svg", "mermaid", "html", "slides", "ppt"].includes(effectiveKind) ||
+    (["svg", "mermaid", "html", "slides", "ppt"].includes(effectiveKind || "") ||
       isMarkdown);
   const filteredReads = useMemo(
     () =>
       filterKnowledgeReadsForAttempt(
-        knowledgeReads,
+        knowledgeReads || [],
         attempt ?? artifact?.attempt,
       ),
     [knowledgeReads, attempt, artifact?.attempt],
   );
   const artSummary = useMemo(() => {
-    if (!filteredReads.length || !isMarkdown || !hasSource) return null;
+    if (!filteredReads.length || !isMarkdown || !hasSource || typeof source !== "string") return null;
     return buildKnowledgeSummary(filteredReads, [source], {
       scopeToTexts: true,
     });
   }, [filteredReads, isMarkdown, hasSource, source]);
+  const textSource = typeof source === "string" ? source : "";
   const copyValue =
     mode === "preview" && isMarkdown && filteredReads.length > 0
-      ? formatTextForCopy(source, filteredReads, artSummary)
-      : source;
+      ? formatTextForCopy(textSource, filteredReads, artSummary)
+      : textSource;
   return (
     <article className="artifact-preview">
       <header className="artifact-preview-header">
@@ -1020,10 +1149,10 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
                 title="下载文件"
                 onClick={() =>
                   ["slides", "ppt"].includes(artifact.kind)
-                    ? exportPresentation(source)
+                    ? exportPresentation(textSource)
                     : download(
                         artifact.name,
-                        artifact.kind === "svg" ? safeSVG(source) : source,
+                        artifact.kind === "svg" ? safeSVG(textSource) : textSource,
                         artifact.mimeType,
                       )
                 }
@@ -1040,7 +1169,7 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
         ) : artifact.mimeType?.startsWith("image/") && artifact.url ? (
           <ZoomableImage
             className="artifact-image"
-            src={attachmentThumbnailURL(artifact.url, artifact.mimeType)}
+            src={attachmentThumbnailURL(artifact.url, artifact.mimeType) || artifact.url}
             fullSrc={artifact.url}
             alt={artifact.name}
             name={artifact.name}
@@ -1061,30 +1190,30 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
           <div
             className="svg-preview"
             data-i18n-skip=""
-            dangerouslySetInnerHTML={{ __html: safeSVG(source) }}
+            dangerouslySetInnerHTML={{ __html: safeSVG(textSource) }}
           />
         ) : artifact.kind === "mermaid" ? (
-          <Diagram source={source} />
+          <Diagram source={textSource} />
         ) : effectiveKind === "html" ? (
           <iframe
             title="HTML 产物预览"
             className="html-preview"
             sandbox="allow-scripts"
-            key={source}
+            key={textSource}
             src="/chatbot/preview.html"
             onLoad={(event) =>
               event.currentTarget.contentWindow?.postMessage(
-                { type: "agentflow-html-preview", source },
+                { type: "agentflow-html-preview", source: textSource },
                 "*",
               )
             }
           />
         ) : ["slides", "ppt"].includes(artifact.kind) ? (
-          <Slides source={source} />
+          <Slides source={textSource} />
         ) : isMarkdown ? (
           <>
             <RichContent
-              message={source}
+              message={textSource}
               knowledgeReads={filteredReads}
               knowledgeSummary={artSummary}
               onCitationClick={handleCitationClick}

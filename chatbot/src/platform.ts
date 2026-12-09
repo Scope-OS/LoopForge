@@ -12,27 +12,52 @@ export interface PlatformSavedResultData {
   id?: string;
   name?: string;
   projectId?: string;
+  description?: string;
+  status?: string;
+  prompt?: string;
+  model?: string;
+  nodes?: Array<{
+    id: string;
+    name?: string;
+    type?: string;
+    taskPrompt?: string;
+  }>;
 }
 
 export interface PlatformSavedResult extends PlatformSavedResultData {
   data?: PlatformSavedResultData;
 }
 
+export interface PlatformDraftProposal {
+  timing?: string;
+  expiresAt?: string;
+  reason?: string;
+}
+
+export interface PlatformDraftReview {
+  model?: string;
+  rationale?: string;
+}
+
 export interface PlatformDraftLike {
   tool?: string;
   body?: PlatformDraftBody;
   path?: { id?: string };
+  query?: Record<string, unknown>;
   saved?: boolean;
   resolved?: boolean;
   inherited?: boolean;
   decision?: string;
+  proposal?: boolean | PlatformDraftProposal | null;
+  review?: PlatformDraftReview | null;
+  warnings?: string[];
   savedResult?: PlatformSavedResult;
 }
 
 export interface PlatformArtifactLike {
   kind?: string;
   source?: string;
-  asset?: { id?: string; projectId?: string };
+  asset?: { id?: string; projectId?: string; description?: string; status?: string } | null;
   draft?: PlatformDraftLike;
 }
 

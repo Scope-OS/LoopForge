@@ -667,17 +667,17 @@ test('a generated draft action heading is still translated', async () => {
   assert.equal(window.lfTranslate('派发 LOOP'), 'Dispatch LOOP');
   assert.equal(window.lfTranslate('保存需求'), 'Save requirement');
   window.close();
-  const code = await readFile(path.join(WEB_ROOT, '../chatbot/src/SidePanel.jsx'), 'utf8');
+  const code = await readFile(path.join(WEB_ROOT, '../chatbot/src/SidePanel.tsx'), 'utf8');
   assert.match(code, /data-i18n-skip=\{artifact\.name === actionName\(draft\.tool\) \? undefined : ""\}/);
 });
 
 test('the chat side panel keeps names as typed', async () => {
   // Names reach these through props, so the markup has to carry the mark.
   const checks = [
-    ['SidePanel.jsx', /<strong data-i18n-skip=\{artifact\.name === actionName\(draft\.tool\) \? undefined : ""\}>\{artifact\.name\}<\/strong>/g, 1],
-    ['SidePanel.jsx', /<strong data-i18n-skip="">\{artifact\.name\}<\/strong>/g, 1],
-    ['SidePanel.jsx', /<span data-i18n-skip="">\{repository\.name \|\| repository\.id\}<\/span>/g, 1],
-    ['SidePanel.jsx', /<h3 data-i18n-skip="">\{openRun\.workflowSnapshot\?\.name \|\| openRun\.id\}<\/h3>/g, 1],
+    ['SidePanel.tsx', /<strong data-i18n-skip=\{artifact\.name === actionName\(draft\.tool\) \? undefined : ""\}>\{artifact\.name\}<\/strong>/g, 1],
+    ['SidePanel.tsx', /<strong data-i18n-skip="">\{artifact\.name\}<\/strong>/g, 1],
+    ['SidePanel.tsx', /<span data-i18n-skip="">\{repository\.name \|\| repository\.id\}<\/span>/g, 1],
+    ['SidePanel.tsx', /<h3 data-i18n-skip="">\{openRun\.workflowSnapshot\?\.name \|\| openRun\.id\}<\/h3>/g, 1],
   ];
   for (const [file, pattern, count] of checks) {
     const code = await readFile(path.join(WEB_ROOT, '../chatbot/src', file), 'utf8');

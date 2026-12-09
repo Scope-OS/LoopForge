@@ -1,39 +1,121 @@
 import React, { useEffect, useRef, useState } from "react";
-import HarnessIcon from "./HarnessIcon";
-import { api, messageOffset } from "./api";
+import HarnessIcon, { type HarnessIconProps } from "./HarnessIcon";
+import {
+  api,
+  messageOffset,
+  type ApiProjectLike,
+  type ApiSessionLike,
+  type CollectedArtifact,
+} from "./api";
 import { ArtifactPreview, RichContent } from "./RichContent";
-import { DraftCard } from "./SidePanel";
+import { DraftCard, type DraftCardProps, type DraftContext, type SidePanelRun } from "./SidePanel";
 import SopRunPanel, { runStatus } from "./SopRunPanel";
-import ChangesPanel from "./ChangesPanel";
+import ChangesPanel, { type ChangesPanelData } from "./ChangesPanel";
 import AgentBrowser from "./AgentBrowser";
 import WorkspaceIDE from "./WorkspaceIDE";
 import { SubagentSession, subagentName, subagentStatus } from "./SubagentSession";
-import { collectSubagents, resumeMissed } from "./activity";
+import type { LoadActivityFn } from "./ActivityTrace";
+import { collectSubagents, resumeMissed, type ActivityStep } from "./activity";
 import { IconButton } from "./ui";
-import { definitionTarget, actionName, isWorkflowDocument } from "./platform.js";
+import { definitionTarget, actionName, isWorkflowDocument, type PlatformSavedResultData } from "./platform.js";
 import { displayCopy, uiText } from "./display-copy.js";
+import type { KnowledgeRead } from "./knowledge-citations.js";
 import { useArtifactPanelLayout } from "./useArtifactPanelLayout";
 import "./artifact-panel.css";
 
-const FileText = (props) => <HarnessIcon name="doc" {...props} />;
-const FileImage = (props) => <HarnessIcon name="image" {...props} />;
-const FileCode = (props) => <HarnessIcon name="stage-ide" {...props} />;
-const Presentation = (props) => <HarnessIcon name="monitor" {...props} />;
-const Globe = (props) => <HarnessIcon name="globe" {...props} />;
-const GitBranch = (props) => <HarnessIcon name="workflow" {...props} />;
-const MergeRequest = (props) => <HarnessIcon name="branch" {...props} />;
-const UserRound = (props) => <HarnessIcon name="user" {...props} />;
-const ChevronLeft = (props) => <HarnessIcon name="chevron-left" {...props} />;
-const ChevronRight = (props) => <HarnessIcon name="chevron-right" {...props} />;
-const X = (props) => <HarnessIcon name="close" {...props} />;
-const ExternalLink = (props) => (
+export interface BrowserRequest {
+  id?: string | number;
+  url?: string;
+}
+
+export type BrowserElementReference = unknown;
+
+type ArtifactIconProps = Omit<HarnessIconProps, "name">;
+
+const FileText = (props: ArtifactIconProps) => <HarnessIcon name="doc" {...props} />;
+const FileImage = (props: ArtifactIconProps) => <HarnessIcon name="image" {...props} />;
+const FileCode = (props: ArtifactIconProps) => <HarnessIcon name="stage-ide" {...props} />;
+const Presentation = (props: ArtifactIconProps) => <HarnessIcon name="monitor" {...props} />;
+const Globe = (props: ArtifactIconProps) => <HarnessIcon name="globe" {...props} />;
+const GitBranch = (props: ArtifactIconProps) => <HarnessIcon name="workflow" {...props} />;
+const MergeRequest = (props: ArtifactIconProps) => <HarnessIcon name="branch" {...props} />;
+const UserRound = (props: ArtifactIconProps) => <HarnessIcon name="user" {...props} />;
+const ChevronLeft = (props: ArtifactIconProps) => <HarnessIcon name="chevron-left" {...props} />;
+const ChevronRight = (props: ArtifactIconProps) => <HarnessIcon name="chevron-right" {...props} />;
+const X = (props: ArtifactIconProps) => <HarnessIcon name="close" {...props} />;
+const ExternalLink = (props: ArtifactIconProps) => (
   <HarnessIcon name="preview-expand" {...props} />
 );
 
-export function artifactIcon(a) {
+export type ArtifactPanelView = "artifacts" | "changes" | "browser" | "ide";
+
+export interface ArtifactRunSelection {
+  kind: "run";
+  id: string;
+  runId: string;
+  nodeId?: string | null;
+  name: string;
+  [key: string]: unknown;
+}
+
+export interface ArtifactSubagentSelection {
+  kind: "subagent";
+  id: string;
+  agentKey: string;
+  dispatchId?: string;
+  name: string;
+  [key: string]: unknown;
+}
+
+export type ArtifactPanelSelection =
+  | CollectedArtifact
+  | ArtifactRunSelection
+  | ArtifactSubagentSelection;
+
+export interface ArtifactPanelChatLike {
+  session?: (ApiSessionLike & {
+    messages?: Array<{
+      role?: string;
+      content?: unknown;
+      model?: string;
+      activityRef?: string | null;
+      activity?: ActivityStep[];
+      references?: unknown[];
+    }>;
+  }) | null;
+  projectId?: string;
+  projects?: ApiProjectLike[];
+  busy?: boolean;
+  model?: string;
+  live?: { activity?: ActivityStep[] } | null;
+  readOnly?: boolean;
+  applyDraft?: DraftCardProps["onApply"];
+  loadActivity?: LoadActivityFn | null;
+}
+
+export interface ArtifactPanelProps {
+  artifacts: CollectedArtifact[];
+  runs: SidePanelRun[];
+  selected: ArtifactPanelSelection | null;
+  setSelected: (item: ArtifactPanelSelection | null) => void;
+  chat: ArtifactPanelChatLike;
+  operationContext?: DraftContext | null;
+  onClose: () => void;
+  open?: boolean;
+  view?: ArtifactPanelView;
+  onViewChange?: (view: ArtifactPanelView) => void;
+  workspaceChanges?: ChangesPanelData | null;
+  workspaceRunId?: string;
+  browserRequest?: BrowserRequest | null;
+  onBrowserRequestHandled?: (requestId?: string | number) => void;
+  onAddElement?: ((ref: BrowserElementReference) => void) | null;
+  onPrepareWorkflowDraft?: ((source: { workspacePath?: string; attachment?: CollectedArtifact }) => void) | null;
+}
+
+export function artifactIcon(a: { mimeType?: string; kind?: string }): React.ComponentType<ArtifactIconProps> {
   if (a.mimeType?.startsWith("image/")) return FileImage;
   return (
-    {
+    ({
       html: Globe,
       slides: Presentation,
       ppt: Presentation,
@@ -41,12 +123,12 @@ export function artifactIcon(a) {
       "merge-request": MergeRequest,
       role: UserRound,
       code: FileCode,
-    }[a.kind] || FileText
+    } as Record<string, React.ComponentType<ArtifactIconProps>>)[a.kind || ""] || FileText
   );
 }
-function DefinitionPreview({ artifact }) {
-  const [data, setData] = useState(null),
-    [error, setError] = useState("");
+function DefinitionPreview({ artifact }: { artifact: CollectedArtifact }): React.JSX.Element {
+  const [data, setData] = useState<PlatformSavedResultData | null>(null),
+    [error, setError] = useState<string>("");
   useEffect(() => {
     let current = true;
     setData(null);
@@ -55,10 +137,10 @@ function DefinitionPreview({ artifact }) {
       artifact.draft?.savedResult?.data || artifact.draft?.savedResult;
     if (
       result?.id ||
-      artifact.draft?.body?.nodes ||
-      artifact.draft?.body?.prompt
+      (artifact.draft?.body as PlatformSavedResultData | undefined)?.nodes ||
+      (artifact.draft?.body as PlatformSavedResultData | undefined)?.prompt
     ) {
-      setData(result || artifact.draft.body);
+      setData((result || artifact.draft?.body || {}) as PlatformSavedResultData);
       return;
     }
     const id =
@@ -67,17 +149,17 @@ function DefinitionPreview({ artifact }) {
         ? artifact.draft.path?.id
         : null);
     if (!id) {
-      setData(artifact.draft?.body || {});
+      setData((artifact.draft?.body || {}) as PlatformSavedResultData);
       return;
     }
-    api(
+    api<PlatformSavedResultData>(
       `/api/${artifact.kind === "role" ? "agents" : "workflows"}/${encodeURIComponent(id)}`,
     )
       .then((d) => {
         if (current) setData(d);
       })
-      .catch((e) => {
-        if (current) setError(e.message);
+      .catch((e: unknown) => {
+        if (current) setError(e instanceof Error ? e.message : String(e));
       });
     return () => {
       current = false;
@@ -161,7 +243,13 @@ function DefinitionPreview({ artifact }) {
     </section>
   );
 }
-function OperationPreview({ artifact, runs }) {
+function OperationPreview({
+  artifact,
+  runs,
+}: {
+  artifact: CollectedArtifact;
+  runs: ReadonlyArray<SidePanelRun>;
+}): React.JSX.Element {
   const draft = artifact.draft;
   const run = runs.find((r) => r.id === draft?.path?.id);
   const node = run?.workflowSnapshot?.nodes?.find(
@@ -196,11 +284,13 @@ export default function ArtifactPanel({
   onBrowserRequestHandled = () => {},
   onAddElement = null,
   onPrepareWorkflowDraft = null,
-}) {
-  const root = useRef(null);
-  const searchInput = useRef(null);
-  const [nodeId, setNodeId] = useState(selected?.nodeId || null);
-  const [search, setSearch] = useState("");
+}: ArtifactPanelProps): React.JSX.Element {
+  const root = useRef<HTMLElement | null>(null);
+  const searchInput = useRef<HTMLInputElement | null>(null);
+  const [nodeId, setNodeId] = useState<string | null>(
+    (selected as ArtifactRunSelection | null)?.nodeId || null,
+  );
+  const [search, setSearch] = useState<string>("");
   const browsing = view === "browser";
   const coding = view === "ide";
   const listView = view !== "changes" && !browsing && !coding;
@@ -225,7 +315,7 @@ export default function ArtifactPanel({
   // its resume did not take. Follow it there instead of staying on the old
   // page, where it would just disappear. Dispatches stay remembered while the
   // finished reply is still loading and the dispatch is briefly nowhere.
-  const watched = useRef({ key: null, ids: [] });
+  const watched = useRef<{ key: string | null; ids: string[] }>({ key: null, ids: [] });
   useEffect(() => {
     if (!selectedAgent) return;
     const seen = watched.current;
@@ -234,10 +324,10 @@ export default function ArtifactPanel({
       seen.ids = [];
     }
     for (const step of selectedAgent.dispatches)
-      if (!seen.ids.includes(step.id)) seen.ids.push(step.id);
+      if (step.id && !seen.ids.includes(step.id)) seen.ids.push(step.id);
     for (const agent of subagents) {
       if (agent.key === selectedAgent.key) continue;
-      const moved = agent.dispatches.find((step) => seen.ids.includes(step.id) && resumeMissed(step));
+      const moved = agent.dispatches.find((step) => Boolean(step.id) && seen.ids.includes(step.id!) && resumeMissed(step));
       if (!moved) continue;
       setSelected({
         kind: "subagent",
@@ -260,13 +350,14 @@ export default function ArtifactPanel({
       (coding && workspaceRunId ? "workspace-ide" : null),
     open,
   );
-  const prepareWorkflowDraft = onPrepareWorkflowDraft ? (source) => {
+  const prepareWorkflowDraft = onPrepareWorkflowDraft ? (source: { workspacePath?: string; attachment?: CollectedArtifact }): void => {
     onPrepareWorkflowDraft(source);
     if (layout.compact) onClose();
   } : null;
+  const selectedNodeId = (selected as ArtifactRunSelection | null)?.nodeId || null;
   useEffect(
-    () => setNodeId(selected?.nodeId || null),
-    [selected?.id, selected?.nodeId],
+    () => setNodeId(selectedNodeId),
+    [selected?.id, selectedNodeId],
   );
   useEffect(() => setSearch(""), [chat.session?.id]);
   const selectedRun =
@@ -277,7 +368,7 @@ export default function ArtifactPanel({
   const nodeDefinition = selectedRun?.workflowSnapshot?.nodes?.find(
     (node) => node.id === nodeId,
   );
-  const node = selectedRun?.nodes?.[nodeId];
+  const node = nodeId ? selectedRun?.nodes?.[nodeId] : undefined;
   useEffect(() => {
     const content = root.current?.querySelector(".artifact-panel-content");
     if (content) content.scrollTop = 0;
@@ -308,11 +399,12 @@ export default function ArtifactPanel({
     runs.length +
     subagents.length;
   const query = search.trim().toLocaleLowerCase();
-  const matches = (...values) =>
+  const matches = (...values: Array<string | null | undefined>): boolean =>
     !query ||
     values.filter(Boolean).join(" ").toLocaleLowerCase().includes(query);
-  const displayTerms = (...labels) => labels.flatMap((label) => [label, displayCopy(label)]);
-  const matchesArtifact = (artifact, group) =>
+  const displayTerms = (...labels: Array<string | null | undefined>): string[] =>
+    labels.flatMap((label) => (label ? [label, displayCopy(label)] : []));
+  const matchesArtifact = (artifact: CollectedArtifact, group: string): boolean =>
     matches(
       artifact.name,
       artifact.source,
@@ -339,7 +431,7 @@ export default function ArtifactPanel({
     matches(
       run.id,
       run.workflowSnapshot?.name,
-      ...displayTerms(runStatus[run.status] || run.status, "LOOP 运行"),
+      ...displayTerms((run.status && runStatus[run.status]) || run.status, "LOOP 运行"),
       ...(run.workflowSnapshot?.nodes || []).flatMap((item) => [
         item.id,
         item.name,
@@ -367,29 +459,19 @@ export default function ArtifactPanel({
     visibleMergeRequests.length +
     visibleRuns.length +
     visibleSubagents.length;
-  const row = (artifact) => {
+  const row = (artifact: CollectedArtifact): React.JSX.Element => {
     const Icon = artifactIcon(artifact);
     const target = definitionTarget(artifact, projectId);
     // External deliverables (a submitted pull request) live on the code host,
     // so the row opens them in a new tab instead of opening a local preview.
     const href = target?.href || (artifact.external ? artifact.url : "");
-    const Row = href ? "a" : "button";
     const title = target
       ? `${artifact.name} · ${displayCopy(target.label)}`
       : artifact.external
         ? `${artifact.name} · ${displayCopy("在代码仓库打开")}`
         : artifact.name;
-    return (
-      <Row
-        className={`artifact-row artifact-file-row ${selected?.id === artifact.id ? "is-selected" : ""}`}
-        key={artifact.id}
-        data-i18n-skip-attrs="title"
-        title={title}
-        aria-current={selected?.id === artifact.id ? "true" : undefined}
-        {...(href
-          ? { href, target: "_blank", rel: "noopener noreferrer" }
-          : { type: "button", onClick: () => setSelected(artifact) })}
-      >
+    const rowBody = (
+      <>
         <span className="artifact-file-icon">
           <Icon size={16} />
         </span>
@@ -409,7 +491,37 @@ export default function ArtifactPanel({
         ) : (
           <ChevronRight className="artifact-row-action" size={13} />
         )}
-      </Row>
+      </>
+    );
+    const rowClassName = `artifact-row artifact-file-row ${selected?.id === artifact.id ? "is-selected" : ""}`;
+    if (href) {
+      return (
+        <a
+          className={rowClassName}
+          key={artifact.id}
+          data-i18n-skip-attrs="title"
+          title={title}
+          aria-current={selected?.id === artifact.id ? "true" : undefined}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {rowBody}
+        </a>
+      );
+    }
+    return (
+      <button
+        className={rowClassName}
+        key={artifact.id}
+        data-i18n-skip-attrs="title"
+        title={title}
+        aria-current={selected?.id === artifact.id ? "true" : undefined}
+        type="button"
+        onClick={() => setSelected(artifact)}
+      >
+        {rowBody}
+      </button>
     );
   };
   return (
@@ -557,11 +669,11 @@ export default function ArtifactPanel({
             {nodeId ? (
               <small
                 className="node-header-meta"
-                title={[node?.model, runStatus[node?.status] || node?.status]
+                title={[node?.model, (node?.status ? runStatus[node.status] : undefined) || node?.status]
                   .filter(Boolean)
                   .join(" · ")}
               >
-                {node?.model || runStatus[node?.status]}
+                {node?.model || (node?.status ? runStatus[node.status] : undefined)}
               </small>
             ) : null}
           </div>
@@ -634,13 +746,14 @@ export default function ArtifactPanel({
                 request={browserRequest}
                 onRequestHandled={onBrowserRequestHandled}
                 onAddElement={
-                  onAddElement &&
-                  ((ref) => {
-                    onAddElement(ref);
-                    // A compact panel covers the composer: go back so the
-                    // new chip is in view.
-                    if (layout.compact) onClose();
-                  })
+                  onAddElement
+                    ? (ref: BrowserElementReference) => {
+                        onAddElement(ref);
+                        // A compact panel covers the composer: go back so the
+                        // new chip is in view.
+                        if (layout.compact) onClose();
+                      }
+                    : null
                 }
               />
             ) : (
@@ -679,39 +792,39 @@ export default function ArtifactPanel({
           ) : selected ? (
             <div className="artifact-panel-preview">
               {["sop", "role"].includes(selected.kind) ? (
-                <DefinitionPreview artifact={selected} />
+                <DefinitionPreview artifact={selected as CollectedArtifact} />
               ) : selected.kind === "operation" ? (
-                <OperationPreview artifact={selected} runs={runs} />
+                <OperationPreview artifact={selected as CollectedArtifact} runs={runs} />
               ) : (
                 <ArtifactPreview
-                  artifact={selected}
+                  artifact={selected as CollectedArtifact}
                   knowledgeReads={
-                    selected.knowledgeReads ||
+                    ((selected as CollectedArtifact).knowledgeReads ||
                     (selected.nodeId
                       ? // Never borrow another run's reads for the same node.
                         (selected.runId
                           ? runs?.find((r) => r.id === selected.runId)
                           : runs?.find(
-                              (r) => r.nodes?.[selected.nodeId]?.knowledgeReads?.length,
+                              (r) => r.nodes?.[String(selected.nodeId)]?.knowledgeReads?.length,
                             )
-                        )?.nodes?.[selected.nodeId]?.knowledgeReads || []
-                      : [])
+                        )?.nodes?.[String(selected.nodeId)]?.knowledgeReads || []
+                      : [])) as KnowledgeRead[]
                   }
-                  attempt={selected.attempt}
+                  attempt={(selected as CollectedArtifact).attempt}
                 />
               )}
-              {selected.draft ? (
+              {(selected as CollectedArtifact).draft ? (
                 <DraftCard
-                  artifact={selected}
+                  artifact={selected as CollectedArtifact & { draft: NonNullable<CollectedArtifact["draft"]> }}
                   context={
                     operationContext || {
                       projects: chat.projects,
                       projectId,
                       runs,
                       references:
-                        chat.session?.messages?.flatMap(
+                        (chat.session?.messages?.flatMap(
                           (message) => message.references || [],
-                        ) || [],
+                        ) || []) as DraftContext["references"],
                     }
                   }
                   onApply={chat.readOnly ? null : chat.applyDraft}
@@ -767,7 +880,7 @@ export default function ArtifactPanel({
                           <i
                             className={`artifact-run-dot status-${run.status}`}
                           />
-                          {runStatus[run.status] || run.status} ·{" "}
+                          {(run.status ? runStatus[run.status] : undefined) || run.status} ·{" "}
                           {
                             Object.values(run.nodes || {}).filter(
                               (item) => item.status === "succeeded",
@@ -812,12 +925,12 @@ export default function ArtifactPanel({
                         <span className="artifact-file-copy">
                           <strong data-i18n-skip="">{subagentName(agent)}</strong>
                           <small>
-                            <i className={`artifact-run-dot status-${{ done: "succeeded", running: "running", failed: "failed" }[status.tone] || "canceled"}`} />
+                            <i className={`artifact-run-dot status-${({ done: "succeeded", running: "running", failed: "failed" } as Record<string, string>)[status.tone] || "canceled"}`} />
                             {status.label}
                             {agent.model ? <span data-i18n-skip="">{uiText(` · 模型 ${agent.model}`, ` · Model ${agent.model}`)}</span> : null}
                             {count > 1 ? uiText(` · 派发 ${count} 次`, ` · ${count} dispatches`) : ""}
                             {agent.dispatches.at(-1)?.detail
-                              ? ` · ${agent.dispatches.at(-1).detail}`
+                              ? ` · ${agent.dispatches.at(-1)?.detail}`
                               : ""}
                           </small>
                         </span>

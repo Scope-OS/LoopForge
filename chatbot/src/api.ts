@@ -29,6 +29,7 @@ export interface ApiAssetLike {
   name?: string;
   status?: string;
   projectId?: string;
+  description?: string;
 }
 
 export interface ApiDraft extends PlatformDraftLike {
@@ -36,8 +37,9 @@ export interface ApiDraft extends PlatformDraftLike {
   body?: PlatformDraftBody & Record<string, unknown>;
   saved?: boolean;
   decision?: string;
-  proposal?: boolean;
-  warnings?: unknown[];
+  proposal?: PlatformDraftLike["proposal"];
+  review?: PlatformDraftLike["review"];
+  warnings?: string[];
   savedResult?: PlatformDraftLike["savedResult"];
 }
 
@@ -54,6 +56,7 @@ export interface ApiMessageLike {
   trigger?: string;
   attachments?: ApiAttachmentLike[];
   assets?: ApiAssetLike[];
+  references?: unknown[];
   knowledgeReads?: unknown[] | null;
 }
 
@@ -74,7 +77,7 @@ export interface CollectedArtifact {
   name: string;
   kind: string;
   source: string;
-  mimeType: string;
+  mimeType?: string;
   url?: string;
   external?: boolean;
   messageIndex?: number;
@@ -87,6 +90,10 @@ export interface CollectedArtifact {
   knowledgeReads?: unknown[] | null;
   localDataUrl?: string;
   size?: number;
+  kindHint?: string;
+  nodeId?: string;
+  runId?: string;
+  attempt?: number | string;
   [key: string]: unknown;
 }
 
@@ -232,7 +239,7 @@ export function formatFileSize(size: unknown): string {
 
 export const attachmentURL = (
   attachment: ApiAttachmentLike,
-  sessionId: string,
+  sessionId = "",
 ): string =>
   attachment.id?.startsWith("local-attachment-") &&
   /^data:[^,]*;base64,/.test(attachment.localDataUrl || "")

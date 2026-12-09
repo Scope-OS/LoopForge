@@ -1,12 +1,21 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
-import HarnessIcon from "./HarnessIcon";
+import HarnessIcon, { type HarnessIconProps } from "./HarnessIcon";
 import SlidingTabs from "./SlidingTabs";
 import HarnessSelect from "./HarnessSelect";
-import { api, write, collectArtifacts } from "./api";
+import {
+  api,
+  write,
+  collectArtifacts,
+  type ApiDraft,
+  type ApiProjectLike,
+  type ApiSessionLike,
+  type CollectedArtifact,
+} from "./api";
 import { ArtifactPreview, download } from "./RichContent";
 import { IconButton } from "./ui";
 import { loopRunStatusLabel } from "./runs.js";
 import { displayCopy, uiText } from "./display-copy.js";
+import type { KnowledgeRead } from "./knowledge-citations.js";
 import {
   actionName,
   definitionTarget,
@@ -20,26 +29,92 @@ import {
   operationReferenceLookups,
   operationReferenceProject,
   operationTargetReference,
+  type OperationReferenceItem,
+  type OperationRunLike,
 } from "./operations.js";
 
-const File = (props) => <HarnessIcon name="artifact" {...props} />;
-const FileImage = (props) => <HarnessIcon name="image" {...props} />;
-const GitBranch = (props) => <HarnessIcon name="workflow" {...props} />;
-const ChevronRight = (props) => <HarnessIcon name="chevron-right" {...props} />;
-const RefreshCw = (props) => <HarnessIcon name="refresh" {...props} />;
-const X = (props) => <HarnessIcon name="close" {...props} />;
-const Download = (props) => <HarnessIcon name="download" {...props} />;
-const Folder = (props) => <HarnessIcon name="folder" {...props} />;
-const Check = (props) => <HarnessIcon name="check" {...props} />;
-const Play = (props) => <HarnessIcon name="play" {...props} />;
-const UserRound = (props) => <HarnessIcon name="user" {...props} />;
-const ExternalLink = (props) => (
+type SidePanelIconProps = Omit<HarnessIconProps, "name">;
+
+const File = (props: SidePanelIconProps) => <HarnessIcon name="artifact" {...props} />;
+const FileImage = (props: SidePanelIconProps) => <HarnessIcon name="image" {...props} />;
+const GitBranch = (props: SidePanelIconProps) => <HarnessIcon name="workflow" {...props} />;
+const ChevronRight = (props: SidePanelIconProps) => <HarnessIcon name="chevron-right" {...props} />;
+const RefreshCw = (props: SidePanelIconProps) => <HarnessIcon name="refresh" {...props} />;
+const X = (props: SidePanelIconProps) => <HarnessIcon name="close" {...props} />;
+const Download = (props: SidePanelIconProps) => <HarnessIcon name="download" {...props} />;
+const Folder = (props: SidePanelIconProps) => <HarnessIcon name="folder" {...props} />;
+const Check = (props: SidePanelIconProps) => <HarnessIcon name="check" {...props} />;
+const Play = (props: SidePanelIconProps) => <HarnessIcon name="play" {...props} />;
+const UserRound = (props: SidePanelIconProps) => <HarnessIcon name="user" {...props} />;
+const ExternalLink = (props: SidePanelIconProps) => (
   <HarnessIcon name="preview-expand" {...props} />
 );
 
-function useCountdown(expiresAt) {
+export interface DraftContext {
+  projects?: ApiProjectLike[];
+  projectId?: string;
+  runs?: OperationRunLike[];
+  references?: OperationReferenceItem[];
+  runId?: string | null;
+  issueId?: string;
+  onLinkIssue?: (issueId: string) => Promise<unknown> | void;
+  repositorySelections?: Record<string, { projectId?: string; ids?: string[] }>;
+  onRepositorySelection?: (artifactId: string, ids: string[], projectId: string) => void;
+}
+
+export interface DraftCardProps {
+  artifact: CollectedArtifact & { draft: ApiDraft };
+  onApply?: ((messageIndex: number | undefined, draftIndex: number | undefined, payload: unknown) => Promise<unknown> | unknown) | null;
+  onDecide?: ((messageIndex: number | undefined, draftIndex: number | undefined, decision: string) => Promise<unknown> | unknown) | null;
+  onPreview: (artifact: CollectedArtifact) => void;
+  context?: DraftContext;
+}
+
+export interface WorkflowOptionItem {
+  id: string;
+  name?: string;
+}
+
+export interface SidePanelRunNode {
+  status?: string;
+  output?: string;
+  model?: string;
+  knowledgeReads?: KnowledgeRead[];
+}
+
+export interface SidePanelRun {
+  id: string;
+  workflowId?: string;
+  status?: string;
+  input?: string;
+  workflowSnapshot?: {
+    name?: string;
+    nodes?: Array<{ id: string; name?: string; type?: string; taskPrompt?: string }>;
+  };
+  nodes?: Record<string, SidePanelRunNode>;
+  artifacts?: Array<{ id: string; name?: string; path?: string; mediaType?: string }>;
+}
+
+export interface SidePanelChatLike {
+  session?: ApiSessionLike | null;
+  projectId?: string;
+  projects: ApiProjectLike[];
+  readOnly?: boolean;
+  applyDraft?: DraftCardProps["onApply"];
+}
+
+export interface SidePanelProps {
+  chat: SidePanelChatLike;
+  tab: "files" | "sop";
+  setTab: (tab: "files" | "sop") => void;
+  selected: CollectedArtifact | null;
+  setSelected: (artifact: CollectedArtifact | null) => void;
+  onClose: () => void;
+}
+
+function useCountdown(expiresAt?: string | null): number | null {
   const deadline = expiresAt ? Date.parse(expiresAt) : NaN;
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState<number>(() => Date.now());
   useEffect(() => {
     if (Number.isNaN(deadline)) return undefined;
     setNow(Date.now());
@@ -50,7 +125,7 @@ function useCountdown(expiresAt) {
   return Math.max(0, Math.ceil((deadline - now) / 1000));
 }
 
-function formatCountdown(seconds) {
+function formatCountdown(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
@@ -63,36 +138,44 @@ function formatCountdown(seconds) {
 // Cards already on screen (the save and the dispatch can arrive in one reply)
 // look their names up again when a save drops one.
 const REFERENCE_NAME_TTL = 60_000;
-const referenceNames = new Map();
+interface ReferenceNameEntry {
+  at: number;
+  promise?: Promise<OperationReferenceItem | null>;
+}
+const referenceNames = new Map<string, ReferenceNameEntry>();
 let referenceNamesVersion = 0;
-const referenceNameListeners = new Set();
-const subscribeReferenceNames = (listener) => {
+const referenceNameListeners = new Set<() => void>();
+const subscribeReferenceNames = (listener: () => void): (() => void) => {
   referenceNameListeners.add(listener);
   return () => referenceNameListeners.delete(listener);
 };
-const referenceNamesSnapshot = () => referenceNamesVersion;
-function forgetReferenceName(key) {
+const referenceNamesSnapshot = (): number => referenceNamesVersion;
+function forgetReferenceName(key: string): void {
   referenceNames.delete(key);
   referenceNamesVersion += 1;
   for (const listener of referenceNameListeners) listener();
 }
-const referenceNameKey = (projectId, { type, id }) =>
+const referenceNameKey = (projectId: string, { type, id }: OperationReferenceItem): string =>
   JSON.stringify([projectId, type, id]);
-function lookupReferenceName(projectId, { type, id }) {
+function lookupReferenceName(
+  projectId: string,
+  { type, id }: OperationReferenceItem,
+): Promise<OperationReferenceItem | null> {
   const key = referenceNameKey(projectId, { type, id });
   const hit = referenceNames.get(key);
-  if (hit && Date.now() - hit.at < REFERENCE_NAME_TTL) return hit.promise;
-  const entry = { at: Date.now() };
-  const forget = () => {
+  if (hit?.promise && Date.now() - hit.at < REFERENCE_NAME_TTL) return hit.promise;
+  const entry: ReferenceNameEntry = { at: Date.now() };
+  const forget = (): null => {
     if (referenceNames.get(key) === entry) referenceNames.delete(key);
     return null;
   };
-  entry.promise = api(
+  entry.promise = api<OperationReferenceItem[] | { items?: OperationReferenceItem[] }>(
     "/api/assistant/references?" +
-      new URLSearchParams({ projectId, type, q: id }),
+      new URLSearchParams({ projectId, type: type || "", q: id }),
   )
     .then((rows) => {
-      const match = (Array.isArray(rows) ? rows : rows?.items || []).find(
+      const list = Array.isArray(rows) ? rows : rows?.items || [];
+      const match = list.find(
         (row) => row.id === id && (!row.type || row.type === type),
       );
       return match?.name ? { type, id, name: match.name } : forget();
@@ -101,7 +184,12 @@ function lookupReferenceName(projectId, { type, id }) {
   referenceNames.set(key, entry);
   return entry.promise;
 }
-function useOperationReferences(draft, contextProjectId, runs = [], projects = []) {
+function useOperationReferences(
+  draft: ApiDraft,
+  contextProjectId: string,
+  runs: OperationRunLike[] = [],
+  projects: ApiProjectLike[] = [],
+): OperationReferenceItem[] {
   const projectId = operationReferenceProject(draft, contextProjectId, projects);
   const written = draft?.saved && projectId ? operationTargetReference(draft) : null;
   const writtenKey = written ? referenceNameKey(projectId, written) : "";
@@ -120,13 +208,20 @@ function useOperationReferences(draft, contextProjectId, runs = [], projects = [
       )
     : [];
   const key = JSON.stringify([projectId, lookups]);
-  const [state, setState] = useState({ key: "", references: [] });
+  const [state, setState] = useState<{ key: string; references: OperationReferenceItem[] }>({
+    key: "",
+    references: [],
+  });
   useEffect(() => {
     if (!lookups.length) return undefined;
     let current = true;
     Promise.all(lookups.map((lookup) => lookupReferenceName(projectId, lookup))).then(
       (rows) => {
-        if (current) setState({ key, references: rows.filter(Boolean) });
+        if (current)
+          setState({
+            key,
+            references: rows.filter((row): row is OperationReferenceItem => Boolean(row)),
+          });
       },
     );
     return () => {
@@ -144,38 +239,39 @@ export function DraftCard({
   onDecide,
   onPreview,
   context = {},
-}) {
-  const [busy, setBusy] = useState(false),
-    [uncertain, setUncertain] = useState(false),
-    [error, setError] = useState("");
+}: DraftCardProps): React.JSX.Element {
+  const [busy, setBusy] = useState<boolean>(false),
+    [uncertain, setUncertain] = useState<boolean>(false),
+    [error, setError] = useState<string>("");
   const draft = artifact.draft;
-  const declined = ["declined", "muted", "expired", "rejected"].includes(draft.decision);
+  const proposal = draft.proposal && typeof draft.proposal === "object" ? draft.proposal : null;
+  const declined = Boolean(draft.decision && ["declined", "muted", "expired", "rejected"].includes(draft.decision));
   const answerable =
-    !!draft.proposal &&
+    !!proposal &&
     !draft.inherited &&
     !draft.saved &&
     !draft.decision &&
     !!onDecide;
   const remaining = useCountdown(
-    answerable && draft.proposal.timing === "start"
-      ? draft.proposal.expiresAt
+    answerable && proposal?.timing === "start"
+      ? proposal.expiresAt
       : "",
   );
-  const decide = async (decision) => {
+  const decide = async (decision: string): Promise<void> => {
     setBusy(true);
     setError("");
     try {
-      await onDecide(artifact.messageIndex, artifact.draftIndex, decision);
+      await onDecide?.(artifact.messageIndex, artifact.draftIndex, decision);
     } catch (e) {
       setError(operationError(e));
     } finally {
       setBusy(false);
     }
   };
-  const [repositories, setRepositories] = useState([]),
-    [selectedRepositories, setSelectedRepositories] = useState(null),
-    [repositoryError, setRepositoryError] = useState(""),
-    [loadingRepositories, setLoadingRepositories] = useState(false);
+  const [repositories, setRepositories] = useState<OperationReferenceItem[]>([]),
+    [selectedRepositories, setSelectedRepositories] = useState<string[] | null>(null),
+    [repositoryError, setRepositoryError] = useState<string>(""),
+    [loadingRepositories, setLoadingRepositories] = useState<boolean>(false);
   const isImport =
     draft.tool === "issues_import_tapd" && !draft.saved && !draft.inherited;
   const projectId = draft.body?.projectId || "";
@@ -186,7 +282,7 @@ export function DraftCard({
     setRepositoryError("");
     setLoadingRepositories(isImport && !!projectId);
     if (isImport && projectId)
-      api(
+      api<OperationReferenceItem[] | { items?: OperationReferenceItem[] }>(
         "/api/assistant/references?" +
           new URLSearchParams({ projectId, type: "repository" }),
       )
@@ -207,7 +303,7 @@ export function DraftCard({
   const sharedSelection = context.repositorySelections?.[artifact.id];
   const selection = isImport
     ? sharedSelection?.projectId === projectId
-      ? sharedSelection.ids
+      ? sharedSelection.ids ?? null
       : selectedRepositories
     : null;
   const ids = selection ?? repositoryIds(draft.body);
@@ -228,62 +324,67 @@ export function DraftCard({
   });
   const validation = operationValidation(reviewed);
   const savedIssue =
-    draft.saved && ["issues_save", "issues_import_tapd"].includes(draft.tool)
+    draft.saved && draft.tool && ["issues_save", "issues_import_tapd"].includes(draft.tool)
       ? draft.savedResult?.data || draft.savedResult
       : null;
   const target = definitionTarget(artifact);
   const entry = projectEntryTarget(draft, context.projectId);
-  const Title = target ? "a" : "button";
   const Icon =
     artifact.kind === "role"
       ? UserRound
       : artifact.kind === "sop"
         ? GitBranch
         : Check;
+  const titleBody = (
+    <>
+      <Icon size={17} />
+      <span>
+        {/* A name the draft supplied stays as written; a generated action heading is product copy. */}
+        <strong data-i18n-skip={artifact.name === actionName(draft.tool) ? undefined : ""}>{artifact.name}</strong>
+        <small>
+          {artifact.name !== actionName(draft.tool)
+            ? `${actionName(draft.tool)} · `
+            : ""}
+          {declined
+            ? draft.decision === "muted"
+              ? uiText("未采纳，本会话不再建议", "Dismissed; won’t suggest again in this chat")
+              : draft.decision === "expired"
+                ? uiText("已超时", "Timed out")
+                : draft.decision === "rejected"
+                  ? uiText("AI 已拒绝", "Rejected by AI")
+                  : uiText("未采纳", "Declined")
+            : draft.saved
+            ? uiText("已执行", "Applied")
+            : draft.resolved
+              ? uiText("已完成", "Completed")
+              : draft.inherited
+                ? uiText("继承的历史记录", "Inherited from earlier")
+                : draft.proposal
+                  ? uiText("AI 助手的建议", "AI suggestion")
+                  : uiText("待确认", "Pending confirmation")}
+        </small>
+      </span>
+      {target ? <ExternalLink size={16} /> : <ChevronRight size={16} />}
+    </>
+  );
   return (
     <div className="draft-card">
-      <Title
-        className="draft-title"
-        {...(target
-          ? { href: target.href, target: "_blank", rel: "noopener noreferrer" }
-          : { onClick: () => onPreview(artifact) })}
-      >
-        <Icon size={17} />
-        <span>
-          {/* A name the draft supplied stays as written; a generated action heading is product copy. */}
-          <strong data-i18n-skip={artifact.name === actionName(draft.tool) ? undefined : ""}>{artifact.name}</strong>
-          <small>
-            {artifact.name !== actionName(draft.tool)
-              ? `${actionName(draft.tool)} · `
-              : ""}
-            {declined
-              ? draft.decision === "muted"
-                ? uiText("未采纳，本会话不再建议", "Dismissed; won’t suggest again in this chat")
-                : draft.decision === "expired"
-                  ? uiText("已超时", "Timed out")
-                  : draft.decision === "rejected"
-                    ? uiText("AI 已拒绝", "Rejected by AI")
-                    : uiText("未采纳", "Declined")
-              : draft.saved
-              ? uiText("已执行", "Applied")
-              : draft.resolved
-                ? uiText("已完成", "Completed")
-                : draft.inherited
-                  ? uiText("继承的历史记录", "Inherited from earlier")
-                  : draft.proposal
-                    ? uiText("AI 助手的建议", "AI suggestion")
-                    : uiText("待确认", "Pending confirmation")}
-          </small>
-        </span>
-        {target ? <ExternalLink size={16} /> : <ChevronRight size={16} />}
-      </Title>
+      {target ? (
+        <a className="draft-title" href={target.href} target="_blank" rel="noopener noreferrer">
+          {titleBody}
+        </a>
+      ) : (
+        <button className="draft-title" onClick={() => onPreview(artifact)}>
+          {titleBody}
+        </button>
+      )}
       <div className="operation-summary">
-        {draft.proposal?.reason ? (
+        {proposal?.reason ? (
           <p className="proposal-reason">
-            {draft.proposal.timing !== "start"
+            {proposal.timing !== "start"
               ? uiText("可选的后续工作", "Optional follow-up")
               : uiText("建议整件事走 LOOP", "Suggested LOOP")}
-            {uiText("：", ": ")}{draft.proposal.reason}
+            {uiText("：", ": ")}{proposal.reason}
           </p>
         ) : null}
         {remaining !== null ? (
@@ -398,9 +499,10 @@ export function DraftCard({
                 },
                 bodyPatch,
               });
-            } catch (e) {
+            } catch (e: unknown) {
               setError(operationError(e));
-              if (e.executed) setUncertain(true);
+              if (e && typeof e === "object" && "executed" in e && (e as { executed?: unknown }).executed)
+                setUncertain(true);
             } finally {
               setBusy(false);
             }
@@ -430,7 +532,7 @@ export function DraftCard({
             disabled={busy}
             onClick={() => decide("declined")}
           >
-            {draft.proposal.timing === "start" ? "让 AI 助手自己做" : "不需要"}
+            {proposal?.timing === "start" ? "让 AI 助手自己做" : "不需要"}
           </button>
           <button
             type="button"
@@ -451,9 +553,12 @@ export function DraftCard({
           className="quiet-button"
           disabled={context.issueId === savedIssue.id || busy}
           onClick={async () => {
+            const linkIssue = context.onLinkIssue;
+            const linkedId = savedIssue.id;
+            if (!linkIssue || !linkedId) return;
             setBusy(true);
             try {
-              await context.onLinkIssue(savedIssue.id);
+              await linkIssue(linkedId);
             } finally {
               setBusy(false);
             }
@@ -474,18 +579,18 @@ export default function SidePanel({
   selected,
   setSelected,
   onClose,
-}) {
-  const [workflows, setWorkflows] = useState([]),
-    [runs, setRuns] = useState([]),
-    [workflowId, setWorkflowId] = useState(""),
-    [name, setName] = useState(""),
-    [detail, setDetail] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [openRun, setOpenRun] = useState(null);
+}: SidePanelProps): React.JSX.Element {
+  const [workflows, setWorkflows] = useState<WorkflowOptionItem[]>([]),
+    [runs, setRuns] = useState<SidePanelRun[]>([]),
+    [workflowId, setWorkflowId] = useState<string>(""),
+    [name, setName] = useState<string>(""),
+    [detail, setDetail] = useState<string>(""),
+    [busy, setBusy] = useState<boolean>(false),
+    [error, setError] = useState<string>(""),
+    [openRun, setOpenRun] = useState<SidePanelRun | null>(null);
   const artifacts = collectArtifacts(chat.session);
   const projectId = chat.session?.projectId || chat.projectId;
-  async function load() {
+  async function load(): Promise<void> {
     if (!projectId) {
       setWorkflows([]);
       setRuns([]);
@@ -493,16 +598,17 @@ export default function SidePanel({
     }
     try {
       const [w, r] = await Promise.all([
-        api(`/api/workflows?projectId=${encodeURIComponent(projectId)}&includeShared=true`),
-        api(`/api/runs?projectId=${encodeURIComponent(projectId)}`),
+        api<WorkflowOptionItem[]>(`/api/workflows?projectId=${encodeURIComponent(projectId)}&includeShared=true`),
+        api<SidePanelRun[]>(`/api/runs?projectId=${encodeURIComponent(projectId)}`),
       ]);
-      setWorkflows(w || []);
+      const nextWorkflows = w || [];
+      setWorkflows(nextWorkflows);
       setRuns(r || []);
       setWorkflowId((current) =>
-        w.some((x) => x.id === current) ? current : w[0]?.id || "",
+        nextWorkflows.some((x) => x.id === current) ? current : nextWorkflows[0]?.id || "",
       );
-    } catch (e) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
     }
   }
   useEffect(() => {
@@ -512,7 +618,7 @@ export default function SidePanel({
     if (
       !runs.some(
         (r) =>
-          !["succeeded", "failed", "canceled", "cancelled"].includes(r.status),
+          !r.status || !["succeeded", "failed", "canceled", "cancelled"].includes(r.status),
       )
     )
       return;
@@ -522,10 +628,10 @@ export default function SidePanel({
     projectId,
     runs.some(
       (r) =>
-        !["succeeded", "failed", "canceled", "cancelled"].includes(r.status),
+        !r.status || !["succeeded", "failed", "canceled", "cancelled"].includes(r.status),
     ),
   ]);
-  async function action(kind) {
+  async function action(kind: "clone" | "dispatch"): Promise<void> {
     setError("");
     if (!projectId) {
       setError(uiText("请先点右上角的项目名称选择或绑定项目。", "Select or bind a project from the top right first."));
@@ -539,8 +645,9 @@ export default function SidePanel({
     try {
       if (kind === "clone") {
         const source = workflows.find((w) => w.id === workflowId);
+        if (!source) throw Error(uiText("请先选择流程模板", "Select a LOOP template first"));
         const id = "chat-sop-" + Date.now().toString(36);
-        const response = await write("/mcp", {
+        const response = await write<{ error?: { message?: string }; result?: { isError?: boolean; content?: Array<{ text?: string }> } }>("/mcp", {
           jsonrpc: "2.0",
           id: Date.now(),
           method: "tools/call",
@@ -560,7 +667,7 @@ export default function SidePanel({
           );
         setWorkflowId(id);
       } else {
-        const issue = await write("/api/issues", {
+        const issue = await write<{ id: string }>("/api/issues", {
           projectId,
           workflowId,
           title: name.trim(),
@@ -573,18 +680,18 @@ export default function SidePanel({
       setName("");
       setDetail("");
       await load();
-    } catch (e) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   }
-  async function selectRun(run) {
+  async function selectRun(run: SidePanelRun): Promise<void> {
     try {
-      const stored = await api(`/api/runs/${encodeURIComponent(run.id)}`);
+      const stored = await api<SidePanelRun>(`/api/runs/${encodeURIComponent(run.id)}`);
       setOpenRun(stored);
-    } catch (e) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
     }
   }
   return (
@@ -629,12 +736,12 @@ export default function SidePanel({
             </button>
             <ArtifactPreview
               artifact={selected}
-              knowledgeReads={selected.knowledgeReads || []}
+              knowledgeReads={(selected.knowledgeReads || []) as KnowledgeRead[]}
               attempt={selected.attempt}
             />
             {selected.draft ? (
               <DraftCard
-                artifact={selected}
+                artifact={{ ...selected, draft: selected.draft }}
                 onApply={chat.readOnly ? null : chat.applyDraft}
                 onPreview={() => {}}
               />
@@ -778,13 +885,13 @@ export default function SidePanel({
             <section className="panel-section">
               <h3>聊天生成的操作草稿</h3>
               {artifacts
-                .filter((a) => a.kind === "sop")
+                .filter((a): a is CollectedArtifact & { draft: ApiDraft } => a.kind === "sop" && Boolean(a.draft))
                 .map((a) => (
                   <DraftCard
                     key={a.id}
                     artifact={a}
-                    onApply={async (...args) => {
-                      const result = await chat.applyDraft(...args);
+                    onApply={async (messageIndex, draftIndex, payload) => {
+                      const result = await chat.applyDraft?.(messageIndex, draftIndex, payload);
                       await load();
                       return result;
                     }}
@@ -840,7 +947,8 @@ export default function SidePanel({
                     onClick={() =>
                       setSelected({
                         ...a,
-                        mimeType: a.mediaType,
+                        name: a.name || a.path || a.id,
+                        mimeType: a.mediaType || "",
                         kind: a.mediaType === "image/svg+xml" ? "svg" : "code",
                         source: uiText("LOOP 运行产物", "LOOP run artifact"),
                         url: `/api/runs/${encodeURIComponent(openRun.id)}/artifacts/${encodeURIComponent(a.id)}`,
