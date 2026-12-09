@@ -1,10 +1,14 @@
 interface DashboardMetricsSummary {
+  workflowId?: string;
   waitingRuns?: number;
   totalRuns?: number;
   failedRuns?: number;
   lastRunStatus?: string;
   succeededRuns?: number;
   closureRate?: number;
+  totalTokens?: number;
+  successRate?: number;
+  lastRunAt?: string | number;
 }
 
 interface DashboardIssueLike {

@@ -176,6 +176,7 @@ interface AssistantModelItem {
   engine?: string;
   credits?: string | number;
   icon?: boolean;
+  efforts?: ExecutorEffortOption[];
 }
 
 interface AssistantEngineItem {
@@ -227,8 +228,22 @@ interface AgentFlowAssistantModelsApi {
 }
 declare var AgentFlowAssistantModels: AgentFlowAssistantModelsApi | undefined;
 
+interface ExecutorEffortOption {
+  value: string;
+  label: string;
+}
+
+interface ExecutorModelCatalogEntry {
+  configured?: boolean;
+  runnerDisabled?: boolean;
+  customModel?: boolean;
+  models?: AssistantModelItem[];
+  efforts?: ExecutorEffortOption[];
+}
+
 interface Window {
   AgentFlowAssistantModels?: AgentFlowAssistantModelsApi;
+  AgentFlowExecutorModels?: Record<string, ExecutorModelCatalogEntry> | null;
   __AGENTFLOW_APP_DOMAIN__?: string;
   __AGENTFLOW_PUBLIC_BASE_URL__?: string;
   lfLanguageCookie?: (value: string) => void;

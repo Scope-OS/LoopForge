@@ -33,20 +33,78 @@ interface WorkflowDefinition {
   browserVerification?: boolean;
   nodes?: WorkflowNode[];
   edges?: WorkflowEdge[];
-  preview?: unknown;
+  preview?: { enabled?: boolean; [key: string]: unknown } | null;
   notifications?: NotificationBinding[];
   projectCredentialIds?: string[];
+  metrics?: unknown;
+  sharing?: { by?: string; at?: string };
+  updatedAt?: string;
+  sourceTemplateVersion?: number;
+  publishedRevision?: number;
+  version?: number;
+  sandboxProfileId?: string;
+  autoSelectSandbox?: boolean;
+  requirements?: Array<{ key: string; label?: string; hint?: string; nodeId?: string }>;
   [key: string]: unknown;
+}
+
+interface AgentGateRecord {
+  id?: string;
+  name?: string;
+  mode?: string;
+  stage?: string;
+  required?: boolean;
+  onFailure?: string;
+  commands?: string[];
+  executionScope?: string;
+}
+
+interface AgentHookRecord {
+  id?: string;
+  name?: string;
+  event?: string;
+  matcher?: string;
+  language?: string;
+  script?: string;
+  timeoutSec?: number;
+  executionScope?: string;
+}
+
+interface AgentArtifactOutput {
+  name?: string;
+  path?: string;
+  mediaType?: string;
+  required?: boolean;
 }
 
 interface AgentRecord {
   id: string;
   name?: string;
+  version?: number;
   description?: string;
+  prompt?: string;
   projectId?: string;
   shared?: boolean;
+  executionRunnerId?: string;
   executorId?: string;
   model?: string;
+  effort?: string;
+  rules?: string[];
+  skills?: string[];
+  mcpServers?: string[];
+  platformMcp?: boolean;
+  knowledgeBase?: boolean;
+  hooks?: AgentHookRecord[];
+  loop?: {
+    enabled?: boolean;
+    maxIterations?: number;
+    exitCondition?: string;
+    onExhausted?: string;
+    feedbackPrompt?: string;
+  };
+  interventions?: Array<{ id?: string; name?: string; stage?: string; required?: boolean }>;
+  artifactOutputs?: AgentArtifactOutput[];
+  verification?: AgentGateRecord[];
   [key: string]: unknown;
 }
 
@@ -125,6 +183,8 @@ interface RunNodeState {
   status?: string;
   attempt?: number;
   reworkCount?: number;
+  error?: string;
+  activity?: string;
   [key: string]: unknown;
 }
 
@@ -134,10 +194,11 @@ interface RunRecord {
   status?: string;
   input?: string;
   workflowId?: string;
-  workflowSnapshot?: { name?: string };
+  workflowSnapshot?: { name?: string; id?: string; nodes?: WorkflowNode[]; collaborationMode?: string };
+  usage?: { totalTokens?: number };
   updatedAt?: string | number;
   createdAt?: string | number;
-  executionContext?: { projectId?: string };
+  executionContext?: { projectId?: string; issueId?: string; parentRunId?: string };
   repository?: { repositoryId?: string };
   nodes?: Record<string, RunNodeState>;
   [key: string]: unknown;
@@ -154,6 +215,22 @@ interface ProjectMemberRecord {
   [key: string]: unknown;
 }
 
+interface SopPlaybookBinding {
+  id?: string;
+  workflowId: string;
+  order?: number;
+  assigneeUserId?: number;
+  handoff?: string[];
+  dependsOn?: string[];
+}
+
+interface SopPlaybookRecord {
+  id: string;
+  name: string;
+  default: boolean;
+  bindings: SopPlaybookBinding[];
+}
+
 interface ProjectRecord {
   id: string;
   name?: string;
@@ -162,6 +239,8 @@ interface ProjectRecord {
   restricted?: boolean;
   defaultRepositoryId?: string;
   workflowId?: string;
+  sopBindings?: SopPlaybookBinding[];
+  sopPlaybooks?: SopPlaybookRecord[];
   description?: string;
   color?: string;
   tapdWorkspaceId?: string;
@@ -221,13 +300,47 @@ interface UserRecord {
   [key: string]: unknown;
 }
 
+interface DeliveryMrRecord {
+  url: string;
+  state?: string;
+  project?: string;
+  iid?: number;
+  repository?: string;
+}
+
+interface IssueDeletionBlockInfo {
+  code?: string;
+  reason: string;
+  runId?: string;
+}
+
 interface IssueRecord {
   id: string;
   title?: string;
   projectId?: string;
   source?: string;
+  kind?: string;
+  status?: string;
+  closeSource?: string;
   tapdId?: string;
-  externalRef?: { externalId?: string; [key: string]: unknown } | null;
+  latestTaskId?: string;
+  workflowId?: string;
+  sopMode?: string;
+  sopBindings?: SopPlaybookBinding[];
+  deliveryState?: string;
+  deliveryMrUrl?: string;
+  deliveryMrState?: string;
+  deliveryMrs?: DeliveryMrRecord[];
+  conversationSessionId?: string;
+  dependsOn?: string[];
+  parentId?: string;
+  number?: number;
+  autoDispatch?: boolean;
+  clarification?: { status?: string; questions?: unknown[] };
+  closureAllowed?: boolean;
+  deletionAllowed?: boolean;
+  deletionBlock?: IssueDeletionBlockInfo | null;
+  externalRef?: { externalId?: string; externalState?: string; [key: string]: unknown } | null;
   assigneeUserId?: number | string;
   assigneeId?: string;
   assigneeType?: string;
@@ -292,10 +405,12 @@ interface AppDataStore {
   projects: ProjectRecord[];
   repositories: RepositoryRecord[];
   users: UserRecord[];
-  rules: Record<string, unknown>[];
+  rules: Array<{ id: string; name?: string; description?: string; projectId?: string; shared?: boolean; [key: string]: unknown }>;
   skills: SkillRecord[];
   mcpServers: McpServerRecord[];
   syncConfig?: { tapdMcpUrl?: string; [key: string]: unknown };
+  assistantDefaults?: { executor?: string; model?: string; effort?: string };
+  capabilities?: { docker?: boolean; [key: string]: unknown };
   executors: Array<{ id: string; kind?: string; model?: string; name?: string; [key: string]: unknown }>;
   sandboxes: Array<{ id: string; name?: string; shared?: boolean; projectId?: string; privileged?: boolean; driver?: string; [key: string]: unknown }>;
   scheduleJobs?: ScheduleJobRecord[];
@@ -324,6 +439,20 @@ interface AppState {
   genericTemplateAgentWorkflowId?: string;
   genericTemplateId?: string;
   templateSourceRoles?: { source: string; ids: string[] } | null;
+  agentUsage?: Map<string, number>;
+  agentMenuFor?: string;
+  agentMenuBound?: boolean;
+  agentTabObserver?: ResizeObserver;
+  agentModalOpening?: boolean;
+  agentExecutionRunnerId?: string;
+  agentModalMode?: 'create' | 'edit' | string;
+  agentCreatePreset?: string;
+  agentIdAuto?: boolean;
+  agentIdSuffix?: string;
+  agentTab?: string;
+  agentWizardStep?: number;
+  agentCreateStep?: number;
+  agentSaving?: boolean;
   selectedRun: string | null;
   selectedRunNode: string | null;
   runFilter: string;
@@ -409,7 +538,16 @@ interface AppState {
   issueBulkDeleting: boolean;
   issueBulkDeleteProgress: { completed: number; total: number } | null;
   issueBulkDeleteResult: { deleted: number; failures: Array<{ id: string; title?: string; message: string }> } | null;
-  issueDetailData: { issue?: IssueRecord | null; [key: string]: unknown } | null;
+  issueDetailData: {
+    issue?: IssueRecord | null;
+    run?: RunRecord | null;
+    requirement?: {
+      issue?: IssueRecord | null;
+      overall?: { status?: string };
+      lanes?: IssueLaneRecord[];
+    } | null;
+    [key: string]: unknown;
+  } | null;
   gitTokenVerify?: unknown;
   listPages: Record<string, number>;
   revisionKind?: string | null;
@@ -439,6 +577,32 @@ interface ConfirmDialogOptions {
   info?: boolean;
 }
 
+interface IssueLaneStage {
+  status?: string;
+  name?: string;
+  nodeId?: string;
+  children?: IssueLaneStage[];
+}
+
+interface IssueLaneRecord {
+  lane: string;
+  label: string;
+  workflowId: string;
+  workflowName: string;
+  status: string;
+  started: boolean;
+  runCount: number;
+  tokens: number;
+  assigneeUserId: number;
+  bindingId: string;
+  handoff: string[];
+  order: number;
+  dependsOn: string[];
+  stages?: IssueLaneStage[];
+  latestRunId?: string;
+  orphan?: boolean;
+}
+
 // Functions/values provided by unconverted web/app/*.js scripts (pruned per batch).
 declare function obsRefreshPaged(key: string): void;
 declare function renderObservability(): void;
@@ -449,9 +613,7 @@ declare function renderCanvas(): void;
 declare function renderProperties(): void;
 declare function dirty(): void;
 declare function renderAssets(): void;
-declare function workflowVersionLabel(workflow: WorkflowDefinition | null | undefined): string;
 declare function markWorkflowClean(): void;
-declare function selectAgent(agent: AgentRecord, keepTab?: boolean): void;
 declare function cachedRun(id: string): RunRecord | null | undefined;
 declare function issueSnapshotTicket(): unknown;
 declare function applyIssueSnapshot(ticket: unknown, data: { runs: RunRecord[]; tasks: TaskRecord[]; issues: IssueRecord[] }): void;
@@ -459,7 +621,6 @@ declare function renderDashboard(): void;
 declare function runContext(run: RunRecord | null | undefined): { issue?: IssueRecord | null };
 declare function renderProjectSwitcher(): void;
 declare function updateApprovalBadge(): void;
-declare var renderSOPCatalog: () => void;
 declare function listenForGongfengOAuth(): void;
 declare function isProjectSharedAsset(name: string): boolean;
 declare function confirmAssetLeave(): Promise<boolean>;
@@ -474,39 +635,22 @@ declare function confirmDiscardProjectDraft(): Promise<boolean>;
 declare function resetProjectAdminDetail(): void;
 declare function setSettingsSidebarExpanded(expanded: boolean, focusToggle?: boolean): void;
 declare function bindFlowDesigner(): void;
-declare function switchFlowWorkflow(id: string): void;
+declare function switchFlowWorkflow(id: string): Promise<boolean>;
 declare function setSOPSandboxChoice(wf: WorkflowDefinition, sandboxId: string): void;
 declare function flowReadOnly(): boolean;
-declare function openRunModal(workflowId?: string): void;
+declare function openRunModal(workflowId?: string, opts?: Record<string, unknown>): void;
 declare function setFlowView(view: string): void;
 declare function refreshRunners(silent?: boolean): Promise<unknown> | void;
 declare function toggleTheme(): void;
 declare function renderThemeSegment(options?: { snap?: boolean }): void;
-declare function saveWorkflow(): void;
+declare function saveWorkflow(): Promise<WorkflowDefinition | undefined>;
 declare function discardWorkflow(): void;
 declare function publishWorkflow(): void;
 declare function closeAssetDetail(opts?: { force?: boolean }): void;
 declare function setIssueView(view: string, persist?: boolean): void;
-declare function adoptGenericTemplate(): void;
 declare function startRun(): void;
-declare function openAgentWizard(agent?: AgentRecord | null, tab?: number, opts?: { loaded?: boolean }): void;
-declare function saveAgent(e: Event): void;
-declare function applyAgentModelUI(executorId: string, model?: string, effort?: string, reset?: boolean): void;
-declare function bindAgentPicker(selector: string, render: () => void): void;
-declare function renderAgentModelPicker(): void;
-declare function renderAgentEffortPicker(): void;
-declare function cloneAgent(id: string | null): void;
 declare function renderAgentPreview(draft: AgentRecord | null | undefined): void;
-declare function refreshRuns(silent?: boolean, fromSwitch?: boolean): void;
 declare function refreshIssues(): Promise<unknown>;
-declare function refreshWorkflowMetrics(): void;
-declare function renderAgents(): void;
-declare function agentWizardPrev(): void;
-declare function agentWizardNext(): void;
-declare function setAgentTab(tab: string | number | undefined): void;
-declare function setAgentCreateStep(step: number): void;
-declare function bindAgentModalInputs(): void;
-declare function closeAgentWizard(): void;
 declare function assetScopeKey(type: string): string;
 declare function openAssetDetail(id: string): void;
 declare function renderAssetGrid(): void;
@@ -525,7 +669,6 @@ declare function importTAPDStory(e: Event): void;
 declare function openScheduleJobModal(kind: string, job?: ScheduleJobRecord | Record<string, unknown>): Promise<unknown> | void;
 declare function refreshAISchedules(): Promise<unknown>;
 declare function bindProjectAdmin(): void;
-declare function openHtmlPrototypeComposer(onAdd: (file: File) => void): void;
 declare function createSOPFromWizard(e: Event): void;
 declare function setSOPWizardStep(step: number): void;
 declare function openSOPWizard(): void;
@@ -572,7 +715,6 @@ declare function renderPersonalSettings(): void;
 declare function renderPlatformAdminPanel(): void;
 declare function renderProjectList(): void;
 declare function loadAssistantSettings(): void;
-declare var sopCatalogMotion: { reset: () => void };
 declare function loadKnowledgeView(): void;
 declare function showDirectRunButton(visible: boolean): void;
 declare function stopQueuedRunRefresh(): void;
@@ -580,24 +722,17 @@ declare var obsCollapse: ((opts?: { silent?: boolean }) => void) | undefined;
 declare var obsDisposeSelects: (() => void) | undefined;
 declare function evoDispose(): void;
 declare function closeCredentialWizard(silent?: boolean): void;
-declare function hideSOPCardMenu(): void;
 declare function captureIssueListSettings(): { projectId?: string } | undefined;
 declare function restoreIssueListSettings(saved: { projectId?: string }): void;
 declare function projectAdminDirty(): boolean;
 declare function storeCredentialUser(user: UserRecord): void;
 declare function createConversationSandbox(projectId?: string): Promise<unknown>;
 declare function renderScheduleJobs(): void;
-declare function openIssueDetail(issueId: string): void;
+declare function openIssueDetail(issueId: string, dtab?: string): void;
 declare function notifyCredentialsChanged(): void;
 declare var credentialWizard: { kind?: string } | null | undefined;
 declare function renderCredentialPanel(): void;
-declare function issueCanDelete(issue: IssueRecord | null | undefined): boolean;
-declare function issueDeletionBlock(issue: IssueRecord): { reason: string };
-declare function issueDeletionContextHTML(issue: IssueRecord): string;
-declare function bindIssueDeletionContext(host: Element): void;
 declare function filteredIssues(): IssueRecord[];
-declare function issueDeletionWarning(force: boolean, external: boolean): string;
-declare function issueDeletePath(id: string, force: boolean): string;
 declare function invalidateIssueSnapshots(): void;
 declare function refreshRuns(silent?: boolean, fromSwitch?: boolean): Promise<unknown> | void;
 declare function setPlatformTabCount(host: Element, tab: string, count: number): void;
@@ -612,11 +747,6 @@ declare function flowReadOnlyReason(): string;
 declare var flowNodeMetrics: ((id: string) => { w: number; h: number } | null) | undefined;
 declare var flowNodeTint: ((node: WorkflowNode) => string) | undefined;
 declare function parseGongfengRepoURL(url: string): GitRepositoryInfo | null;
-declare function executorConfigured(id: string): boolean;
-declare var executorModelCatalogRequest: unknown;
-declare function executorModelCatalogs(): Record<string, { models?: AssistantModelItem[] }>;
-declare var AGENT_CUSTOM_MODEL: string;
-declare function loadExecutorModelCatalogs(): Promise<unknown>;
 declare var sopSandboxLabel: ((profile: Record<string, unknown>) => string) | undefined;
 declare function persistProject(project: ProjectRecord | ProjectDraft, method?: string): Promise<ProjectRecord | null>;
 declare function syncProjectDraftDefaultRepo(projectId: string, repoId: string): void;
@@ -649,6 +779,71 @@ declare function projectWorkflowName(workflowId?: string): string;
 declare function bindUserSearches(host: Element): void;
 declare function openProjectAdminDetail(id: string): void;
 declare function repoDisplayPath(info: GitRepositoryInfo | null | undefined, fallback?: string): string;
+declare function issueClarifying(id?: string): boolean;
+declare function issueKeyLabel(issue: IssueRecord): string;
+declare function issueStatusLabel(status: string): string;
+declare function openIssue(issue: IssueRecord | Partial<IssueRecord> | null): void;
+declare function deleteIssueById(id: string): void;
+declare function closeIssueById(id: string): void;
+declare function reopenDeliveredIssue(id: string): void;
+declare function retriggerIssue(id: string): void;
+declare function bindIssueTriggers(root: ParentNode): void;
+declare function openRerunFromNode(run: RunRecord | null | undefined, nodeId?: string): void;
+declare function passFailedNode(runId?: string, nodeId?: string, button?: HTMLElement): void;
+declare function resumeRun(runId?: string, button?: HTMLElement): void;
+declare function plannedSOPNodes(lane: unknown, wf: WorkflowDefinition | Record<string, unknown>): IssueLaneStage[];
+declare function normalizeRunStatus(status?: string): string;
+declare function runNodeForDisplay(run: RunRecord, node: RunNodeState): RunNodeState;
+declare function projectMemberRole(role?: unknown): string;
+declare function clarificationNeedsConfirm(issue: IssueRecord): boolean;
+declare function isPreviewBuildNode(id: string): boolean;
+declare function workflowPreviewExecutor(wf?: WorkflowDefinition | null): string;
+declare function loadProjectRunnerOptions(select: HTMLSelectElement, projectId: string, selected: string, emptyLabel: string): Promise<void> | void;
+declare function renderAgentPresets(): void;
+declare function renderAgentTaskBook(agent: AgentRecord | Partial<AgentRecord>): void;
+declare function renderAgentGovernance(agent: AgentRecord | Partial<AgentRecord>): void;
+declare function renderAgentAssetsPanel(agent: AgentRecord | Partial<AgentRecord>): void;
+declare function renderAgentSummary(): void;
+declare function readAgentDraft(form: HTMLFormElement): {
+  prompt: string;
+  artifactOutputs: AgentArtifactOutput[];
+  verification: AgentGateRecord[];
+  hooks?: AgentHookRecord[];
+};
+declare function inferArtifactOutputMediaType(path?: string, mediaType?: string): string;
+declare function prepareWorkflowCopy(workflow: WorkflowDefinition, refresh?: boolean): void;
+declare function reloadCopiedWorkflowRoles(workflow: WorkflowDefinition): Promise<unknown>;
+declare function notifyWorkflowCopy(loaded: unknown, workflow: WorkflowDefinition): void;
+declare function cloneWorkflow(id: string): void;
+declare function deleteWorkflow(id: string): void;
+declare function openScopedRunList(scope: string, workflowId?: string): void;
+declare function runLiveState(run: RunRecord): string;
+declare function openGenericTemplateEditor(id: string): void;
+declare function syncWorkflowFromServer(id: string): Promise<void>;
+declare function openNativeChatSearch(): void;
+declare var SKILL_FILE_MAX_BYTES: number;
+declare function fmtBytes(n: unknown): string;
+declare function renderMarkdown(md: unknown, options?: Record<string, unknown>): string;
+declare function highlightCode(code: unknown, lang: unknown): string;
+declare function skillFileLang(path: string): string;
+declare function refreshAssetAside(a: SkillRecord): void;
+declare function renderRequirementMarkdown(text: unknown): string;
+declare function trackerRefOf(issue: IssueRecord | null | undefined): unknown;
+declare function runnableWorkflowOptions(): WorkflowDefinition[];
+declare function defaultSOPForIssue(issue: { projectId?: string; kind?: string }): string;
+declare function sopDeclaredArtifacts(wf: WorkflowDefinition): Array<{ name: string }>;
+declare function updateIssueBaseBranchInput(input: Element | null, hint: Element | null, repositoryIds: string[]): void;
+declare function clarifyOptionLabel(opt: unknown): string;
+declare function clarifyQuestionOptions(q: Record<string, unknown>): string[];
+declare function openIssueInChat(issue: IssueRecord, opts?: { intent?: string }): void;
+declare function selectProject(projectId: string): Promise<boolean>;
+declare function issueKeyFor(issue: IssueRecord, project: ProjectRecord | undefined): string;
+declare function issueStatusText(issue: IssueRecord): string;
+declare function issueMatchesQuery(issue: IssueRecord, project: ProjectRecord | undefined, q: string): boolean;
+declare function sopRuns(runs: RunRecord[] | null | undefined): RunRecord[];
+declare function runProjectId(r: RunRecord): string;
+declare function runIssueTitle(r: RunRecord): string;
+declare function runDisplayStatus(r: RunRecord): string;
 
 interface EvoAssetRef {
   id?: string;
@@ -1178,37 +1373,3 @@ declare function credentialKind(key: string): CredentialKindSpec | null | undefi
 declare function revealCredentialRow(name: string): void;
 declare function openCredentialWizard(name: string): void;
 declare function huiIcon(name: string, cls?: string): string;
-declare function openGenericTemplateModal(id: string): void;
-declare function openSOPDesigner(id: string, missing?: string): void;
-declare function openNativeChatSearch(): void;
-declare var SKILL_FILE_MAX_BYTES: number;
-declare function fmtBytes(n: unknown): string;
-declare function renderMarkdown(md: unknown, options?: Record<string, unknown>): string;
-declare function highlightCode(code: unknown, lang: unknown): string;
-declare function skillFileLang(path: string): string;
-declare function refreshAssetAside(a: SkillRecord): void;
-declare function renderRequirementMarkdown(text: unknown): string;
-declare function enhanceMarkdownHtmlBlocks(root: Element): void;
-declare function renderReqAttachmentTray(listEl: Element, items: unknown[], opts?: { disabled?: boolean; onRemove?: (index: number) => void; onInsertMarkdown?: (item: { name?: string }) => Promise<void> | void }): void;
-declare function resolveReqAssetText(item: { name?: string }): Promise<string>;
-declare function validateReqAttachmentAddition(existingList: unknown[], incomingFiles: File[]): { accepted: Array<{ file: File; name?: string; url?: string }>; error?: string };
-declare function trackerRefOf(issue: IssueRecord | null | undefined): unknown;
-declare function runnableWorkflowOptions(): WorkflowDefinition[];
-declare function defaultSOPForIssue(issue: { projectId?: string; kind?: string }): string;
-declare function sopDeclaredArtifacts(wf: WorkflowDefinition): Array<{ name: string }>;
-declare function workflowStepsHTML(workflow: WorkflowDefinition): string;
-declare function renderWorkflowStartPreflight(host: Element, workflow: WorkflowDefinition, opts?: Record<string, unknown>): Promise<void> | void;
-declare function projectPlaybooks(project: ProjectRecord | null | undefined): Array<{ id: string; bindings?: Array<{ workflowId?: string }> }>;
-declare function updateIssueBaseBranchInput(input: Element | null, hint: Element | null, repositoryIds: string[]): void;
-declare function clarifyOptionLabel(opt: unknown): string;
-declare function clarifyQuestionOptions(q: Record<string, unknown>): string[];
-declare function openIssueInChat(issue: IssueRecord, opts?: { intent?: string }): void;
-declare function selectProject(projectId: string): Promise<boolean>;
-declare function issueKeyFor(issue: IssueRecord, project: ProjectRecord | undefined): string;
-declare function issueStatusText(issue: IssueRecord): string;
-declare function issueMatchesQuery(issue: IssueRecord, project: ProjectRecord | undefined, q: string): boolean;
-declare function sopRuns(runs: RunRecord[] | null | undefined): RunRecord[];
-declare function runProjectId(r: RunRecord): string;
-declare function runIssueTitle(r: RunRecord): string;
-declare function runDisplayStatus(r: RunRecord): string;
-declare function isPlatformAdmin(): boolean;

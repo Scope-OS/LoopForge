@@ -33,7 +33,7 @@ function issueSelectAllCheckbox(label: string, showLabel = false): string {
 function issueSelectionCheckbox(issue: IssueRecord): string {
   if (!state.issueSelectionMode) return '';
   const allowed = issueCanDelete(issue), disabled = state.issueBulkDeleting || !allowed;
-  const hint = allowed ? '选择此需求' : issueDeletionBlock(issue).reason;
+  const hint = allowed ? '选择此需求' : (issueDeletionBlock(issue)?.reason || '');
   return `<label class="issue-select-label" title="${escapeHTML(hint)}" draggable="false"><input type="checkbox" class="issue-select-checkbox" data-issue-select="${escapeHTML(issue.id)}" aria-label="选择需求 ${escapeHTML(issue.title || issue.id)}${allowed ? '' : `：${escapeHTML(hint)}`}"${state.issueSelection?.has(issue.id) ? ' checked' : ''}${disabled ? ' disabled' : ''}></label>`;
 }
 
@@ -53,7 +53,7 @@ function renderIssueBulkActions(visibleIssues: IssueRecord[]): void {
   host.innerHTML = `<div class="issue-bulk-toolbar">
     <div class="issue-bulk-summary">${issueSelectAllCheckbox(scope, true)}<span aria-live="polite">${t(`已选择 <b>${selected}</b> 项`, `Selected <b>${selected}</b>`)}</span><small>${t('可跨页选择；切换筛选条件会清空选择', 'Selection persists across pages; changing filters clears it')}</small></div>
     <div class="issue-bulk-buttons"><button type="button" class="button ghost small" data-issue-cancel-selection${busy ? ' disabled' : ''}>取消</button><button type="button" class="button ghost small" data-issue-clear-selection${!selected || busy ? ' disabled' : ''}>清空选择</button><button type="button" class="button danger-outline small" data-issue-bulk-delete${!selected || busy ? ' disabled' : ''}>${buttonText}</button></div>
-  </div>${blocked.length ? `<details class="issue-bulk-blocked"${reasonsOpen ? ' open' : ''}><summary>${t(`当前列表 ${blocked.length} 项不可删除，查看原因`, `${blocked.length} items cannot be deleted; view reasons`)}</summary><ul>${blocked.map((i) => `<li><div><b>${escapeHTML(i.title || i.id)}</b><p>${escapeHTML(issueDeletionBlock(i).reason)}</p></div>${issueDeletionContextHTML(i)}</li>`).join('')}</ul></details>` : ''}${result?.failures.length ? `<details class="issue-bulk-result" open><summary>${t(`已删除 ${result.deleted} 条，${result.failures.length} 条未删除`, `Deleted ${result.deleted}, ${result.failures.length} failed`)}</summary><ul>${result.failures.map((f) => `<li><b>${escapeHTML(f.title || f.id)}</b>：${escapeHTML(f.message)}</li>`).join('')}</ul></details>` : ''}`;
+  </div>${blocked.length ? `<details class="issue-bulk-blocked"${reasonsOpen ? ' open' : ''}><summary>${t(`当前列表 ${blocked.length} 项不可删除，查看原因`, `${blocked.length} items cannot be deleted; view reasons`)}</summary><ul>${blocked.map((i) => `<li><div><b>${escapeHTML(i.title || i.id)}</b><p>${escapeHTML(issueDeletionBlock(i)?.reason || '')}</p></div>${issueDeletionContextHTML(i)}</li>`).join('')}</ul></details>` : ''}${result?.failures.length ? `<details class="issue-bulk-result" open><summary>${t(`已删除 ${result.deleted} 条，${result.failures.length} 条未删除`, `Deleted ${result.deleted}, ${result.failures.length} failed`)}</summary><ul>${result.failures.map((f) => `<li><b>${escapeHTML(f.title || f.id)}</b>：${escapeHTML(f.message)}</li>`).join('')}</ul></details>` : ''}`;
   bindIssueDeletionContext(host);
   host.querySelector<HTMLElement>('[data-issue-cancel-selection]')!.onclick = () => setIssueSelectionMode(false);
   host.querySelector<HTMLElement>('[data-issue-clear-selection]')!.onclick = () => { state.issueSelection.clear(); renderIssueBulkActions(visibleIssues); bindIssueSelection(visibleIssues); };

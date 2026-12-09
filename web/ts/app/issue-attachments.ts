@@ -1,4 +1,34 @@
 // 需求输入与详情共用的附件、图片、Markdown 与 HTML 原型辅助模块。
+interface IssueAttachmentItem {
+  id?: string;
+  name?: string;
+  kind?: string;
+  size?: number;
+  url?: string;
+  text?: string;
+  textUrl?: string;
+  previewUrl?: string;
+  downloadUrl?: string;
+  file?: File & { text?: () => Promise<string> };
+}
+
+interface IssueAttachmentValidationResult {
+  accepted: Array<{
+    file: File;
+    name: string;
+    kind: string;
+    size: number;
+    url: string;
+  }>;
+  error: string;
+}
+
+interface IssueAttachmentTrayOptions {
+  disabled?: boolean;
+  onRemove?: (index: number) => void;
+  onInsertMarkdown?: (item: IssueAttachmentItem, index: number) => Promise<void> | void;
+}
+
 const REQ_ATTACHMENT_MAX_FILES = 12;
 const REQ_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const REQ_ATTACHMENT_TOTAL_BYTES = 30 * 1024 * 1024;
@@ -8,14 +38,14 @@ const REQ_TEXT_PREVIEW_EXTS = new Set([
   'env', 'toml', 'ini', 'css', 'js', 'ts', 'go', 'py', 'java',
 ]);
 
-function reqAttachmentExt(name) {
+function reqAttachmentExt(name: string | undefined): string {
   const clean = String(name || '').trim().toLowerCase();
   const idx = clean.lastIndexOf('.');
   if (idx < 0 || idx === clean.length - 1) return '';
   return clean.slice(idx + 1).replace(/[^a-z0-9]/g, '');
 }
 
-function classifyReqFile(file) {
+function classifyReqFile(file: { type?: string; name?: string } | null | undefined): string {
   const mime = String(file?.type || '').toLowerCase();
   if (REQ_IMAGE_MIME_TYPES.has(mime)) return 'image';
   const ext = reqAttachmentExt(file?.name);
@@ -25,7 +55,7 @@ function classifyReqFile(file) {
   return 'file';
 }
 
-function reqAttachmentKindLabel(kind) {
+function reqAttachmentKindLabel(kind: string): string {
   switch (kind) {
     case 'image': return '图片';
     case 'html': return 'HTML 原型';
@@ -34,7 +64,7 @@ function reqAttachmentKindLabel(kind) {
   }
 }
 
-function reqAttachmentBadgeText(name, kind) {
+function reqAttachmentBadgeText(name: string | undefined, kind: string): string {
   if (kind === 'html') return 'HTML 原型';
   if (kind === 'markdown') return 'MD';
   if (kind === 'image') return '图片';
@@ -42,26 +72,26 @@ function reqAttachmentBadgeText(name, kind) {
   return ext ? ext.slice(0, 6) : 'FILE';
 }
 
-function formatAttachmentSize(bytes) {
+function formatAttachmentSize(bytes: unknown): string {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function isTextPreviewableAttachment(name, kind) {
+function isTextPreviewableAttachment(name: string | undefined, kind: string): boolean {
   if (kind === 'markdown' || kind === 'html') return true;
   return REQ_TEXT_PREVIEW_EXTS.has(reqAttachmentExt(name));
 }
 
-function issueAttachmentURL(issueId, attachmentId, params) {
+function issueAttachmentURL(issueId: string, attachmentId: string, params?: Record<string, string>): string {
   const base = `/api/issues/${encodeURIComponent(issueId)}/attachments/${encodeURIComponent(attachmentId)}`;
   if (!params) return base;
   const qs = new URLSearchParams(params).toString();
   return qs ? `${base}?${qs}` : base;
 }
 
-function mountSandboxedHtmlFrame(frame, opts) {
+function mountSandboxedHtmlFrame(frame: HTMLIFrameElement | null, opts?: { url?: string; source?: string }): void {
   if (!frame) return;
   if (opts?.url) {
     frame.setAttribute('sandbox', 'allow-scripts allow-forms');
@@ -80,8 +110,8 @@ function mountSandboxedHtmlFrame(frame, opts) {
   frame.src = '/chatbot/preview.html';
 }
 
-function validateReqAttachmentAddition(existingList, incomingFiles) {
-  const accepted = [];
+function validateReqAttachmentAddition(existingList: IssueAttachmentItem[] | null | undefined, incomingFiles: Iterable<File> | ArrayLike<File> | null | undefined): IssueAttachmentValidationResult {
+  const accepted: IssueAttachmentValidationResult['accepted'] = [];
   let error = '';
   let count = (existingList || []).length;
   let totalBytes = (existingList || []).reduce((sum, item) => sum + (Number(item?.size ?? item?.file?.size) || 0), 0);
@@ -110,7 +140,7 @@ function validateReqAttachmentAddition(existingList, incomingFiles) {
       name: file.name || (kind === 'image' ? 'image.png' : 'attachment'),
       kind,
       size,
-      url: kind === 'image' && typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(file) : '',
+      url: kind === 'image' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : '',
     });
     count++;
     totalBytes += size;
@@ -118,15 +148,15 @@ function validateReqAttachmentAddition(existingList, incomingFiles) {
   return { accepted, error };
 }
 
-function reqAssetIcon(name, size = 14) {
+function reqAssetIcon(name: string, size = 14): string {
   return `<svg class="agent-icon harness-icon" data-icon="${name}" width="${size}" height="${size}" aria-hidden="true"></svg>`;
 }
 
-function hydrateReqAssetIcons(root) {
+function hydrateReqAssetIcons(root: ParentNode | null | undefined): void {
   if (root) window.AgentFlowHarnessIcons?.hydrate?.(root);
 }
 
-async function resolveReqAssetText(item) {
+async function resolveReqAssetText(item: IssueAttachmentItem | null | undefined): Promise<string> {
   if (typeof item?.text === 'string') return item.text;
   if (item?.file && typeof item.file.text === 'function') return await item.file.text();
   if (item?.textUrl) {
@@ -137,7 +167,7 @@ async function resolveReqAssetText(item) {
   return '';
 }
 
-function ensureReqAssetPreviewModal() {
+function ensureReqAssetPreviewModal(): HTMLElement {
   let modal = document.getElementById('reqAssetPreviewModal');
   if (modal) return modal;
   const useDialog = typeof HTMLDialogElement !== 'undefined' && typeof document.createElement === 'function';
@@ -159,11 +189,12 @@ function ensureReqAssetPreviewModal() {
     </div>
   `;
   modal.addEventListener('click', e => {
-    if (e.target === modal || e.target.closest?.('[data-close-asset-preview]')) closeReqAssetPreview();
+    const target = e.target as Element | null;
+    if (target === modal || target?.closest?.('[data-close-asset-preview]')) closeReqAssetPreview();
   });
   modal.addEventListener('close', () => {
-    modal.classList.remove('open');
-    const body = modal.querySelector('#reqAssetPreviewBody');
+    modal?.classList.remove('open');
+    const body = modal?.querySelector('#reqAssetPreviewBody');
     if (body) body.replaceChildren();
   });
   document.body.appendChild(modal);
@@ -172,18 +203,19 @@ function ensureReqAssetPreviewModal() {
 }
 
 let reqAssetPreviewEscBound = false;
-function closeReqAssetPreview() {
+function closeReqAssetPreview(): void {
   const modal = document.getElementById('reqAssetPreviewModal');
   if (!modal) return;
   modal.classList.remove('open');
-  if (typeof modal.close === 'function' && modal.open) {
-    modal.close();
+  const dialog = modal as HTMLElement & { open?: boolean; close?: () => void };
+  if (typeof dialog.close === 'function' && dialog.open) {
+    dialog.close();
   }
   const body = modal.querySelector('#reqAssetPreviewBody');
   if (body) body.replaceChildren();
 }
 
-async function openReqAssetPreview(item) {
+async function openReqAssetPreview(item: IssueAttachmentItem | null | undefined): Promise<void> {
   if (!item) return;
   const modal = ensureReqAssetPreviewModal();
   if (!reqAssetPreviewEscBound) {
@@ -196,17 +228,24 @@ async function openReqAssetPreview(item) {
     });
   }
   const kind = item.kind || 'file';
-  modal.querySelector('#reqAssetPreviewBadge').textContent = reqAttachmentBadgeText(item.name, kind);
-  modal.querySelector('#reqAssetPreviewBadge').dataset.kind = kind;
-  modal.querySelector('#reqAssetPreviewTitle').textContent = item.name || reqAttachmentKindLabel(kind);
-  modal.querySelector('#reqAssetPreviewSize').textContent = item.size ? formatAttachmentSize(item.size) : '';
-  const tools = modal.querySelector('#reqAssetPreviewTools');
-  const body = modal.querySelector('#reqAssetPreviewBody');
+  const badgeEl = modal.querySelector<HTMLElement>('#reqAssetPreviewBadge');
+  if (badgeEl) {
+    badgeEl.textContent = reqAttachmentBadgeText(item.name, kind);
+    badgeEl.dataset.kind = kind;
+  }
+  const titleEl = modal.querySelector<HTMLElement>('#reqAssetPreviewTitle');
+  if (titleEl) titleEl.textContent = item.name || reqAttachmentKindLabel(kind);
+  const sizeEl = modal.querySelector<HTMLElement>('#reqAssetPreviewSize');
+  if (sizeEl) sizeEl.textContent = item.size ? formatAttachmentSize(item.size) : '';
+  const tools = modal.querySelector<HTMLElement>('#reqAssetPreviewTools');
+  const body = modal.querySelector<HTMLElement>('#reqAssetPreviewBody');
+  if (!tools || !body) return;
   tools.replaceChildren();
   body.replaceChildren();
   modal.classList.add('open');
-  if (typeof modal.showModal === 'function' && !modal.open) {
-    try { modal.showModal(); } catch {}
+  const dialog = modal as HTMLElement & { open?: boolean; showModal?: () => void };
+  if (typeof dialog.showModal === 'function' && !dialog.open) {
+    try { dialog.showModal(); } catch {}
   }
 
   const downloadHref = item.downloadUrl || '';
@@ -237,9 +276,9 @@ async function openReqAssetPreview(item) {
   }
 
   if (kind === 'html') {
-    let mode = 'preview';
+    let mode: 'preview' | 'source' = 'preview';
     let viewport = 'desktop';
-    let cachedSource = typeof item.text === 'string' ? item.text : null;
+    let cachedSource: string | null = typeof item.text === 'string' ? item.text : null;
 
     const modeBtn = document.createElement('button');
     modeBtn.type = 'button';
@@ -294,9 +333,9 @@ async function openReqAssetPreview(item) {
       }
     };
 
-    vpGroup.querySelectorAll('[data-vp]').forEach(btn => {
+    vpGroup.querySelectorAll<HTMLButtonElement>('[data-vp]').forEach(btn => {
       btn.onclick = () => {
-        viewport = btn.dataset.vp;
+        viewport = btn.dataset.vp || 'desktop';
         vpGroup.querySelectorAll('[data-vp]').forEach(b => b.classList.toggle('is-active', b === btn));
         const stage = body.querySelector('.req-proto-stage');
         if (stage) stage.className = `req-proto-stage is-${viewport}`;
@@ -304,21 +343,21 @@ async function openReqAssetPreview(item) {
     });
     modeBtn.onclick = () => {
       mode = mode === 'preview' ? 'source' : 'preview';
-      renderHtmlStage().catch(err => { body.innerHTML = `<div class="req-asset-error">${escapeHTML(err.message)}</div>`; });
+      renderHtmlStage().catch((err: Error) => { body.innerHTML = `<div class="req-asset-error">${escapeHTML(err.message)}</div>`; });
     };
     copyBtn.onclick = async () => {
       try {
         if (cachedSource === null) cachedSource = await resolveReqAssetText(item);
         await navigator.clipboard.writeText(cachedSource);
         toast('已复制 HTML 源码', 'ok');
-      } catch (err) { toast('复制失败：' + (err?.message || ''), 'err'); }
+      } catch (err) { toast('复制失败：' + ((err as Error | null)?.message || ''), 'err'); }
     };
-    renderHtmlStage().catch(err => { body.innerHTML = `<div class="req-asset-error">${escapeHTML(err.message)}</div>`; });
+    renderHtmlStage().catch((err: Error) => { body.innerHTML = `<div class="req-asset-error">${escapeHTML(err.message)}</div>`; });
     return;
   }
 
   if (kind === 'markdown') {
-    let mode = 'preview';
+    let mode: 'preview' | 'source' = 'preview';
     let text = '';
     const modeBtn = document.createElement('button');
     modeBtn.type = 'button';
@@ -335,7 +374,7 @@ async function openReqAssetPreview(item) {
     try {
       text = await resolveReqAssetText(item);
     } catch (err) {
-      body.innerHTML = `<div class="req-asset-error">${escapeHTML(err.message)}</div>`;
+      body.innerHTML = `<div class="req-asset-error">${escapeHTML((err as Error).message)}</div>`;
       return;
     }
     const renderMdStage = () => {
@@ -359,7 +398,7 @@ async function openReqAssetPreview(item) {
     modeBtn.onclick = () => { mode = mode === 'preview' ? 'source' : 'preview'; renderMdStage(); };
     copyBtn.onclick = async () => {
       try { await navigator.clipboard.writeText(text); toast('已复制 Markdown 内容', 'ok'); }
-      catch (err) { toast('复制失败', 'err'); }
+      catch { toast('复制失败', 'err'); }
     };
     renderMdStage();
     return;
@@ -378,11 +417,11 @@ async function openReqAssetPreview(item) {
     pre.appendChild(code);
     body.replaceChildren(pre);
   } catch (err) {
-    body.innerHTML = `<div class="req-asset-error">${escapeHTML(err.message)}</div>`;
+    body.innerHTML = `<div class="req-asset-error">${escapeHTML((err as Error).message)}</div>`;
   }
 }
 
-function openHtmlPrototypeComposer(onCreate) {
+function openHtmlPrototypeComposer(onCreate?: (file: File) => void): void {
   let modal = document.getElementById('reqHtmlProtoModal');
   if (!modal) {
     modal = document.createElement('div');
@@ -418,20 +457,22 @@ function openHtmlPrototypeComposer(onCreate) {
       </div>
     `;
     modal.addEventListener('click', e => {
-      if (e.target === modal || e.target.closest?.('[data-close-html-proto]')) {
-        modal.classList.remove('open');
+      const target = e.target as Element | null;
+      if (target === modal || target?.closest?.('[data-close-html-proto]')) {
+        modal?.classList.remove('open');
       }
     });
     document.body.appendChild(modal);
     hydrateReqAssetIcons(modal);
   }
 
-  const nameInput = modal.querySelector('#reqHtmlProtoName');
-  const codeInput = modal.querySelector('#reqHtmlProtoCode');
-  const previewToggle = modal.querySelector('#reqHtmlProtoTogglePreview');
-  const previewWrap = modal.querySelector('#reqHtmlProtoPreviewWrap');
-  const frame = modal.querySelector('#reqHtmlProtoFrame');
-  const confirmBtn = modal.querySelector('#reqHtmlProtoConfirm');
+  const nameInput = modal.querySelector<HTMLInputElement>('#reqHtmlProtoName');
+  const codeInput = modal.querySelector<HTMLTextAreaElement>('#reqHtmlProtoCode');
+  const previewToggle = modal.querySelector<HTMLButtonElement>('#reqHtmlProtoTogglePreview');
+  const previewWrap = modal.querySelector<HTMLElement>('#reqHtmlProtoPreviewWrap');
+  const frame = modal.querySelector<HTMLIFrameElement>('#reqHtmlProtoFrame');
+  const confirmBtn = modal.querySelector<HTMLButtonElement>('#reqHtmlProtoConfirm');
+  if (!nameInput || !codeInput || !previewToggle || !previewWrap || !frame || !confirmBtn) return;
 
   nameInput.value = 'prototype.html';
   codeInput.value = '';
@@ -442,7 +483,7 @@ function openHtmlPrototypeComposer(onCreate) {
   hydrateReqAssetIcons(previewToggle);
 
   previewToggle.onclick = () => {
-    const show = previewWrap.hidden;
+    const show = Boolean(previewWrap.hidden);
     previewWrap.hidden = !show;
     codeInput.hidden = show;
     previewToggle.setAttribute('aria-pressed', String(show));
@@ -459,12 +500,13 @@ function openHtmlPrototypeComposer(onCreate) {
       codeInput.hidden = false;
       previewWrap.hidden = true;
       codeInput.focus();
-      return toast('请先输入 HTML 原型代码');
+      toast('请先输入 HTML 原型代码');
+      return;
     }
     let name = (nameInput.value || '').trim().replace(/[\\/]/g, '_') || 'prototype.html';
     if (!/\.html?$/i.test(name)) name += '.html';
     const file = new File([code], name, { type: 'text/html;charset=utf-8' });
-    modal.classList.remove('open');
+    modal?.classList.remove('open');
     onCreate?.(file);
   };
 
@@ -472,7 +514,7 @@ function openHtmlPrototypeComposer(onCreate) {
   setTimeout(() => codeInput.focus(), 0);
 }
 
-function parseMarkdownHtmlBlockMeta(rawLang) {
+function parseMarkdownHtmlBlockMeta(rawLang: string | undefined): { lang: string; filename: string } | null {
   const text = String(rawLang || '').trim();
   if (!text) return null;
   const parts = text.split(/\s+/);
@@ -489,17 +531,17 @@ function parseMarkdownHtmlBlockMeta(rawLang) {
   return { lang, filename };
 }
 
-function htmlBlockLooksInteractive(source, filename) {
+function htmlBlockLooksInteractive(source: string, filename: string): boolean {
   if (filename) return true;
   const text = String(source || '');
   return /(<!doctype\s+html|<html[\s>]|<body[\s>]|<style[\s>]|<script[\s>]|<form[\s>]|<button[\s>]|<input[\s>]|on[a-z]+\s*=)/i.test(text);
 }
 
 // 将 Markdown 渲染结果中的 ```html 代码块增强为可交互预览的 HTML 原型块。
-function enhanceMarkdownHtmlBlocks(root) {
+function enhanceMarkdownHtmlBlocks(root: ParentNode | null | undefined): void {
   if (!root || typeof root.querySelectorAll !== 'function') return;
   let protoIndex = 0;
-  root.querySelectorAll('.md-code-block[data-lang]').forEach(block => {
+  root.querySelectorAll<HTMLElement>('.md-code-block[data-lang]').forEach(block => {
     const meta = parseMarkdownHtmlBlockMeta(block.dataset.lang);
     if (!meta) return;
     if (block.dataset.htmlEnhanced === '1') return;
@@ -536,9 +578,9 @@ function enhanceMarkdownHtmlBlocks(root) {
     actions.append(toggleBtn, expandBtn);
     header.appendChild(actions);
 
-    let frameWrap = null;
+    let frameWrap: HTMLDivElement | null = null;
     let showing = false;
-    const setShowing = next => {
+    const setShowing = (next: boolean) => {
       showing = !!next;
       toggleBtn.textContent = showing ? '查看源码' : '预览原型';
       toggleBtn.classList.toggle('is-active', showing);
@@ -574,9 +616,9 @@ function enhanceMarkdownHtmlBlocks(root) {
   });
 }
 
-const reqAttText = (zh, en) => (typeof lfT === 'function' ? lfT(zh, en) : zh);
+const reqAttText = (zh: string, en: string): string => (typeof lfT === 'function' ? lfT(zh, en) : zh);
 
-function renderReqAttachmentTray(listEl, items, opts = {}) {
+function renderReqAttachmentTray(listEl: HTMLElement | null | undefined, items: IssueAttachmentItem[] | null | undefined, opts: IssueAttachmentTrayOptions = {}): void {
   if (!listEl) return;
   const list = items || [];
   listEl.hidden = !list.length;
@@ -626,20 +668,20 @@ function renderReqAttachmentTray(listEl, items, opts = {}) {
     </li>`;
   }).join('');
 
-  listEl.querySelectorAll('[data-preview-att]').forEach(btn => {
+  listEl.querySelectorAll<HTMLButtonElement>('[data-preview-att]').forEach(btn => {
     btn.onclick = () => {
       const idx = Number(btn.dataset.previewAtt);
       const item = list[idx];
       if (item) openReqAssetPreview(item);
     };
   });
-  listEl.querySelectorAll('[data-insert-md]').forEach(btn => {
+  listEl.querySelectorAll<HTMLButtonElement>('[data-insert-md]').forEach(btn => {
     btn.onclick = () => {
       const idx = Number(btn.dataset.insertMd);
       if (list[idx]) opts.onInsertMarkdown?.(list[idx], idx);
     };
   });
-  listEl.querySelectorAll('[data-remove-att]').forEach(btn => {
+  listEl.querySelectorAll<HTMLButtonElement>('[data-remove-att]').forEach(btn => {
     btn.onclick = () => {
       const idx = Number(btn.dataset.removeAtt);
       opts.onRemove?.(idx);

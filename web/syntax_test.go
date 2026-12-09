@@ -826,7 +826,7 @@ global.state = {
   data: {users: [{id: 7, gitHttpCredentialsConfigured: true}], mcpServers: []}
 };
 global.userById = id => state.data.users.find(u => Number(u.id) === Number(id));
-eval(code.slice(code.indexOf('const GENERIC_REQUIREMENT_CHECKS='), code.indexOf('function genericRequirementChips(')));
+eval(code.slice(code.indexOf('const GENERIC_REQUIREMENT_CHECKS ='), code.indexOf('function genericRequirementChips(')));
 const workflow = {requirements: [
   {key: 'gongfeng-git-token', nodeId: 'mr', label: '工蜂 Git Token', hint: '推送分支'},
   {key: 'tapd-mcp', nodeId: 'mr', label: 'TAPD MCP', hint: '回写 TAPD'},
@@ -1238,7 +1238,7 @@ func TestTAPDImportUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := string(js)
-	for _, want := range []string{`/api/issues/import-tapd`, `openImportTAPDModal`, `fillImportTAPDWorkflow`, `fillImportTAPDRepository`, `selectedImportTAPDRepositoryIds`, `renderImportTAPDRepositoryPicker`, `repositoryIds`, `请至少选择一个代码仓库`, `importTAPDStory`, `clarificationNeedsConfirm`, `data-dtab="clarify"`, `确认结论`, `issueClarifyJobs`, `attachIssueClarifyStream`, `关闭网页也不会中断`, `clarifyOptionLabel`, `clarifyQuestionOptions`, `createIssueFromChat`, `projectTAPDReady`, `reqCreate`, `setReqTarget`, `pushIssueToTAPDFromDetail`, `dashImportTAPD`, `run-id-copy`, `data-export-logs`, `从这里重跑`, `重新触发`, `data-retrigger-issue`, `data-rerun-from-here`, `canRetriggerIssue`, `openRerunFromNode`, `executionContext?.issueId`, `run?.status==='succeeded'`, `/api/issues/${encodeURIComponent(issueId)}/requirement`, `inferSOPLane`, `req-lane-card`, `issueLaneDots`, `.filter(l=>!l.orphan)`, `lanes.length<2`, `collapseSingleSOPLane`, `issueSOPLabel`, `actionWorkflow`, `data-workflow`, `workflowSOPLane`, `需求开发`, `saveIssueSOPS`, `/sops`, `effectiveIssueSOPBindings`, `projectSOPBindings`, `fillReqWorkflow`, `plannedSOPNodes`, `sopWorkflowId`, `sopWorkflowChoices`} {
+	for _, want := range []string{`/api/issues/import-tapd`, `openImportTAPDModal`, `fillImportTAPDWorkflow`, `fillImportTAPDRepository`, `selectedImportTAPDRepositoryIds`, `renderImportTAPDRepositoryPicker`, `repositoryIds`, `请至少选择一个代码仓库`, `importTAPDStory`, `clarificationNeedsConfirm`, `data-dtab="clarify"`, `确认结论`, `issueClarifyJobs`, `attachIssueClarifyStream`, `关闭网页也不会中断`, `clarifyOptionLabel`, `clarifyQuestionOptions`, `createIssueFromChat`, `projectTAPDReady`, `reqCreate`, `setReqTarget`, `pushIssueToTAPDFromDetail`, `dashImportTAPD`, `run-id-copy`, `data-export-logs`, `从这里重跑`, `重新触发`, `data-retrigger-issue`, `data-rerun-from-here`, `canRetriggerIssue`, `openRerunFromNode`, `executionContext?.issueId`, `run?.status==='succeeded'`, `/api/issues/${encodeURIComponent(issueId)}/requirement`, `inferSOPLane`, `req-lane-card`, `issueLaneDots`, `.filter(l => !l.orphan)`, `lanes.length < 2`, `collapseSingleSOPLane`, `issueSOPLabel`, `actionWorkflow`, `data-workflow`, `workflowSOPLane`, `需求开发`, `saveIssueSOPS`, `/sops`, `effectiveIssueSOPBindings`, `projectSOPBindings`, `fillReqWorkflow`, `plannedSOPNodes`, `sopWorkflowId`, `sopWorkflowChoices`} {
 		if !strings.Contains(code, want) {
 			t.Fatalf("app.js is missing %q", want)
 		}
@@ -1688,7 +1688,7 @@ func TestIssueFilterAndManualCloseUI(t *testing.T) {
 		"编辑需求",
 		"issueMatchesStatusFilter",
 		"issueWaitingToExecute",
-		"['closed','Closed']",
+		"['closed', 'Closed']",
 		"operationsPane",
 		"function runRouteId()",
 		"function flowRouteId()",
@@ -2015,14 +2015,14 @@ func TestGenericTemplateEditorUsesBundledRoles(t *testing.T) {
 		"hydrateGenericWorkflowRoles",
 		"refreshGenericWorkflowRoles",
 		"/api/workflows/${encodeURIComponent(id)}/agents",
-		"/api/workflows/${encodeURIComponent(state.workflow.id)}/agents",
+		"/api/workflows/${encodeURIComponent(state.workflow?.id || '')}/agents",
 		"这些角色打包在通用模板里",
 		"该角色不属于当前通用模板",
 		"通用模板角色",
 		"agentWizardSubject",
 		"agentWizardForeign",
 		"genericTemplateMCPOptions",
-		"cloneBtn.hidden=catalogGeneric(state.workflow)||!foreign",
+		"cloneBtn.hidden = catalogGeneric(state.workflow) || !foreign",
 	} {
 		if !strings.Contains(app, want) {
 			t.Fatalf("app.js is missing generic template role editor wiring %q", want)
@@ -2211,7 +2211,7 @@ func TestGenericRoleSaveSendsTheVersionItEdited(t *testing.T) {
 	if strings.Contains(source, "a.version=(bundled.version||0)+1") {
 		t.Fatal("generic role save sends a bumped version, which the store reads as a stale write")
 	}
-	if !strings.Contains(source, "a.version=bundled.version||0") {
+	if !strings.Contains(source, "a.version = bundled.version || 0") {
 		t.Fatal("generic role save no longer sends the version it based the edit on")
 	}
 }

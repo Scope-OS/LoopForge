@@ -70,6 +70,10 @@ web/native-chat/
 /web/app/skillhub.js
 /web/app/composer.js
 /web/app/bots.js
+/web/app/issue-attachments.js
+/web/app/agents.js
+/web/app/issue-model.js
+/web/app/sops.js
 __pycache__/
 *.pyc
 .venv/

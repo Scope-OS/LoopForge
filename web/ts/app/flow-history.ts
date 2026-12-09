@@ -7,7 +7,7 @@ interface FlowHistoryRecordOptions {
 interface FlowHistorySnapshot {
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
-  preview?: unknown;
+  preview?: WorkflowDefinition['preview'];
 }
 
 const flowHistory = (() => {
