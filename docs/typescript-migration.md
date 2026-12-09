@@ -226,3 +226,4 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/AgentBrowser.jsx` | `chatbot/src/AgentBrowser.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 19 Wave 5 agent browser & screencast view |
 | `chatbot/src/SopDesigner.jsx` | `chatbot/src/SopDesigner.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 19 Wave 5 LOOP designer panel |
 | `chatbot/src/SopRunPanel.jsx` | `chatbot/src/SopRunPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 19 Wave 5 LOOP run panel; updated `harness-select.test.mjs` |
+| `chatbot/src/QuickAccessWizard.jsx` | `chatbot/src/QuickAccessWizard.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 20 Wave 5 quick-access wizard; updated `web/gongfeng_oauth_notify_test.go` |

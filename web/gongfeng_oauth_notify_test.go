@@ -21,7 +21,7 @@ func TestGongfengOAuthCompletionChannelIsShared(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"gongfeng-oauth-done.js":               {"'agentflow-gongfeng-oauth'", "type:'gongfeng-oauth-completed'"},
 		"app/workbench.js":                     {"'agentflow-gongfeng-oauth'", "'gongfeng-oauth-completed'", "function listenForGongfengOAuth()"},
-		"../chatbot/src/QuickAccessWizard.jsx": {`window.addEventListener("focus", refresh)`, `"agentflow-credentials-changed"`},
+		"../chatbot/src/QuickAccessWizard.tsx": {`window.addEventListener("focus", refresh)`, `"agentflow-credentials-changed"`},
 	} {
 		code := read(name)
 		for _, want := range wants {
