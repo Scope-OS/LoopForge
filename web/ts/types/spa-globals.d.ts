@@ -56,6 +56,25 @@ interface McpServerRecord {
   projectId?: string;
   marketId?: string;
   ownerUserId?: number | string;
+  category?: string;
+  url?: string;
+  detailUrl?: string;
+  transport?: string;
+  toolExamples?: string[];
+  authType?: string;
+  credentialKind?: string;
+  headers?: Record<string, string>;
+  environment?: Record<string, string>;
+  command?: string;
+  args?: string[];
+  installScript?: string;
+  workingDirectory?: string;
+  pathEntries?: string[];
+  fileRefs?: unknown[];
+  official?: boolean;
+  iconUrl?: string;
+  tags?: string[];
+  timeoutSec?: number;
   [key: string]: unknown;
 }
 
@@ -135,10 +154,30 @@ interface ProjectMemberRecord {
 interface ProjectRecord {
   id: string;
   name?: string;
+  key?: string;
   ownerId?: number | string;
   restricted?: boolean;
   defaultRepositoryId?: string;
+  workflowId?: string;
+  description?: string;
+  color?: string;
+  tapdWorkspaceId?: string;
+  tapdIterationId?: string;
+  membersVersion?: number;
   members?: ProjectMemberRecord[];
+  [key: string]: unknown;
+}
+
+interface ProjectDraft {
+  name: string;
+  description: string;
+  color: string;
+  workflowId: string;
+  ownerId: number | string;
+  members: Array<{ userId: number | string; role?: string }>;
+  membersVersion?: number;
+  tapdWorkspaceId: string;
+  tapdIterationId: string;
   [key: string]: unknown;
 }
 
@@ -198,8 +237,34 @@ interface TaskRecord {
   [key: string]: unknown;
 }
 
+interface ScheduleAssistantReference {
+  type: string;
+  id: string;
+  name?: string;
+  missing?: boolean;
+}
+
 interface ScheduleJobRecord {
   id: string;
+  name?: string;
+  projectId?: string;
+  skipDispatch?: boolean;
+  sharedTaskId?: string;
+  sharedTaskVersion?: number;
+  parameterValues?: Record<string, string>;
+  references?: ScheduleAssistantReference[];
+  assistantPrompt?: string;
+  assistantModel?: string;
+  cron?: string;
+  intervalSec?: number;
+  timeoutMinutes?: number;
+  lastTraceId?: string;
+  lastStatus?: string;
+  lastError?: string;
+  lastAssistantMessage?: string;
+  lastPulled?: number;
+  lastDispatched?: number;
+  lastRunAt?: string | number;
   [key: string]: unknown;
 }
 
@@ -365,7 +430,6 @@ declare function obsRefreshPaged(key: string): void;
 declare function renderObservability(): void;
 declare function renderIssues(): void;
 declare function renderRuns(): void;
-declare function renderMCPManagement(): void;
 declare function openRepositoryModal(): void;
 declare function renderCanvas(): void;
 declare function renderProperties(): void;
@@ -381,7 +445,6 @@ declare function renderDashboard(): void;
 declare function runContext(run: RunRecord | null | undefined): { issue?: IssueRecord | null };
 declare function renderProjectSwitcher(): void;
 declare function updateApprovalBadge(): void;
-declare function ensureMCPMarketCatalog(): Promise<unknown>;
 declare var renderSOPCatalog: () => void;
 declare function listenForGongfengOAuth(): void;
 declare function isProjectSharedAsset(name: string): boolean;
@@ -407,7 +470,6 @@ declare function setFlowView(view: string): void;
 declare function refreshRunners(silent?: boolean): Promise<unknown> | void;
 declare function toggleTheme(): void;
 declare function renderThemeSegment(options?: { snap?: boolean }): void;
-declare function prepareMCPFormHints(): void;
 declare function openCommandPalette(): void;
 declare function closeCommandPalette(): void;
 declare function saveWorkflow(): void;
@@ -452,21 +514,12 @@ declare function selectedSkill(): unknown;
 declare function skillWriteBlocked(): boolean;
 declare function deleteSkillFile(path: string | null): void;
 declare function refreshSkillFileTree(): void;
-declare function openCustomMCPModal(): void;
-declare function saveCustomMCP(e: Event): void;
-declare function mcpSetTransport(transport: string): void;
-declare function mcpUpdateFileSummary(files: FileList | null): void;
-declare function mcpAddKVRow(kind?: string): void;
-declare function importMCPJSONText(text: string): Promise<void>;
 declare function openRequirementWizard(): void;
 declare function syncNow(): void;
 declare function openImportTAPDModal(): void;
 declare function importTAPDStory(e: Event): void;
-declare function openScheduleJobModal(kind: string, job?: ScheduleJobRecord): void;
-declare function selectAIScheduleTab(tab: string): void;
+declare function openScheduleJobModal(kind: string, job?: ScheduleJobRecord | Record<string, unknown>): Promise<unknown> | void;
 declare function refreshAISchedules(): Promise<unknown>;
-declare function bindSharedScheduleUI(): void;
-declare function bindScheduleExecutionUI(): void;
 declare function bindProjectAdmin(): void;
 declare function closeRequirementComposer(): void;
 declare function createIssueFromChat(unused?: unknown, mode?: string): void;
@@ -534,7 +587,6 @@ declare function renderPlatformAdminPanel(): void;
 declare function renderProjectList(): void;
 declare function loadAssistantSettings(): void;
 declare var sopCatalogMotion: { reset: () => void };
-declare function loadMCPMarket(): void;
 declare function loadKnowledgeView(): void;
 declare function renderGuide(): void;
 declare function showDirectRunButton(visible: boolean): void;
@@ -553,7 +605,6 @@ declare function restoreIssueListSettings(saved: { projectId?: string }): void;
 declare function projectAdminDirty(): boolean;
 declare function storeCredentialUser(user: UserRecord): void;
 declare function createConversationSandbox(projectId?: string): Promise<unknown>;
-declare function openScheduleExecutions(jobId: string): void;
 declare function renderScheduleJobs(): void;
 declare function openIssueDetail(issueId: string): void;
 declare function notifyCredentialsChanged(): void;
@@ -586,8 +637,34 @@ declare function executorModelCatalogs(): Record<string, { models?: AssistantMod
 declare var AGENT_CUSTOM_MODEL: string;
 declare function loadExecutorModelCatalogs(): Promise<unknown>;
 declare var sopSandboxLabel: ((profile: Record<string, unknown>) => string) | undefined;
-declare function persistProject(project: ProjectRecord): Promise<ProjectRecord | null>;
+declare function persistProject(project: ProjectRecord | ProjectDraft, method?: string): Promise<ProjectRecord | null>;
 declare function syncProjectDraftDefaultRepo(projectId: string, repoId: string): void;
 declare function captureProjectAdminForm(): void;
 declare function refreshProjectAdminRepos(repoId?: string): void;
 declare function rememberCredentialGitHosts(creds: unknown[]): void;
+declare function scheduleJobsInView(jobs: ScheduleJobRecord[] | null | undefined, projectId?: string): ScheduleJobRecord[];
+declare function scheduleJobTimingLabel(job: Record<string, unknown>): string;
+declare var scheduleModalVersion: number;
+declare var scheduleSharedPrompt: string;
+declare var scheduleAssistantReferences: ScheduleAssistantReference[];
+declare function renderScheduleReferenceWarning(): void;
+declare function syncSchedulePromptEditor(): void;
+declare function bindScheduleRowMenus(host: ParentNode | null): void;
+declare function openRunFromId(id: string, opts?: { forceRuns?: boolean }): void;
+declare var PROJECT_SWATCHES: string[];
+declare function tapdIntegrationAvailable(project?: ProjectRecord | null): boolean;
+declare function blankProjectDraft(): ProjectDraft;
+declare function projectDraftDirty(a: ProjectDraft, b: ProjectDraft): boolean;
+declare function projectDraftFrom(project: ProjectRecord): ProjectDraft;
+declare function buildProjectPayload(base: ProjectRecord | ProjectDraft, extra?: Record<string, unknown>): ProjectRecord & { membersVersion?: number };
+declare function generateProjectIdentity(name: string, reserved: ProjectRecord[], seed?: string): { id: string; key: string };
+declare function validateProjectPayload(value: Record<string, unknown>, opts: { creating: boolean; projects: ProjectRecord[]; workflows: WorkflowDefinition[]; saved?: ProjectRecord }): { field?: string; message: string } | null;
+declare function refreshProjectJoinMembers(projectId: string): Promise<void>;
+declare function userAvatarHTML(user: UserRecord | null | undefined, size?: number): string;
+declare function userCombobox(name: string, value: number | string, placeholder?: string): string;
+declare function projectDefaultSOPField(draft: ProjectDraft): string;
+declare function projectPeopleIds(draft: ProjectDraft): Array<number | string>;
+declare function projectWorkflowName(workflowId?: string): string;
+declare function bindUserSearches(host: Element): void;
+declare function openProjectAdminDetail(id: string): void;
+declare function repoDisplayPath(info: GitRepositoryInfo | null | undefined, fallback?: string): string;

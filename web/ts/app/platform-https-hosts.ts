@@ -1,6 +1,24 @@
 const platformHTTPSHostsEndpoint = '/api/platform/git-https-hosts';
 
-function platformHTTPSHostTrustHTML() {
+interface PlatformHTTPSHostEntry {
+  host: string;
+  platform: string;
+  addresses: string[];
+  revision?: string;
+}
+
+interface PlatformHTTPSHostPreviewInput {
+  host: string;
+  platform: string;
+  addresses?: string[];
+}
+
+interface PlatformHTTPHostEntry {
+  host: string;
+  revision?: string;
+}
+
+function platformHTTPSHostTrustHTML(): string {
   return `
     <section class="platform-admin-main-card" id="platformHTTPSHostTrustCard">
       <div class="platform-admin-head">
@@ -43,42 +61,44 @@ function platformHTTPSHostTrustHTML() {
     </section>`;
 }
 
-async function loadPlatformHTTPSHosts(host) {
-  const card = host.querySelector('#platformHTTPSHostTrustCard');
+async function loadPlatformHTTPSHosts(host: Element): Promise<void> {
+  const card = host.querySelector<HTMLElement>('#platformHTTPSHostTrustCard');
   if (!card) return;
-  const form = card.querySelector('form');
-  const add = card.querySelector('[data-https-host-add]');
-  const list = card.querySelector('[data-https-host-list]');
-  const hostField = form.elements.namedItem('host');
-  const platformField = form.elements.namedItem('platform');
-  const addressesField = form.elements.namedItem('addresses');
-  const manualDetails = form.querySelector('details');
-  const submitButtons = [...form.querySelectorAll('button[type="submit"]')];
-  let entries = [];
-  let editing = null;
+  const form = card.querySelector<HTMLFormElement>('form');
+  const add = card.querySelector<HTMLButtonElement>('[data-https-host-add]');
+  const list = card.querySelector<HTMLElement>('[data-https-host-list]');
+  if (!form || !add || !list) return;
+  const hostField = form.elements.namedItem('host') as HTMLInputElement;
+  const platformField = form.elements.namedItem('platform') as HTMLSelectElement;
+  const addressesField = form.elements.namedItem('addresses') as HTMLTextAreaElement;
+  const manualDetails = form.querySelector<HTMLDetailsElement>('details');
+  const cancelButton = form.querySelector<HTMLButtonElement>('[data-https-host-cancel]');
+  const submitButtons = [...form.querySelectorAll<HTMLButtonElement>('button[type="submit"]')];
+  let entries: PlatformHTTPSHostEntry[] = [];
+  let editing: PlatformHTTPSHostEntry | null = null;
   let busy = false;
 
-  function showForm(entry) {
+  function showForm(entry: PlatformHTTPSHostEntry | null): void {
     editing = entry;
     hostField.value = entry?.host || '';
     hostField.readOnly = !!entry;
     platformField.value = entry?.platform || 'gitlab';
     addressesField.value = entry?.addresses.join('\n') || '';
-    manualDetails.open = !!entry;
-    form.hidden = false;
-    add.hidden = true;
+    if (manualDetails) manualDetails.open = !!entry;
+    form!.hidden = false;
+    add!.hidden = true;
     (entry ? addressesField : hostField).focus();
   }
 
-  function hideForm() {
+  function hideForm(): void {
     editing = null;
-    form.hidden = true;
-    add.hidden = false;
-    add.focus();
+    form!.hidden = true;
+    add!.hidden = false;
+    add!.focus();
   }
 
-  function render() {
-    list.innerHTML = entries.length ? entries.map((entry, index) => `
+  function render(): void {
+    list!.innerHTML = entries.length ? entries.map((entry, index) => `
       <div class="platform-admin-row" data-git-host-entry>
         <div class="platform-admin-info platform-ssh-host-info" data-i18n-skip>
           <strong>${escapeHTML(entry.host)}</strong>
@@ -92,25 +112,26 @@ async function loadPlatformHTTPSHosts(host) {
     setPlatformTabCount(host, 'gitHostTrust', host.querySelectorAll('[data-git-host-entry]').length);
   }
 
-  async function refresh() {
-    const items = await api(platformHTTPSHostsEndpoint, {silent:true});
+  async function refresh(): Promise<void> {
+    const items = await api<PlatformHTTPSHostEntry[]>(platformHTTPSHostsEndpoint, {silent:true});
     entries = Array.isArray(items) ? items : [];
     render();
   }
 
-  async function change(action) {
+  async function change(action: () => Promise<void>): Promise<void> {
     busy = true;
     submitButtons.forEach(button => { button.disabled = true; });
     try {
       await action();
     } catch (error) {
-      toast(error.message, 'err');
-      if (error.code === 'https_host_trust_changed') {
+      const err = error as Error & { code?: string };
+      toast(err.message, 'err');
+      if (err.code === 'https_host_trust_changed') {
         hideForm();
         try {
           await refresh();
         } catch (refreshError) {
-          toast(refreshError.message, 'err');
+          toast((refreshError as Error).message, 'err');
         }
       }
     } finally {
@@ -120,17 +141,17 @@ async function loadPlatformHTTPSHosts(host) {
   }
 
   add.onclick = () => { if (!busy) showForm(null); };
-  form.querySelector('[data-https-host-cancel]').onclick = () => { if (!busy) hideForm(); };
+  if (cancelButton) cancelButton.onclick = () => { if (!busy) hideForm(); };
   form.onsubmit = event => {
     event.preventDefault();
     if (busy) return;
     const previous = editing;
-    const input = { host:hostField.value.trim(), platform:platformField.value };
+    const input: PlatformHTTPSHostPreviewInput = { host:hostField.value.trim(), platform:platformField.value };
     if (event.submitter?.hasAttribute('data-https-host-manual')) {
       input.addresses = addressesField.value.split(/\s+/).filter(Boolean);
     }
     return change(async () => {
-      const preview = await api(`${platformHTTPSHostsEndpoint}/preview`, {method:'POST', body:JSON.stringify(input)});
+      const preview = await api<PlatformHTTPSHostEntry>(`${platformHTTPSHostsEndpoint}/preview`, {method:'POST', body:JSON.stringify(input)});
       if (!card.isConnected) return;
       const review = [preview.host, preview.addresses.join('\n')];
       if (previous) {
@@ -148,7 +169,7 @@ async function loadPlatformHTTPSHosts(host) {
       if (!confirmed || !card.isConnected) return;
       const endpoint = previous ? `${platformHTTPSHostsEndpoint}/${encodeURIComponent(previous.host)}` : platformHTTPSHostsEndpoint;
       const headers = previous ? {'Content-Type':'application/json', 'If-Match':JSON.stringify(previous.revision)} : undefined;
-      const entry = await api(endpoint, {
+      const entry = await api<PlatformHTTPSHostEntry>(endpoint, {
         method:previous ? 'PUT' : 'POST', headers,
         body:JSON.stringify({host:preview.host, platform:preview.platform, addresses:preview.addresses}),
       });
@@ -159,7 +180,7 @@ async function loadPlatformHTTPSHosts(host) {
     });
   };
   list.onclick = event => {
-    const button = event.target.closest('button');
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button');
     if (!button || busy) return;
     const {httpsHostEdit, httpsHostRemove} = button.dataset;
     if (httpsHostEdit !== undefined) return showForm(entries[Number(httpsHostEdit)]);
@@ -183,11 +204,11 @@ async function loadPlatformHTTPSHosts(host) {
   try {
     await refresh();
   } catch (error) {
-    toast(error.message, 'err');
+    toast((error as Error).message, 'err');
   }
 }
 
-function platformHTTPHostTrustHTML() {
+function platformHTTPHostTrustHTML(): string {
   return `
     <section class="platform-admin-main-card" id="platformHTTPHostTrustCard">
       <div class="platform-admin-head">
@@ -212,28 +233,31 @@ function platformHTTPHostTrustHTML() {
     </section>`;
 }
 
-async function loadPlatformHTTPHosts(host) {
-  const card = host.querySelector('#platformHTTPHostTrustCard');
+async function loadPlatformHTTPHosts(host: Element): Promise<void> {
+  const card = host.querySelector<HTMLElement>('#platformHTTPHostTrustCard');
   if (!card) return;
   const endpoint = '/api/platform/git-http-hosts';
-  const form = card.querySelector('form');
-  const hostField = form.elements.namedItem('host');
-  const submit = form.querySelector('button[type="submit"]');
-  const add = card.querySelector('[data-http-host-add]');
-  const list = card.querySelector('[data-http-host-list]');
+  const form = card.querySelector<HTMLFormElement>('form');
+  if (!form) return;
+  const hostField = form.elements.namedItem('host') as HTMLInputElement;
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+  const cancelButton = form.querySelector<HTMLButtonElement>('[data-http-host-cancel]');
+  const add = card.querySelector<HTMLButtonElement>('[data-http-host-add]');
+  const list = card.querySelector<HTMLElement>('[data-http-host-list]');
+  if (!submit || !add || !list) return;
   add.disabled = true;
-  let entries = [];
+  let entries: PlatformHTTPHostEntry[] = [];
   let busy = false;
 
-  function setFormOpen(open) {
-    form.hidden = !open;
-    add.hidden = open;
-    if (!open) form.reset();
-    (open ? hostField : add).focus();
+  function setFormOpen(open: boolean): void {
+    form!.hidden = !open;
+    add!.hidden = open;
+    if (!open) form!.reset();
+    (open ? hostField : add!).focus();
   }
 
-  function render() {
-    list.innerHTML = entries.length ? entries.map((entry, index) => `
+  function render(): void {
+    list!.innerHTML = entries.length ? entries.map((entry, index) => `
       <div class="platform-admin-row" data-git-host-entry>
         <div class="platform-admin-info" data-i18n-skip><strong>http://${escapeHTML(entry.host)}</strong></div>
         <div class="platform-admin-actions">
@@ -243,37 +267,38 @@ async function loadPlatformHTTPHosts(host) {
     setPlatformTabCount(host, 'gitHostTrust', host.querySelectorAll('[data-git-host-entry]').length);
   }
 
-  async function refresh() {
-    const items = await api(endpoint, {silent:true});
+  async function refresh(): Promise<void> {
+    const items = await api<PlatformHTTPHostEntry[]>(endpoint, {silent:true});
     entries = Array.isArray(items) ? items : [];
     render();
   }
 
-  async function change(action) {
+  async function change(action: () => Promise<void>): Promise<void> {
     if (busy) return;
-    busy = submit.disabled = true;
+    busy = submit!.disabled = true;
     try {
       await action();
     } catch (error) {
-      toast(error.message, 'err');
-      if (error.code === 'http_host_trust_changed') {
+      const err = error as Error & { code?: string };
+      toast(err.message, 'err');
+      if (err.code === 'http_host_trust_changed') {
         try {
           await refresh();
         } catch (refreshError) {
-          toast(refreshError.message, 'err');
+          toast((refreshError as Error).message, 'err');
         }
       }
     } finally {
-      busy = submit.disabled = false;
+      busy = submit!.disabled = false;
     }
   }
 
   add.onclick = () => { if (!busy) setFormOpen(true); };
-  form.querySelector('[data-http-host-cancel]').onclick = () => { if (!busy) setFormOpen(false); };
+  if (cancelButton) cancelButton.onclick = () => { if (!busy) setFormOpen(false); };
   form.onsubmit = event => {
     event.preventDefault();
     return change(async () => {
-      const entry = await api(endpoint, {method:'POST', body:JSON.stringify({host:hostField.value.trim()})});
+      const entry = await api<PlatformHTTPHostEntry>(endpoint, {method:'POST', body:JSON.stringify({host:hostField.value.trim()})});
       entries = [...entries.filter(item => item.host !== entry.host), entry].sort((a, b) => a.host.localeCompare(b.host));
       setFormOpen(false);
       render();
@@ -281,7 +306,7 @@ async function loadPlatformHTTPHosts(host) {
     });
   };
   list.onclick = event => {
-    const button = event.target.closest('[data-http-host-revoke]');
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('[data-http-host-revoke]');
     if (!button) return;
     const entry = entries[Number(button.dataset.httpHostRevoke)];
     return change(async () => {
@@ -302,7 +327,7 @@ async function loadPlatformHTTPHosts(host) {
   try {
     await refresh();
   } catch (error) {
-    toast(error.message, 'err');
+    toast((error as Error).message, 'err');
   } finally {
     add.disabled = false;
   }

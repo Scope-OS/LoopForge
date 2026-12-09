@@ -54,6 +54,11 @@ web/native-chat/
 /web/app/repo_drawer.js
 /web/app/assistant-models.js
 /web/app/git-http-credentials.js
+/web/app/platform-https-hosts.js
+/web/app/mcp.js
+/web/app/shared-schedules.js
+/web/app/schedule-executions.js
+/web/app/project-wizard.js
 __pycache__/
 *.pyc
 .venv/

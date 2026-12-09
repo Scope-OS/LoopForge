@@ -228,7 +228,7 @@ func TestMCPLogoHasBrokenImageFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"mcp-logo-fallback", "bindMCPLogoFallbacks", "naturalWidth===0", "logo-load-failed"} {
+	for _, want := range []string{"mcp-logo-fallback", "bindMCPLogoFallbacks", "naturalWidth === 0", "logo-load-failed"} {
 		if !strings.Contains(string(app), want) {
 			t.Fatalf("MCP logo fallback is missing %q", want)
 		}
