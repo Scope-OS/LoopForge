@@ -184,7 +184,7 @@ func TestRuleGlobalSOPPicker(t *testing.T) {
 		"bindRuleGlobalPicker",
 		"selectedRuleWorkflowIds",
 		"该 LOOP 的每个节点执行时都会带上这条规则",
-		"workflowIds:global?selectedRuleWorkflowIds():[]",
+		"workflowIds: global ? selectedRuleWorkflowIds() : []",
 		`class="rule-global-input" role="switch"`,
 	} {
 		if !strings.Contains(string(app), want) {
@@ -215,7 +215,7 @@ assert.equal(edit.created, false);
 assert.match(resolveAssetSaveIdentity(items, '__new__', 'existing').error, /已存在/);
 assert.deepEqual(resolveAssetSaveIdentity(items, '__new__', 'new-id'), {id:'new-id',existing:null,created:true});
 assert.ok(code.includes('readonly aria-readonly="true"'));
-assert.ok(code.includes("identity.created?'资产已创建':'资产修改已保存'"));
+assert.ok(code.includes("identity.created ? '资产已创建' : '资产修改已保存'"));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {

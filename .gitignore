@@ -78,6 +78,9 @@ web/native-chat/
 /web/rooms.js
 /web/workbench.js
 /web/orchestrate.js
+/web/app/projects.js
+/web/app/assistant-settings.js
+/web/app/assets.js
 __pycache__/
 *.pyc
 .venv/

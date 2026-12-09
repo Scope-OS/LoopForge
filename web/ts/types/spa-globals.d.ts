@@ -215,6 +215,18 @@ interface RunWorkspaceState {
   [key: string]: unknown;
 }
 
+interface ProjectJoinRequestItem {
+  id: number;
+  projectId?: string;
+  userId?: number | string;
+  role?: string;
+  reason?: string;
+  status?: string;
+  viewerIsProjectMember?: boolean;
+  createdAt?: string | number;
+  requestedAt?: string | number;
+}
+
 interface ProjectMemberRecord {
   userId?: number | string;
   [key: string]: unknown;
@@ -256,6 +268,10 @@ interface ProjectRecord {
 }
 
 interface ProjectDraft {
+  id?: string;
+  key?: string;
+  restricted?: boolean;
+  defaultRepositoryId?: string;
   name: string;
   description: string;
   color: string;
@@ -265,6 +281,9 @@ interface ProjectDraft {
   membersVersion?: number;
   tapdWorkspaceId: string;
   tapdIterationId: string;
+  tapdClear?: boolean;
+  sopPlaybooks?: SopPlaybookRecord[];
+  runEval?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -290,6 +309,7 @@ interface RepositoryRecord {
   localPath?: string;
   gongfengProjectId?: string;
   gitToken?: string;
+  updatedAt?: string;
   [key: string]: unknown;
 }
 
@@ -353,11 +373,31 @@ interface IssueRecord {
   [key: string]: unknown;
 }
 
+interface SkillFileRef {
+  path: string;
+  size?: number;
+  sha256?: string;
+  mode?: number;
+}
+
 interface SkillRecord {
   id: string;
   name?: string;
+  description?: string;
   projectId?: string;
-  source?: { provider?: string; slug?: string; namespace?: string; version?: string };
+  shared?: boolean;
+  content?: string;
+  files?: Record<string, unknown>;
+  fileRefs?: SkillFileRef[];
+  source?: {
+    provider?: string;
+    slug?: string;
+    namespace?: string;
+    version?: string;
+    homepage?: string;
+    installedAt?: string | number;
+    updatedAt?: string | number;
+  };
   [key: string]: unknown;
 }
 
@@ -410,14 +450,42 @@ interface AppDataStore {
   projects: ProjectRecord[];
   repositories: RepositoryRecord[];
   users: UserRecord[];
-  rules: Array<{ id: string; name?: string; description?: string; projectId?: string; shared?: boolean; [key: string]: unknown }>;
+  rules: Array<{
+    id: string;
+    name?: string;
+    description?: string;
+    projectId?: string;
+    shared?: boolean;
+    priority?: number;
+    global?: boolean;
+    workflowIds?: string[];
+    content?: string;
+    [key: string]: unknown;
+  }>;
   skills: SkillRecord[];
   mcpServers: McpServerRecord[];
   syncConfig?: { tapdMcpUrl?: string; [key: string]: unknown };
   assistantDefaults?: { executor?: string; model?: string; effort?: string };
   capabilities?: { docker?: boolean; [key: string]: unknown };
   executors: Array<{ id: string; kind?: string; model?: string; name?: string; [key: string]: unknown }>;
-  sandboxes: Array<{ id: string; name?: string; shared?: boolean; projectId?: string; privileged?: boolean; driver?: string; [key: string]: unknown }>;
+  sandboxes: Array<{
+    id: string;
+    name?: string;
+    description?: string;
+    shared?: boolean;
+    projectId?: string;
+    privileged?: boolean;
+    driver?: string;
+    toolchain?: string;
+    dockerfile?: { content?: string; files?: Record<string, string> };
+    readOnlyRootFS?: boolean;
+    dependencyCache?: boolean;
+    cpuMillicores?: number;
+    memoryMiB?: number;
+    storageMiB?: number;
+    environment?: Record<string, string>;
+    [key: string]: unknown;
+  }>;
   scheduleJobs?: ScheduleJobRecord[];
   [key: string]: unknown;
 }
@@ -482,7 +550,7 @@ interface AppState {
   runWorkflowFilter: string;
   selectedIssue: string | null;
   projectFilter: string;
-  projectDraft: unknown;
+  projectDraft: ProjectDraft | null;
   requirementIssueId: string | null;
   sourceFilter: string;
   projectAdminDetailId: string | null;
@@ -490,10 +558,15 @@ interface AppState {
   projectAdminQuery: string;
   projectAdminFilter: string;
   projectDraftFor: string;
-  projectDraftBase: unknown;
+  projectDraftBase: ProjectDraft | null;
   projectIdentCustom: boolean;
   projectIdentSeed: string;
-  projectAdminErrors: Record<string, string>;
+  projectAdminErrors: Record<string, boolean | string>;
+  projectDirectory?: ProjectRecord[];
+  projectDirectoryLoadedAt?: number;
+  projectJoinRequests?: ProjectJoinRequestItem[];
+  projectJoinRoles?: Record<string, string>;
+  projectJoinLoadedAt?: number;
   sopScope: string;
   agentScope: string;
   ruleScope: string;
@@ -511,6 +584,9 @@ interface AppState {
   selectedAsset: string | null;
   assetQuery: string;
   assetDirty: boolean;
+  assetCreateDefaults?: Record<string, unknown>;
+  assetDetailKey?: string;
+  assetTab?: string | null;
   skillTreeCollapsed?: Set<string>;
   skillUploadStatus?: string;
   mcpTab: string;
@@ -639,27 +715,19 @@ declare function defaultSOPSandbox(choices?: Array<{ id: string }>, preferredId?
 declare var PREVIEW_BUILD_AGENT_ID: string;
 declare function renderProperties(): void;
 declare function dirty(): void;
-declare function renderAssets(): void;
 declare function markWorkflowClean(): void;
 declare function cachedRun(id: string): RunRecord | null | undefined;
 declare function issueSnapshotTicket(): unknown;
 declare function applyIssueSnapshot(ticket: unknown, data: { runs: RunRecord[]; tasks: TaskRecord[]; issues: IssueRecord[] }): void;
 declare function renderDashboard(): void;
 declare function runContext(run: RunRecord | null | undefined): { issue?: IssueRecord | null };
-declare function renderProjectSwitcher(): void;
 declare function updateApprovalBadge(): void;
 declare function listenForGongfengOAuth(): void;
-declare function isProjectSharedAsset(name: string): boolean;
-declare function confirmAssetLeave(): Promise<boolean>;
-declare function syncProjectAdminRouteState(): void;
 declare function showRunDetail(id: string): void;
 declare function showRunList(): void;
 declare function evoApplyRoute(): void;
-declare function applyProjectAdminRoute(): void;
 declare function preloadApprovalBadge(): void;
 declare function renderThemeToggle(): void;
-declare function confirmDiscardProjectDraft(): Promise<boolean>;
-declare function resetProjectAdminDetail(): void;
 declare function setSettingsSidebarExpanded(expanded: boolean, focusToggle?: boolean): void;
 declare function bindFlowDesigner(): void;
 declare function switchFlowWorkflow(id: string): Promise<boolean>;
@@ -673,29 +741,15 @@ declare function renderThemeSegment(options?: { snap?: boolean }): void;
 declare function saveWorkflow(): Promise<WorkflowDefinition | undefined>;
 declare function discardWorkflow(): void;
 declare function publishWorkflow(): void;
-declare function closeAssetDetail(opts?: { force?: boolean }): void;
 declare function setIssueView(view: string, persist?: boolean): void;
 declare function startRun(): void;
 declare function renderAgentPreview(draft: AgentRecord | null | undefined): void;
 declare function refreshIssues(): Promise<unknown>;
-declare function assetScopeKey(type: string): string;
-declare function openAssetDetail(id: string): void;
-declare function renderAssetGrid(): void;
-declare function saveAsset(e: Event): void;
-declare function markAssetDirty(): void;
-declare function uploadSkillFiles(input: HTMLInputElement): void;
-declare function uploadSkillMd(input: HTMLInputElement): void;
-declare function openSkillFilePreview(skill: unknown, path: string | null, btn: HTMLElement): void;
-declare function selectedSkill(): unknown;
-declare function skillWriteBlocked(): boolean;
-declare function deleteSkillFile(path: string | null): void;
-declare function refreshSkillFileTree(): void;
 declare function syncNow(): void;
 declare function openImportTAPDModal(): void;
 declare function importTAPDStory(e: Event): void;
 declare function openScheduleJobModal(kind: string, job?: ScheduleJobRecord | Record<string, unknown>): Promise<unknown> | void;
 declare function refreshAISchedules(): Promise<unknown>;
-declare function bindProjectAdmin(): void;
 declare function createSOPFromWizard(e: Event): void;
 declare function setSOPWizardStep(step: number): void;
 declare function openSOPWizard(): void;
@@ -723,25 +777,17 @@ declare function exportObsReport(): void;
 declare function switchObsTab(tab: string | undefined): void;
 declare function renderIssueDetailTab(): void;
 declare function copyText(text: string, label: string): void;
-declare function resetAssetDetailState(): void;
-declare function assetFindVisible(id: string): { scope: string } | null | undefined;
-declare function scrollAssetTop(): void;
 declare function renderWorkflowMeta(): void;
 declare function reloadMissingWorkflowRoles(): void;
 declare function renderUserBadge(): void;
-declare function parseProjectAdminRoute(hash: string): { id?: string } | null | undefined;
-declare function projectAdminHash(id: string, tab: string): string;
 declare function refreshApprovals(): void;
 declare function renderSync(): void;
-declare function renderProjectAdmin(): void;
 declare function renderApprovals(silent?: boolean): void;
 declare function renderObsTabs(): void;
 declare function renderEvolutionView(): void;
 declare function renderPlatformNav(): void;
 declare function renderPersonalSettings(): void;
 declare function renderPlatformAdminPanel(): void;
-declare function renderProjectList(): void;
-declare function loadAssistantSettings(): void;
 declare function loadKnowledgeView(): void;
 declare function showDirectRunButton(visible: boolean): void;
 declare function stopQueuedRunRefresh(): void;
@@ -751,9 +797,7 @@ declare function evoDispose(): void;
 declare function closeCredentialWizard(silent?: boolean): void;
 declare function captureIssueListSettings(): { projectId?: string } | undefined;
 declare function restoreIssueListSettings(saved: { projectId?: string }): void;
-declare function projectAdminDirty(): boolean;
 declare function storeCredentialUser(user: UserRecord): void;
-declare function createConversationSandbox(projectId?: string): Promise<unknown>;
 declare function renderScheduleJobs(): void;
 declare function openIssueDetail(issueId: string, dtab?: string): void;
 declare function notifyCredentialsChanged(): void;
@@ -775,10 +819,6 @@ declare var flowNodeMetrics: ((id: string) => { w: number; h: number } | null) |
 declare var flowNodeTint: ((node: WorkflowNode) => string) | undefined;
 declare function parseGongfengRepoURL(url: string): GitRepositoryInfo | null;
 declare var sopSandboxLabel: ((profile: Record<string, unknown>) => string) | undefined;
-declare function persistProject(project: ProjectRecord | ProjectDraft, method?: string): Promise<ProjectRecord | null>;
-declare function syncProjectDraftDefaultRepo(projectId: string, repoId: string): void;
-declare function captureProjectAdminForm(): void;
-declare function refreshProjectAdminRepos(repoId?: string): void;
 declare function rememberCredentialGitHosts(creds: unknown[]): void;
 declare function scheduleJobsInView(jobs: ScheduleJobRecord[] | null | undefined, projectId?: string): ScheduleJobRecord[];
 declare function scheduleJobTimingLabel(job: Record<string, unknown>): string;
@@ -789,22 +829,7 @@ declare function renderScheduleReferenceWarning(): void;
 declare function syncSchedulePromptEditor(): void;
 declare function bindScheduleRowMenus(host: ParentNode | null): void;
 declare function openRunFromId(id: string, opts?: { forceRuns?: boolean }): void;
-declare var PROJECT_SWATCHES: string[];
-declare function tapdIntegrationAvailable(project?: ProjectRecord | null): boolean;
-declare function blankProjectDraft(): ProjectDraft;
-declare function projectDraftDirty(a: ProjectDraft, b: ProjectDraft): boolean;
-declare function projectDraftFrom(project: ProjectRecord): ProjectDraft;
-declare function buildProjectPayload(base: ProjectRecord | ProjectDraft, extra?: Record<string, unknown>): ProjectRecord & { membersVersion?: number };
-declare function generateProjectIdentity(name: string, reserved: ProjectRecord[], seed?: string): { id: string; key: string };
-declare function validateProjectPayload(value: Record<string, unknown>, opts: { creating: boolean; projects: ProjectRecord[]; workflows: WorkflowDefinition[]; saved?: ProjectRecord }): { field?: string; message: string } | null;
-declare function refreshProjectJoinMembers(projectId: string): Promise<void>;
 declare function userAvatarHTML(user: UserRecord | null | undefined, size?: number): string;
-declare function userCombobox(name: string, value: number | string, placeholder?: string): string;
-declare function projectDefaultSOPField(draft: ProjectDraft): string;
-declare function projectPeopleIds(draft: ProjectDraft): Array<number | string>;
-declare function projectWorkflowName(workflowId?: string): string;
-declare function bindUserSearches(host: Element): void;
-declare function openProjectAdminDetail(id: string): void;
 declare function repoDisplayPath(info: GitRepositoryInfo | null | undefined, fallback?: string): string;
 declare function issueClarifying(id?: string): boolean;
 declare function issueKeyLabel(issue: IssueRecord): string;
@@ -821,8 +846,6 @@ declare function resumeRun(runId?: string, button?: HTMLElement): void;
 declare function plannedSOPNodes(lane: unknown, wf: WorkflowDefinition | Record<string, unknown>): IssueLaneStage[];
 declare function normalizeRunStatus(status?: string): string;
 declare function runNodeForDisplay(run: RunRecord, node: RunNodeState): RunNodeState;
-declare function projectMemberRole(role?: unknown): string;
-declare function clarificationNeedsConfirm(issue: IssueRecord): boolean;
 declare function isPreviewBuildNode(id: string): boolean;
 declare function workflowPreviewExecutor(wf?: WorkflowDefinition | null): string;
 declare function loadProjectRunnerOptions(select: HTMLSelectElement, projectId: string, selected: string, emptyLabel: string): Promise<void> | void;
@@ -848,12 +871,19 @@ declare function runLiveState(run: RunRecord): string;
 declare function openGenericTemplateEditor(id: string): void;
 declare function syncWorkflowFromServer(id: string): Promise<void>;
 declare function openNativeChatSearch(): void;
-declare var SKILL_FILE_MAX_BYTES: number;
-declare function fmtBytes(n: unknown): string;
-declare function renderMarkdown(md: unknown, options?: Record<string, unknown>): string;
-declare function highlightCode(code: unknown, lang: unknown): string;
-declare function skillFileLang(path: string): string;
-declare function refreshAssetAside(a: SkillRecord): void;
+declare function clearIssueListFilters(): void;
+declare function repoProviderLabel(info: GitRepositoryInfo | null | undefined): string;
+declare function defaultRunEval(): Record<string, unknown>;
+declare function openArtifactPreview(opts: {
+  title: string;
+  icon: string;
+  details: string[];
+  url: string;
+  action: string;
+  download?: boolean;
+  loading: string;
+  opener?: Element | null;
+}): AbortSignal;
 declare function renderRequirementMarkdown(text: unknown): string;
 declare function trackerRefOf(issue: IssueRecord | null | undefined): unknown;
 declare function runnableWorkflowOptions(): WorkflowDefinition[];

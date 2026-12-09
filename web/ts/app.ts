@@ -1513,7 +1513,7 @@ function bind(): void {
   $('#runSearch')!.oninput = (e: Event) => { state.runQuery = (e.target as HTMLInputElement).value.trim().toLowerCase(); resetListPage('runs'); renderRuns(); };
   $('#runWorkflowFilter')!.onchange = (e: Event) => { state.runWorkflowFilter = (e.target as HTMLSelectElement).value; resetListPage('runs'); renderRuns(); };
   $('#runFilters')!.onclick = (e: MouseEvent) => { const button = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-run-filter]'); if (!button || !button.dataset.runFilter) return; state.runFilter = button.dataset.runFilter; resetListPage('runs'); $$('[data-run-filter]').forEach((x) => x.classList.toggle('active', x === button)); renderRuns(); };
-  $$('[data-asset-scope]').forEach((btn) => btn.onclick = () => { if (state.selectedAsset) return; const key = assetScopeKey(state.assetType); if (state[key] !== btn.dataset.assetScope) state.assetQuery = ''; state[key] = btn.dataset.assetScope; renderAssets(); });
+  $$('[data-asset-scope]').forEach((btn) => btn.onclick = () => { if (state.selectedAsset) return; const key = assetScopeKey(state.assetType); if (state[key] !== btn.dataset.assetScope) state.assetQuery = ''; state[key] = btn.dataset.assetScope || ''; renderAssets(); });
   $('#newAsset')!.onclick = () => openAssetDetail('__new__');
   $('#assetSearch')!.oninput = (e: Event) => { state.assetQuery = (e.target as HTMLInputElement).value; renderAssetGrid(); };
   const assetForm = $('#assetForm')!;

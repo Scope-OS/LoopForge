@@ -92,11 +92,11 @@ func TestTopbarProjectSwitcherUsesHarnessSelector(t *testing.T) {
 	if !regexp.MustCompile(`<select id="projectSwitcher"[^>]*\baria-label="切换项目"`).MatchString(html) {
 		t.Fatal(`#projectSwitcher must carry aria-label="切换项目" so the Harness trigger is named`)
 	}
-	render := regexp.MustCompile(`(?s)function renderProjectSwitcher\(\)\{.*?\n\}`).FindString(projects)
+	render := regexp.MustCompile(`(?s)function renderProjectSwitcher\(\)\s*\{.*?\n\}`).FindString(projects)
 	if render == "" {
 		t.Fatal("renderProjectSwitcher not found")
 	}
-	fill, enhance := strings.Index(render, "switcher.innerHTML="), strings.Index(render, "window.enhanceSelect?.(switcher)")
+	fill, enhance := strings.Index(render, "switcher.innerHTML ="), strings.Index(render, "window.enhanceSelect?.(switcher)")
 	if fill < 0 || enhance < fill {
 		t.Fatal("renderProjectSwitcher must call window.enhanceSelect?.(switcher) after writing the options")
 	}
