@@ -213,3 +213,6 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/KnowledgeSources.jsx` | `chatbot/src/KnowledgeSources.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 15 Wave 4 UI component |
 | `chatbot/src/cli-install.jsx` | `chatbot/src/cli-install.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 15 Wave 4 UI component |
 | `chatbot/src/RunAlerts.jsx` | `chatbot/src/RunAlerts.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 15 Wave 4 UI component |
+| `chatbot/src/GenerationDiagnostics.jsx` | `chatbot/src/GenerationDiagnostics.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 16 Wave 4 UI component (completes Wave 4) |
+| `chatbot/src/TurnNavigator.jsx` | `chatbot/src/TurnNavigator.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 16 Wave 4 UI component (completes Wave 4) |
+| `chatbot/src/ui.jsx` | `chatbot/src/ui.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 16 Wave 4 shared UI primitives (completes Wave 4) |

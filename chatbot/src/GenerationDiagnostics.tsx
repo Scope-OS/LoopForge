@@ -2,11 +2,122 @@ import React, { useEffect, useRef, useState } from "react";
 import { api, sessionPath } from "./api.js";
 import HarnessIcon from "./HarnessIcon";
 import { CredentialAction } from "./ui";
-import { CLIInstallAction } from "./cli-install.jsx";
+import { CLIInstallAction, type CLIInstallActionProps } from "./cli-install.jsx";
 import { uiText } from "./display-copy.js";
 import "./generation-diagnostics.css";
 
-const phases = {
+type LabelPair = [string, string];
+
+export interface DiagnosticFailure {
+  message?: string;
+  code?: string;
+  suggestion?: string;
+  statusCode?: number;
+  phase?: string;
+}
+
+export interface DiagnosticEventData {
+  kind: string;
+  statusCode?: number;
+  code?: string;
+  retryable?: boolean | null;
+  message?: string;
+  requestId?: string;
+  traceId?: string;
+}
+
+export interface DiagnosticProcessInfo {
+  state?: string;
+  pid?: number;
+  signal?: string;
+  stdoutLines?: number;
+  stderrLines?: number;
+  lastStdoutAt?: string;
+  lastStderrAt?: string;
+}
+
+export interface DiagnosticAttempt {
+  id?: string;
+  status?: string;
+  engine?: string;
+  cliVersion?: string;
+  model?: string;
+  exitCode?: number | null;
+  resume?: boolean;
+  phase?: string;
+  startedAt?: string;
+  endpoint?: string;
+  protocol?: string;
+  process?: DiagnosticProcessInfo | null;
+  firstError?: DiagnosticEventData | null;
+  error?: string;
+  events?: DiagnosticEventData[];
+  firstStderr?: string[];
+  stderr?: string[];
+}
+
+export interface DiagnosticToolCall {
+  id?: string;
+  name?: string;
+  source?: string;
+  status?: string;
+  exitCode?: number | null;
+  error?: string;
+  requestId?: string;
+}
+
+export interface DiagnosticTimelineEvent {
+  at?: string;
+  source?: string;
+  kind?: string;
+  tool?: string;
+  code?: string;
+  message?: string;
+}
+
+export interface DiagnosticReport {
+  generationId?: string;
+  status: string;
+  startedAt?: string;
+  failure?: DiagnosticFailure | null;
+  assessment?: {
+    summary?: string;
+    evidence?: string[];
+    unknowns?: string[];
+    nextSteps?: string[];
+  } | null;
+  termination?: {
+    code?: string;
+    message?: string;
+  } | null;
+  environment?: {
+    instanceId?: string;
+    platformVersion?: string;
+    revision?: string;
+    os?: string;
+    arch?: string;
+  } | null;
+  dropped?: {
+    protocolEvents?: number;
+    stderrLines?: number;
+  } | null;
+  attempts?: DiagnosticAttempt[];
+  tools?: DiagnosticToolCall[];
+  timeline?: DiagnosticTimelineEvent[];
+  error?: string;
+  truncated?: boolean;
+}
+
+export interface GenerationDiagnosticsProps {
+  sessionId?: string | null;
+  generationId?: string | null;
+  failure?: DiagnosticFailure | null;
+  onCLIInstall?: CLIInstallActionProps["onResult"];
+  compact?: boolean;
+  readOnly?: boolean;
+}
+
+const phases: Record<string, LabelPair> = {
   setup: ["启动与配置", "Startup and configuration"],
   execution: ["CLI 执行", "CLI execution"],
   protocol: ["结果解析", "Response parsing"],
@@ -15,7 +126,7 @@ const phases = {
   server: ["平台服务", "Platform service"],
   orchestration: ["对话处理", "Conversation orchestration"],
 };
-const statuses = {
+const statuses: Record<string, LabelPair> = {
   running: ["执行中", "Running"],
   completed: ["已完成", "Completed"],
   failed: ["失败", "Failed"],
@@ -23,24 +134,28 @@ const statuses = {
   interrupted: ["已中断", "Interrupted"],
   unfinished: ["未完成", "Unfinished"],
 };
-const processStates = {
+const processStates: Record<string, LabelPair> = {
   not_started: ["未启动", "Not started"],
   running: ["运行中", "Running"],
   start_failed: ["启动失败", "Failed to start"],
   exited: ["已退出", "Exited"],
   unknown_after_interruption: ["中断后未知", "Unknown after interruption"],
 };
-const toolSources = {
+const toolSources: Record<string, LabelPair> = {
   gateway: ["平台网关", "Platform gateway"],
   cli: ["CLI 协议", "CLI protocol"],
 };
-function diagnosticLabel(labels, value) {
+function diagnosticLabel(
+  labels: Record<string, LabelPair>,
+  value: string | null | undefined,
+): string {
+  if (!value) return "";
   return Object.hasOwn(labels, value) ? uiText(...labels[value]) : value;
 }
-const time = (value) =>
+const time = (value: string | number | Date | null | undefined): string =>
   value ? new Date(value).toLocaleString(document.documentElement.lang || undefined, { hour12: false }) : "—";
 
-async function copyText(text) {
+async function copyText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText)
     return navigator.clipboard.writeText(text);
   const input = document.createElement("textarea");
@@ -57,7 +172,12 @@ async function copyText(text) {
   }
 }
 
-function DiagnosticEvent({ event, label }) {
+interface DiagnosticEventProps {
+  event: DiagnosticEventData;
+  label?: string;
+}
+
+function DiagnosticEvent({ event, label }: DiagnosticEventProps): React.JSX.Element {
   return (
     <div className="diagnostic-event">
       <div>
@@ -93,14 +213,14 @@ export default function GenerationDiagnostics({
   onCLIInstall,
   compact = false,
   readOnly = false,
-}) {
-  const [open, setOpen] = useState(false);
-  const [report, setReport] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
+}: GenerationDiagnosticsProps): React.JSX.Element | null {
+  const [open, setOpen] = useState<boolean>(false);
+  const [report, setReport] = useState<DiagnosticReport | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [notice, setNotice] = useState<string>("");
+  const [error, setError] = useState<string>("");
   const identity = `${sessionId}/${generationId}`;
-  const current = useRef(identity);
+  const current = useRef<string>(identity);
   current.current = identity;
   useEffect(() => {
     setOpen(false);
@@ -114,28 +234,29 @@ export default function GenerationDiagnostics({
   if (!sessionId || !generationId || (readOnly && compact)) return null;
   const path = `${sessionPath(sessionId)}/generations/${encodeURIComponent(generationId)}/diagnostics`;
 
-  async function load() {
+  async function load(): Promise<DiagnosticReport | null> {
     setLoading(true);
     setError("");
     setNotice("");
     try {
-      const data = await api(path);
+      const data = await api<DiagnosticReport>(path);
       if (current.current !== identity) return null;
       setReport(data);
       return data;
-    } catch (e) {
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "";
       if (current.current === identity)
-        setError(e.message || uiText("读取诊断信息失败，请重试", "Could not load diagnostics. Try again."));
+        setError(message || uiText("读取诊断信息失败，请重试", "Could not load diagnostics. Try again."));
       return null;
     } finally {
       if (current.current === identity) setLoading(false);
     }
   }
-  async function toggle() {
+  async function toggle(): Promise<void> {
     setOpen(!open);
     if (!open) await load();
   }
-  async function copy() {
+  async function copy(): Promise<void> {
     const data = await load();
     if (!data) return;
     try {
@@ -148,12 +269,22 @@ export default function GenerationDiagnostics({
   }
   const shown = failure || report?.failure;
   const lastAttempt = report?.status === "failed" ? report.attempts?.at(-1) : null;
-  const providerEvent = lastAttempt?.status === "failed" && lastAttempt.events?.findLast(
-    (event) =>
-      event.statusCode >= 400 && event.statusCode <= 599 &&
-      /error|fail/.test(event.kind) && event.message &&
-      (!shown?.statusCode || event.statusCode === shown.statusCode),
-  );
+  let providerEvent: DiagnosticEventData | null = null;
+  if (lastAttempt?.status === "failed" && lastAttempt.events?.length) {
+    for (let i = lastAttempt.events.length - 1; i >= 0; i -= 1) {
+      const event = lastAttempt.events[i];
+      if (
+        (event.statusCode ?? 0) >= 400 &&
+        (event.statusCode ?? 0) <= 599 &&
+        /error|fail/.test(event.kind) &&
+        event.message &&
+        (!shown?.statusCode || event.statusCode === shown.statusCode)
+      ) {
+        providerEvent = event;
+        break;
+      }
+    }
+  }
   return (
     <section
       className={`generation-diagnostics${compact ? " compact" : " failure"}`}
@@ -315,7 +446,7 @@ export default function GenerationDiagnostics({
                     {lastOut ? uiText(` · 最近输出 ${time(lastOut)}`, ` · Last output ${time(lastOut)}`) : ""}
                   </p>
                 ) : null}
-                {attempt.firstError && report.dropped?.protocolEvents > 0 ? (
+                {attempt.firstError && (report.dropped?.protocolEvents ?? 0) > 0 ? (
                   <div className="diagnostic-event">
                     <div>
                       <strong>{uiText("首次异常", "First error")}</strong>
@@ -336,7 +467,7 @@ export default function GenerationDiagnostics({
                   event === providerEvent ? null : <DiagnosticEvent key={i} event={event} />,
                 )}
                 {attempt.firstStderr?.length &&
-                report.dropped?.stderrLines > 0 ? (
+                (report.dropped?.stderrLines ?? 0) > 0 ? (
                   <details className="diagnostic-stderr">
                     <summary>
                       {uiText(`CLI 起始输出 · 前 ${attempt.firstStderr.length} 行`, `First lines of CLI output (${attempt.firstStderr.length})`)}

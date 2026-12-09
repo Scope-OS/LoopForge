@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { tickProximity } from "./turn-navigator.js";
+import { tickProximity, type ConversationTurn } from "./turn-navigator.js";
 import { usePanelPresence } from "./usePanelPresence.js";
 import "./turn-navigator.css";
 
@@ -14,7 +14,17 @@ const HOVER_OPEN_DELAY = 45;
 const HOVER_CLOSE_DELAY = 140;
 const POST_JUMP_COOLDOWN = 280;
 
-function clampTurnIndex(index, length) {
+export interface TurnJumpOptions {
+  fromKeyboard: boolean;
+}
+
+export interface TurnNavigatorProps {
+  turns?: ConversationTurn[];
+  activeIndex?: number;
+  onJump?: (turn: ConversationTurn, index: number, options: TurnJumpOptions) => void;
+}
+
+function clampTurnIndex(index: number, length: number): number {
   if (!length) return -1;
   if (!Number.isFinite(index) || index < 0) return 0;
   return Math.min(length - 1, index);
@@ -24,28 +34,28 @@ export default function TurnNavigator({
   turns = [],
   activeIndex = -1,
   onJump,
-}) {
+}: TurnNavigatorProps): React.JSX.Element | null {
   const count = turns.length;
   const resolvedActive = clampTurnIndex(
     activeIndex >= 0 ? activeIndex : count - 1,
     count,
   );
-  const [open, setOpen] = useState(false);
-  const [hoveredIndex, setHoveredIndex] = useState(null);
+  const [open, setOpen] = useState<boolean>(false);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const presence = usePanelPresence(open, 180);
 
-  const navRef = useRef(null);
-  const railRef = useRef(null);
-  const popoverRef = useRef(null);
-  const listRef = useRef(null);
-  const openTimerRef = useRef(null);
-  const closeTimerRef = useRef(null);
-  const suppressHoverUntilRef = useRef(0);
-  const lastPointerTypeRef = useRef("mouse");
-  const focusListOnOpenRef = useRef(false);
+  const navRef = useRef<HTMLElement | null>(null);
+  const railRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLOListElement | null>(null);
+  const openTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const suppressHoverUntilRef = useRef<number>(0);
+  const lastPointerTypeRef = useRef<string>("mouse");
+  const focusListOnOpenRef = useRef<boolean>(false);
   const popoverId = `turn-nav-popover-${useId().replaceAll(":", "")}`;
 
-  const clearTimers = useCallback(() => {
+  const clearTimers = useCallback((): void => {
     if (openTimerRef.current) {
       window.clearTimeout(openTimerRef.current);
       openTimerRef.current = null;
@@ -65,10 +75,10 @@ export default function TurnNavigator({
   const focalIndex = open ? previewIndex : resolvedActive;
   const previewTurn = turns[previewIndex] || turns[resolvedActive] || null;
 
-  const scrollRowIntoList = useCallback((index, { center = false } = {}) => {
+  const scrollRowIntoList = useCallback((index: number, { center = false }: { center?: boolean } = {}): void => {
     const list = listRef.current;
     if (!list || index < 0) return;
-    const item = list.querySelector(`[data-turn-nav-item="${index}"]`);
+    const item = list.querySelector<HTMLElement>(`[data-turn-nav-item="${index}"]`);
     if (!item) return;
     const itemTop = item.offsetTop;
     const itemHeight = item.offsetHeight;
@@ -100,7 +110,7 @@ export default function TurnNavigator({
       count,
     );
     const frame = requestAnimationFrame(() => {
-      const btn = listRef.current?.querySelector(
+      const btn = listRef.current?.querySelector<HTMLButtonElement>(
         `[data-turn-nav-item="${targetIndex}"]`,
       );
       btn?.focus({ preventScroll: true });
@@ -117,7 +127,7 @@ export default function TurnNavigator({
   useEffect(() => {
     const rail = railRef.current;
     if (!rail || rail.scrollHeight <= rail.clientHeight || focalIndex < 0) return;
-    const tick = rail.querySelector(`[data-turn-index="${focalIndex}"]`);
+    const tick = rail.querySelector<HTMLElement>(`[data-turn-index="${focalIndex}"]`);
     if (!tick) return;
     const top = tick.offsetTop;
     const height = tick.offsetHeight;
@@ -133,13 +143,13 @@ export default function TurnNavigator({
       setHoveredIndex(null);
       return;
     }
-    const onPointerDown = (event) => {
-      if (!navRef.current?.contains(event.target)) {
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !navRef.current?.contains(event.target)) {
         clearTimers();
         setOpen(false);
       }
     };
-    const onWindowBlur = () => {
+    const onWindowBlur = (): void => {
       clearTimers();
       setOpen(false);
     };
@@ -152,23 +162,24 @@ export default function TurnNavigator({
   }, [open, clearTimers]);
 
   const nearestTickFromEvent = useCallback(
-    (event) => {
-      const direct = event.target?.closest?.("[data-turn-index]");
+    (event: { target: EventTarget | null; clientY?: number }): number | null => {
+      const targetEl = event.target instanceof Element ? event.target : null;
+      const direct = targetEl?.closest<HTMLElement>("[data-turn-index]");
       if (direct) {
         const parsed = Number(direct.dataset.turnIndex);
         if (Number.isInteger(parsed) && parsed >= 0 && parsed < count) {
           return parsed;
         }
       }
-      const ticks = railRef.current?.querySelectorAll("[data-turn-index]");
-      if (!ticks?.length || !Number.isFinite(event.clientY)) return null;
-      let bestIndex = null;
+      const ticks = railRef.current?.querySelectorAll<HTMLElement>("[data-turn-index]");
+      if (!ticks?.length || typeof event.clientY !== "number" || !Number.isFinite(event.clientY)) return null;
+      let bestIndex: number | null = null;
       let bestDistance = Infinity;
       ticks.forEach((el) => {
         const rect = el.getBoundingClientRect();
         if (!rect.height && !rect.top && !rect.bottom) return;
         const centerY = rect.top + rect.height / 2;
-        const dist = Math.abs(event.clientY - centerY);
+        const dist = Math.abs(event.clientY! - centerY);
         if (dist < bestDistance) {
           bestDistance = dist;
           bestIndex = Number(el.dataset.turnIndex);
@@ -180,7 +191,7 @@ export default function TurnNavigator({
   );
 
   const scheduleOpen = useCallback(
-    (initialIndex = null) => {
+    (initialIndex: number | null = null): void => {
       if (Date.now() < suppressHoverUntilRef.current) return;
       if (closeTimerRef.current) {
         window.clearTimeout(closeTimerRef.current);
@@ -196,7 +207,7 @@ export default function TurnNavigator({
     [open],
   );
 
-  const scheduleClose = useCallback(() => {
+  const scheduleClose = useCallback((): void => {
     if (openTimerRef.current) {
       window.clearTimeout(openTimerRef.current);
       openTimerRef.current = null;
@@ -208,7 +219,7 @@ export default function TurnNavigator({
     }, HOVER_CLOSE_DELAY);
   }, []);
 
-  const cancelClose = useCallback(() => {
+  const cancelClose = useCallback((): void => {
     if (closeTimerRef.current) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
@@ -216,7 +227,7 @@ export default function TurnNavigator({
   }, []);
 
   const triggerJump = useCallback(
-    (index, { fromKeyboard = false } = {}) => {
+    (index: number, { fromKeyboard = false }: { fromKeyboard?: boolean } = {}): void => {
       const turn = turns[index];
       if (!turn) return;
       clearTimers();
@@ -233,13 +244,13 @@ export default function TurnNavigator({
 
   if (!count) return null;
 
-  const handleRailPointerEnter = (event) => {
+  const handleRailPointerEnter = (event: React.PointerEvent<HTMLButtonElement>): void => {
     lastPointerTypeRef.current = event.pointerType || "mouse";
     if (event.pointerType === "touch") return;
     scheduleOpen(nearestTickFromEvent(event));
   };
 
-  const handleRailPointerMove = (event) => {
+  const handleRailPointerMove = (event: React.PointerEvent<HTMLButtonElement>): void => {
     lastPointerTypeRef.current = event.pointerType || "mouse";
     if (event.pointerType === "touch") return;
     const idx = nearestTickFromEvent(event);
@@ -248,12 +259,12 @@ export default function TurnNavigator({
     else cancelClose();
   };
 
-  const handleRailPointerLeave = (event) => {
+  const handleRailPointerLeave = (event: React.PointerEvent<HTMLButtonElement>): void => {
     if (event.pointerType === "touch") return;
     scheduleClose();
   };
 
-  const handleRailClick = (event) => {
+  const handleRailClick = (event: React.MouseEvent<HTMLButtonElement>): void => {
     const pointerType = lastPointerTypeRef.current;
     const idx = nearestTickFromEvent(event);
     if (!open) {
@@ -276,7 +287,7 @@ export default function TurnNavigator({
     setOpen(false);
   };
 
-  const handleRailKeyDown = (event) => {
+  const handleRailKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
     if (
       event.key === "ArrowDown" ||
       event.key === "ArrowUp" ||
@@ -302,7 +313,7 @@ export default function TurnNavigator({
     }
   };
 
-  const handlePopoverKeyDown = (event) => {
+  const handlePopoverKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -313,9 +324,11 @@ export default function TurnNavigator({
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const buttons = [...(listRef.current?.querySelectorAll("[data-turn-nav-item]") || [])];
+    const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("[data-turn-nav-item]") || [])];
     if (!buttons.length) return;
-    const currentIdx = buttons.indexOf(document.activeElement);
+    const currentIdx = document.activeElement instanceof HTMLButtonElement
+      ? buttons.indexOf(document.activeElement)
+      : -1;
     let nextIdx = 0;
     if (event.key === "Home") nextIdx = 0;
     else if (event.key === "End") nextIdx = buttons.length - 1;

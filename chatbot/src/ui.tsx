@@ -7,11 +7,87 @@ import {
   anchorVisible,
   availableBounds,
   placeMenu,
+  type MenuSide,
+  type RectBounds,
 } from "./menu-placement.js";
 import "./controls-motion.css";
+
+export interface CredentialActionProps {
+  text?: string | null;
+}
+
+export interface IconButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  children?: React.ReactNode;
+}
+
+export interface MenuProps {
+  label: string;
+  children?: React.ReactNode;
+  className?: string;
+  onClose: () => void;
+}
+
+export interface DialogProps {
+  title: string;
+  children?: React.ReactNode;
+  onClose: () => void;
+  footer?: React.ReactNode;
+}
+
+export interface SelectOption {
+  id: string;
+  label: string;
+  icon?: string;
+  description?: string;
+  section?: string;
+  system?: boolean;
+  unavailable?: boolean;
+}
+
+export interface SelectAction {
+  id: string;
+  label: string;
+  icon?: string;
+  onSelect?: () => void;
+}
+
+export interface SelectMenuProps {
+  label: string;
+  value?: string | string[] | null;
+  options: ReadonlyArray<SelectOption>;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+  open?: boolean;
+  anchorRef?: React.RefObject<HTMLElement | null>;
+  searchable?: boolean;
+  multiple?: boolean;
+  actions?: ReadonlyArray<SelectAction>;
+  emptyText?: string;
+}
+
+interface SelectPopoverProps extends SelectMenuProps {
+  open: boolean;
+  onExited: () => void;
+}
+
+type SelectPopoverItem =
+  | { key: string; option: SelectOption; action?: undefined }
+  | { key: string; action: SelectAction; option?: undefined };
+
+interface LatestPopoverState {
+  onClose: () => void;
+  onSelect: (id: string) => void;
+  anchorRef?: React.RefObject<HTMLElement | null>;
+  open: boolean;
+  query: string;
+  positionHighlight?: (animate: boolean) => void;
+}
+
 // CredentialAction adds a one-click link to personal settings when an error
 // was caused by a missing or rejected personal credential.
-export function CredentialAction({ text }) {
+export function CredentialAction({ text }: CredentialActionProps): React.JSX.Element | null {
   const hint = credentialHint(text);
   if (!hint) return null;
   return (
@@ -30,7 +106,7 @@ export function IconButton({
   onClick,
   className = "",
   ...props
-}) {
+}: IconButtonProps): React.JSX.Element {
   return (
     <button
       type="button"
@@ -44,16 +120,22 @@ export function IconButton({
     </button>
   );
 }
-export function Menu({ label, children, className = "", onClose }) {
-  const ref = useRef();
+export function Menu({
+  label,
+  children,
+  className = "",
+  onClose,
+}: MenuProps): React.JSX.Element {
+  const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    function click(e) {
-      if (ref.current && !ref.current.contains(e.target)) onClose();
+    function click(e: PointerEvent): void {
+      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target))
+        onClose();
     }
-    function key(e) {
+    function key(e: KeyboardEvent): void {
       if (e.key === "Escape") {
         e.stopPropagation();
-        ref.current?.parentElement?.querySelector("button")?.focus();
+        ref.current?.parentElement?.querySelector<HTMLButtonElement>("button")?.focus();
         onClose();
       }
       if (
@@ -61,12 +143,14 @@ export function Menu({ label, children, className = "", onClose }) {
         ref.current?.contains(document.activeElement)
       ) {
         const items = [
-          ...ref.current.querySelectorAll(
+          ...ref.current.querySelectorAll<HTMLButtonElement>(
             "button[role^=menuitem]:not(:disabled)",
           ),
         ];
         if (!items.length) return;
-        const index = items.indexOf(document.activeElement);
+        const index = document.activeElement instanceof HTMLButtonElement
+          ? items.indexOf(document.activeElement)
+          : -1;
         const next =
           e.key === "Home"
             ? 0
@@ -96,21 +180,26 @@ export function Menu({ label, children, className = "", onClose }) {
     </div>
   );
 }
-export function Dialog({ title, children, onClose, footer = null }) {
-  const ref = useRef();
+export function Dialog({
+  title,
+  children,
+  onClose,
+  footer = null,
+}: DialogProps): React.JSX.Element {
+  const ref = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    const previous = document.activeElement;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     (
-      ref.current?.querySelector("input,textarea,select") || ref.current
+      ref.current?.querySelector<HTMLElement>("input,textarea,select") || ref.current
     )?.focus();
-    const key = (e) => {
+    const key = (e: KeyboardEvent): void => {
       if (e.key === "Escape") onClose();
       if (e.key === "Tab") {
         const focusable = [
-          ...ref.current.querySelectorAll(
+          ...(ref.current?.querySelectorAll<HTMLElement>(
             "button,input,select,textarea,a[href]",
-          ),
-        ].filter((x) => !x.disabled);
+          ) || []),
+        ].filter((x) => !("disabled" in x && (x as HTMLButtonElement).disabled));
         if (!focusable.length) {
           e.preventDefault();
           return;
@@ -119,10 +208,10 @@ export function Dialog({ title, children, onClose, footer = null }) {
           last = focusable.at(-1);
         if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
-          last.focus();
+          last?.focus();
         } else if (!e.shiftKey && document.activeElement === last) {
           e.preventDefault();
-          first.focus();
+          first?.focus();
         }
       }
     };
@@ -162,10 +251,10 @@ export function Dialog({ title, children, onClose, footer = null }) {
     </div>
   );
 }
-const prefersReducedMotion = () =>
+const prefersReducedMotion = (): boolean =>
   !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-function Highlighted({ text, query }) {
+function Highlighted({ text, query }: { text: string; query: string }): React.ReactNode {
   const index = query ? text.toLowerCase().indexOf(query) : -1;
   if (index < 0) return text;
   return (
@@ -177,8 +266,8 @@ function Highlighted({ text, query }) {
   );
 }
 
-function clippingRects(node) {
-  const rects = [];
+function clippingRects(node: HTMLElement): RectBounds[] {
+  const rects: RectBounds[] = [];
   for (
     let el = node.parentElement;
     el && el !== document.body && el !== document.documentElement;
@@ -190,7 +279,7 @@ function clippingRects(node) {
   return rects;
 }
 
-function visibleViewport() {
+function visibleViewport(): RectBounds {
   const v = window.visualViewport;
   const top = v?.offsetTop ?? 0;
   const left = v?.offsetLeft ?? 0;
@@ -207,9 +296,9 @@ function visibleViewport() {
  * containers with `container-type` or overflow clipping cannot trap it, and it
  * stays mounted while `open` flips to false to play the closing transition.
  */
-export function SelectMenu(props) {
+export function SelectMenu(props: SelectMenuProps): React.JSX.Element | null {
   const { open = true } = props;
-  const [present, setPresent] = React.useState(open);
+  const [present, setPresent] = React.useState<boolean>(open);
   if (open && !present) setPresent(true);
   if (!present) return null;
   return (
@@ -230,31 +319,34 @@ function SelectPopover({
   multiple = false,
   actions = [],
   emptyText = "没有匹配的选项",
-}) {
+}: SelectPopoverProps): React.JSX.Element {
   const id = React.useId();
-  const root = useRef(null);
-  const search = useRef(null);
-  const body = useRef(null);
-  const list = useRef(null);
-  const highlight = useRef(null);
-  const rows = useRef([]);
-  const side = useRef(null);
-  const slide = useRef(false);
-  const reveal = useRef(true);
-  const applied = useRef("");
-  const frame = useRef(0);
-  const closing = useRef(null);
-  const [query, setQuery] = React.useState("");
+  const root = useRef<HTMLDivElement | null>(null);
+  const search = useRef<HTMLElement | null>(null);
+  const body = useRef<HTMLDivElement | null>(null);
+  const list = useRef<HTMLDivElement | null>(null);
+  const highlight = useRef<HTMLSpanElement | null>(null);
+  const rows = useRef<Array<HTMLButtonElement | null>>([]);
+  const side = useRef<MenuSide | null>(null);
+  const slide = useRef<boolean>(false);
+  const reveal = useRef<boolean>(true);
+  const applied = useRef<string>("");
+  const frame = useRef<number>(0);
+  const closing = useRef<Animation | null>(null);
+  const [query, setQuery] = React.useState<string>("");
   const needle = query.trim().toLowerCase();
   const visible = options.filter(
     (o) => !needle || `${o.label} ${o.id}`.toLowerCase().includes(needle),
   );
-  const items = [
+  const items: SelectPopoverItem[] = [
     ...visible.map((option) => ({ key: `o:${option.id}`, option })),
     ...actions.map((action) => ({ key: `a:${action.id}`, action })),
   ];
-  const isSelected = (option) => multiple ? value?.includes(option.id) : option.id === value;
-  const [active, setActive] = React.useState(() =>
+  const isSelected = (option: SelectOption): boolean =>
+    multiple
+      ? Array.isArray(value) && value.includes(option.id)
+      : option.id === value;
+  const [active, setActive] = React.useState<number>(() =>
     Math.max(
       0,
       visible.findIndex(isSelected),
@@ -262,24 +354,32 @@ function SelectPopover({
   );
   const current = Math.min(active, items.length - 1);
   rows.current.length = items.length;
-  const latest = useRef();
+  const latest = useRef<LatestPopoverState>({
+    onClose,
+    onSelect,
+    anchorRef,
+    open,
+    query: needle,
+  });
   latest.current = { onClose, onSelect, anchorRef, open, query: needle };
 
-  const dismiss = (restoreFocus) => {
+  const dismiss = (restoreFocus: boolean): void => {
     latest.current.onClose();
     if (restoreFocus) anchorRef?.current?.focus({ preventScroll: true });
   };
-  const choose = (item) => {
+  const choose = (item: SelectPopoverItem | undefined): void => {
     if (!item || !open) return;
     if (item.action) {
       onClose();
       item.action.onSelect?.();
       return;
     }
-    onSelect(item.option.id);
-    if (!multiple) onClose();
+    if (item.option) {
+      onSelect(item.option.id);
+      if (!multiple) onClose();
+    }
   };
-  const moveTo = (index) => {
+  const moveTo = (index: number): void => {
     if (!items.length) return;
     slide.current = true;
     reveal.current = true;
@@ -287,14 +387,14 @@ function SelectPopover({
   };
 
   const positionHighlight = React.useCallback(
-    (animate) => {
+    (animate: boolean): void => {
       const hl = highlight.current;
       const row = rows.current[current];
       if (!hl || !body.current) return;
       let next = "hidden";
       let top = 0;
       let bottom = 0;
-      let box;
+      let box: DOMRect;
       if (row) {
         box = body.current.getBoundingClientRect();
         const rect = row.getBoundingClientRect();
@@ -329,25 +429,27 @@ function SelectPopover({
   );
   latest.current.positionHighlight = positionHighlight;
 
-  const place = React.useCallback((keepSide, instant) => {
+  const place = React.useCallback((keepSide: boolean, instant: boolean): void => {
     const el = root.current;
     const anchor = latest.current.anchorRef?.current;
-    if (!el || !anchor || !latest.current.open) return;
+    const bodyEl = body.current;
+    const listEl = list.current;
+    if (!el || !anchor || !bodyEl || !listEl || !latest.current.open) return;
     const bounds = availableBounds(visibleViewport(), clippingRects(anchor));
     const rect = anchor.getBoundingClientRect();
     if (!anchorVisible(rect, bounds)) {
       latest.current.onClose();
       return;
     }
-    const pad = getComputedStyle(body.current);
+    const pad = getComputedStyle(bodyEl);
+    const lastChild =
+      bodyEl.lastElementChild instanceof HTMLElement ? bodyEl.lastElementChild : null;
     const natural =
       el.offsetHeight -
       el.clientHeight +
       (search.current?.offsetHeight ?? 0) +
-      list.current.scrollHeight +
-      (body.current.lastElementChild === list.current
-        ? 0
-        : body.current.lastElementChild.offsetHeight) +
+      listEl.scrollHeight +
+      (lastChild && lastChild !== listEl ? lastChild.offsetHeight : 0) +
       parseFloat(pad.paddingTop) +
       parseFloat(pad.paddingBottom);
     const p = placeMenu(
@@ -376,7 +478,7 @@ function SelectPopover({
     place(false, true);
     const el = root.current;
     if (searchable)
-      search.current?.querySelector("input")?.focus({ preventScroll: true });
+      search.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
     else el?.focus({ preventScroll: true });
     if (el && !prefersReducedMotion())
       el.animate(
@@ -391,7 +493,7 @@ function SelectPopover({
       );
   }, [place, searchable]);
 
-  const firstQuery = useRef(true);
+  const firstQuery = useRef<boolean>(true);
   React.useLayoutEffect(() => {
     if (firstQuery.current) {
       firstQuery.current = false;
@@ -445,25 +547,29 @@ function SelectPopover({
 
   useEffect(() => {
     if (!open) return;
-    const schedule = (event) => {
-      if (event?.type === "scroll" && root.current?.contains(event.target))
+    const schedule = (event?: Event): void => {
+      if (
+        event?.type === "scroll" &&
+        event.target instanceof Node &&
+        root.current?.contains(event.target)
+      )
         return;
       cancelAnimationFrame(frame.current);
       frame.current = requestAnimationFrame(() => {
         place(!!latest.current.query, true);
-        latest.current.positionHighlight(false);
+        latest.current.positionHighlight?.(false);
       });
     };
-    const pointer = (event) => {
+    const pointer = (event: PointerEvent): void => {
       const anchor = latest.current.anchorRef?.current;
       if (
-        root.current?.contains(event.target) ||
-        anchor?.contains(event.target)
+        event.target instanceof Node &&
+        (root.current?.contains(event.target) || anchor?.contains(event.target))
       )
         return;
       latest.current.onClose();
     };
-    const key = (event) => {
+    const key = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
@@ -494,7 +600,7 @@ function SelectPopover({
     };
   }, [open, place]);
 
-  const onKeyDown = (event) => {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       moveTo(current + (event.key === "ArrowDown" ? 1 : -1));
@@ -509,11 +615,11 @@ function SelectPopover({
     }
   };
 
-  const rowId = (index) => `${id}-row-${index}`;
-  const renderRow = (item, index) => {
+  const rowId = (index: number): string => `${id}-row-${index}`;
+  const renderRow = (item: SelectPopoverItem, index: number): React.JSX.Element => {
     const { option, action } = item;
     const selected = !!option && !!isSelected(option);
-    const icon = option ? option.icon : action.icon;
+    const icon = option ? option.icon : action?.icon;
     return (
       <button
         type="button"
@@ -542,7 +648,7 @@ function SelectPopover({
           {option ? (
             <Highlighted text={option.label} query={needle} />
           ) : (
-            action.label
+            action?.label
           )}
         </span>
         {option?.description ? (
@@ -571,7 +677,7 @@ function SelectPopover({
       onKeyDown={onKeyDown}
     >
       {searchable ? (
-        <label className="menu-search" ref={search}>
+        <label className="menu-search" ref={(el) => { search.current = el; }}>
           <HarnessIcon name="search" size={15} interactive={false} />
           <input
             placeholder={`搜索${label}`}
@@ -591,7 +697,7 @@ function SelectPopover({
           />
         </label>
       ) : (
-        <div className="menu-label" ref={search}>
+        <div className="menu-label" ref={(el) => { search.current = el; }}>
           {label}
         </div>
       )}
@@ -612,7 +718,7 @@ function SelectPopover({
         >
           {visible.length ? (
             items.slice(0, visible.length).flatMap((item, index) => {
-              const section = item.option.section;
+              const section = item.option?.section;
               if (!section || section === visible[index - 1]?.section)
                 return [renderRow(item, index)];
               return [

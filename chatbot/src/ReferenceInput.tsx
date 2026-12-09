@@ -135,6 +135,7 @@ export default forwardRef<ReferenceInputHandle, ReferenceInputProps>(function Re
   return (
     <>
       <MentionPicker
+        ref={picker}
         key={projectId}
         projectId={projectId}
         trigger={mention}
