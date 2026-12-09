@@ -1,3 +1,13 @@
+interface PlatformPublicURLView {
+  value?: string;
+  stored?: string;
+  envValue?: string;
+  source?: string;
+  warning?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 const platformPublicURLEndpoint = '/api/platform/public-url';
 
 // 平台管理 → 外部访问地址。这个地址会被平台写进发到站外的链接里：IM 的账号
@@ -6,7 +16,7 @@ const platformPublicURLEndpoint = '/api/platform/public-url';
 //
 // 「填入当前访问地址」取的是浏览器自己的 location.origin，不读也不信任服务端
 // 的 Host 头：这个值会被拼进带一次性 token 的绑定链接，可被伪造就是钓鱼面。
-function platformPublicURLHTML() {
+function platformPublicURLHTML(): string {
   return `
     <section class="platform-admin-main-card" id="platformPublicURLCard">
       <div class="platform-admin-head">
@@ -39,59 +49,59 @@ function platformPublicURLHTML() {
     </section>`;
 }
 
-async function loadPlatformPublicURL(host) {
+async function loadPlatformPublicURL(host: Element): Promise<void> {
   const card = host.querySelector('#platformPublicURLCard');
   if (!card) return;
-  const form = card.querySelector('form');
-  const field = form.elements.namedItem('value');
-  const current = card.querySelector('[data-public-url-current] .platform-admin-info');
-  const fill = card.querySelector('[data-public-url-fill]');
-  const clear = card.querySelector('[data-public-url-clear]');
-  const save = form.querySelector('button[type="submit"]');
+  const form = card.querySelector('form')!;
+  const field = form.elements.namedItem('value') as HTMLInputElement;
+  const current = card.querySelector<HTMLElement>('[data-public-url-current] .platform-admin-info')!;
+  const fill = card.querySelector<HTMLButtonElement>('[data-public-url-fill]')!;
+  const clear = card.querySelector<HTMLButtonElement>('[data-public-url-clear]')!;
+  const save = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
   let busy = false;
 
-  function sourceBadge(view) {
+  function sourceBadge(view: PlatformPublicURLView): string {
     if (view.source === 'settings') return `<span class="platform-source-badge source-default">${lfT('平台设置', 'Platform setting')}</span>`;
     if (view.source === 'env') return `<span class="platform-source-badge source-env">${lfT('环境变量', 'Environment')}</span>`;
     return `<span class="platform-source-badge source-builtin">${lfT('未配置', 'Not configured')}</span>`;
   }
 
-  function render(view) {
-    const lines = [`<strong>${view.value ? escapeHTML(view.value) : lfT('未配置，IM 绑定链接和确认链接都生成不了', 'Not configured: chat binding and confirmation links cannot be built')}</strong>`, sourceBadge(view)];
+  function render(view: PlatformPublicURLView): void {
+    const outLines = [`<strong>${view.value ? escapeHTML(view.value) : lfT('未配置，IM 绑定链接和确认链接都生成不了', 'Not configured: chat binding and confirmation links cannot be built')}</strong>`, sourceBadge(view)];
     // 页面设置优先于环境变量，所以被盖掉的那个要讲清楚，不然运维会以为改了没生效。
     if (view.source === 'settings' && view.envValue && view.envValue !== view.value) {
-      lines.push(`<small>${lfT('环境变量 AGENTFLOW_PUBLIC_URL 当前是', 'AGENTFLOW_PUBLIC_URL is currently')} <code>${escapeHTML(view.envValue)}</code>${lfT('，已被这里的设置覆盖。', ', overridden by this setting.')}</small>`);
+      outLines.push(`<small>${lfT('环境变量 AGENTFLOW_PUBLIC_URL 当前是', 'AGENTFLOW_PUBLIC_URL is currently')} <code>${escapeHTML(view.envValue)}</code>${lfT('，已被这里的设置覆盖。', ', overridden by this setting.')}</small>`);
     }
     if (view.source === 'env') {
-      lines.push(`<small>${lfT('来自部署时的环境变量；在这里保存会覆盖它。', 'From the deployment environment; saving here overrides it.')}</small>`);
+      outLines.push(`<small>${lfT('来自部署时的环境变量；在这里保存会覆盖它。', 'From the deployment environment; saving here overrides it.')}</small>`);
     }
-    if (view.warning) lines.push(`<small class="bot-record-error">${escapeHTML(view.warning)}</small>`);
-    if (view.updatedBy) lines.push(`<small>${lfT('最后修改', 'Last changed by')}：${escapeHTML(view.updatedBy)}${view.updatedAt ? ` · ${escapeHTML(new Date(view.updatedAt).toLocaleString())}` : ''}</small>`);
-    current.innerHTML = lines.join('');
+    if (view.warning) outLines.push(`<small class="bot-record-error">${escapeHTML(view.warning)}</small>`);
+    if (view.updatedBy) outLines.push(`<small>${lfT('最后修改', 'Last changed by')}：${escapeHTML(view.updatedBy)}${view.updatedAt ? ` · ${escapeHTML(new Date(view.updatedAt).toLocaleString())}` : ''}</small>`);
+    current.innerHTML = outLines.join('');
     field.value = view.stored || '';
     field.placeholder = view.envValue || 'https://loopforge.example.com';
     clear.hidden = !view.stored;
   }
 
-  async function change(action) {
+  async function change(action: () => Promise<PlatformPublicURLView>): Promise<void> {
     if (busy) return;
     busy = true;
-    [save, clear, fill].forEach(button => { button.disabled = true; });
+    [save, clear, fill].forEach((button) => { button.disabled = true; });
     try {
       render(await action());
     } catch (error) {
-      toast(error.message, 'err');
+      toast(error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? ''), 'err');
     } finally {
-      [save, clear, fill].forEach(button => { button.disabled = false; });
+      [save, clear, fill].forEach((button) => { button.disabled = false; });
       busy = false;
     }
   }
 
   fill.onclick = () => { field.value = location.origin; field.focus(); };
-  form.onsubmit = event => {
+  form.onsubmit = (event: SubmitEvent) => {
     event.preventDefault();
-    change(async () => {
-      const view = await api(platformPublicURLEndpoint, {method: 'PUT', body: JSON.stringify({value: field.value.trim()})});
+    void change(async () => {
+      const view = await api<PlatformPublicURLView>(platformPublicURLEndpoint, { method: 'PUT', body: JSON.stringify({ value: field.value.trim() }) });
       toast(view.warning || lfT('外部访问地址已保存', 'Public address saved'), view.warning ? 'err' : 'ok');
       return view;
     });
@@ -107,17 +117,20 @@ async function loadPlatformPublicURL(host) {
       danger: true,
     }) || !card.isConnected || clear.hidden) return;
     return change(async () => {
-      const view = await api(platformPublicURLEndpoint, {method: 'DELETE'});
-      toast(view.source === 'env'
-        ? lfT('已清除，改回使用环境变量', 'Cleared. The environment address now applies')
-        : lfT('已清除，外部访问地址未配置', 'Cleared. No public address is configured'), 'ok');
+      const view = await api<PlatformPublicURLView>(platformPublicURLEndpoint, { method: 'DELETE' });
+      toast(
+        view.source === 'env'
+          ? lfT('已清除，改回使用环境变量', 'Cleared. The environment address now applies')
+          : lfT('已清除，外部访问地址未配置', 'Cleared. No public address is configured'),
+        'ok',
+      );
       return view;
     });
   };
 
   try {
-    render(await api(platformPublicURLEndpoint, {silent: true}));
+    render(await api<PlatformPublicURLView>(platformPublicURLEndpoint, { silent: true }));
   } catch (error) {
-    current.innerHTML = `<small class="bot-record-error">${escapeHTML(error.message)}</small>`;
+    current.innerHTML = `<small class="bot-record-error">${escapeHTML(error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? ''))}</small>`;
   }
 }

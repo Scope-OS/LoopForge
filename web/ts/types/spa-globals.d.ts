@@ -148,6 +148,8 @@ interface UserRecord {
   chineseName?: string;
   isGuest?: boolean;
   isPlatformAdmin?: boolean;
+  gitHubCredentialConfigured?: boolean;
+  gitSshKeyConfigured?: boolean;
   [key: string]: unknown;
 }
 
@@ -155,9 +157,11 @@ interface IssueRecord {
   id: string;
   title?: string;
   projectId?: string;
+  source?: string;
   assigneeUserId?: number | string;
   assigneeId?: string;
   assigneeType?: string;
+  deletionRequiresForce?: boolean;
   [key: string]: unknown;
 }
 
@@ -274,7 +278,6 @@ interface AppState {
   obsCrossProject: unknown;
   drawerOpen: boolean;
   issueDetailTab: string;
-  issueDetailData: unknown;
   propTab: string;
   uiScroll: {
     runId: string;
@@ -299,8 +302,10 @@ interface AppState {
   issueSelection: Set<string>;
   issueSelectionScope: string;
   issueBulkDeleting: boolean;
-  issueBulkDeleteProgress: unknown;
-  issueBulkDeleteResult: unknown;
+  issueBulkDeleteProgress: { completed: number; total: number } | null;
+  issueBulkDeleteResult: { deleted: number; failures: Array<{ id: string; title?: string; message: string }> } | null;
+  issueDetailData: { issue?: IssueRecord | null; [key: string]: unknown } | null;
+  gitTokenVerify?: unknown;
   listPages: Record<string, number>;
   revisionKind?: string | null;
   revisionEntity?: string | null;
@@ -526,3 +531,24 @@ declare function createConversationSandbox(projectId?: string): Promise<unknown>
 declare function openScheduleExecutions(jobId: string): void;
 declare function renderScheduleJobs(): void;
 declare function openIssueDetail(issueId: string): void;
+declare function notifyCredentialsChanged(): void;
+declare var credentialWizard: { kind?: string } | null | undefined;
+declare function renderCredentialPanel(): void;
+declare function issueCanDelete(issue: IssueRecord | null | undefined): boolean;
+declare function issueDeletionBlock(issue: IssueRecord): { reason: string };
+declare function issueDeletionContextHTML(issue: IssueRecord): string;
+declare function bindIssueDeletionContext(host: Element): void;
+declare function filteredIssues(): IssueRecord[];
+declare function issueDeletionWarning(force: boolean, external: boolean): string;
+declare function issueDeletePath(id: string, force: boolean): string;
+declare function invalidateIssueSnapshots(): void;
+declare function refreshRuns(silent?: boolean, fromSwitch?: boolean): Promise<unknown> | void;
+declare function setPlatformTabCount(host: Element, tab: string, count: number): void;
+declare function repoDrawerOpen(): boolean;
+declare function syncRepoDrawerDetect(): void;
+declare function renderRepositoryCredentialHint(): void;
+declare function credentialGlyph(name: string, size?: number): string;
+declare function credentialFieldHTML(opts: { label: string; name: string; type?: string; multiline?: boolean; placeholder?: string; hint?: string | null }): string;
+declare function credentialUser(): UserRecord;
+declare function renderCredentialGitGroup(): void;
+declare function hydrateCredentialIcons(root?: ParentNode | null): void;

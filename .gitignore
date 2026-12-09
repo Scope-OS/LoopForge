@@ -44,6 +44,11 @@ web/native-chat/
 /web/app/knowledge-refs.js
 /web/app.js
 /web/app/start.js
+/web/app/platform-public-url.js
+/web/app/github-connect.js
+/web/app/issue-bulk-delete.js
+/web/app/platform-ssh-hosts.js
+/web/app/git-ssh-keys.js
 __pycache__/
 *.pyc
 .venv/
