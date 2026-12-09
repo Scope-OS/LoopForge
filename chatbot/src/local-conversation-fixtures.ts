@@ -1,4 +1,55 @@
-const conversations = [
+export interface LocalConversationUser {
+  id?: string | number | null;
+  chineseName?: string | null;
+  loginName?: string | null;
+}
+
+export interface LocalActivityItem {
+  kind: "status";
+  text: string;
+  at: string;
+}
+
+export interface LocalConversationMessage {
+  role: "user" | "assistant";
+  content: string;
+  createdAt: string;
+  authorId?: string | number;
+  authorName?: string;
+  activity?: LocalActivityItem[];
+}
+
+export interface LocalConversationParticipant {
+  id: string | number;
+  name: string;
+}
+
+export interface LocalConversation {
+  id: string;
+  local: true;
+  title: string;
+  userId: string | number;
+  projectId: string;
+  model: string;
+  archived: boolean;
+  readOnly: boolean;
+  participants: LocalConversationParticipant[];
+  generationStatus: "completed";
+  createdAt: string;
+  updatedAt: string;
+  messages: LocalConversationMessage[];
+}
+
+type LocalFixtureMessage = readonly ["user" | "assistant", string];
+
+interface LocalConversationFixture {
+  id: string;
+  title: string;
+  steps?: string[];
+  messages: LocalFixtureMessage[];
+}
+
+const conversations: LocalConversationFixture[] = [
   {
     id: "home",
     title: "把工作台首页打磨得更顺手",
@@ -125,7 +176,10 @@ const conversations = [
   },
 ];
 
-export function createLocalConversations(user, model) {
+export function createLocalConversations(
+  user?: LocalConversationUser | null,
+  model?: string | null,
+): LocalConversation[] {
   const now = Date.now();
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
@@ -160,7 +214,7 @@ export function createLocalConversations(user, model) {
         ...(role === "user" ? { authorId: userId, authorName } : {}),
         ...(role === "assistant" && messageIndex === 1 && fixture.steps ? {
           activity: fixture.steps.map((text, stepIndex) => ({
-            kind: "status",
+            kind: "status" as const,
             text,
             at: new Date(created + gap * (0.2 + stepIndex * 0.2)).toISOString(),
           })),

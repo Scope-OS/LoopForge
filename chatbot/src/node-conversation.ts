@@ -1,13 +1,137 @@
-export function nodeConversationItems(
-  events,
-  artifacts,
-  node,
-  { hasMore = false } = {},
-) {
+export interface NodeEventSource {
+  adapter?: string;
+  protocol?: string;
+}
+
+export interface NodeEventTool {
+  callId?: string;
+  name?: string;
+  operation?: string;
+  command?: string;
+  success?: boolean;
+}
+
+export interface NodeEventAttributes {
+  artifactId?: string;
+  tool?: string;
+}
+
+export interface NodeEventContext {
+  attempt?: number;
+}
+
+export interface NodeConversationEvent {
+  id?: string;
+  sequence?: number;
+  category: string;
+  name?: string;
+  message?: string;
+  timestamp?: string;
+  startedAt?: string;
+  request?: string;
+  phase?: string;
+  level?: string;
+  source?: NodeEventSource;
+  tool?: NodeEventTool;
+  attributes?: NodeEventAttributes;
+  context?: NodeEventContext;
+}
+
+export interface NodeArtifact {
+  id: string;
+  nodeId?: string;
+  name?: string;
+  path?: string;
+  attempt?: number;
+}
+
+export interface NodeConversationNode {
+  nodeId?: string;
+  output?: string | null;
+}
+
+export interface NodeConversationOptions {
+  hasMore?: boolean;
+}
+
+export interface NodeArtifactItem<A extends NodeArtifact = NodeArtifact> {
+  type: "artifact";
+  artifact: A;
+  key: string;
+}
+
+export interface NodeReplyItem {
+  type: "reply";
+  message: string;
+  at?: string;
+  key: string;
+}
+
+export interface NodeActivityItem {
+  type: "activity";
+  event: NodeConversationEvent;
+  key: string;
+}
+
+export type NodeConversationItem<A extends NodeArtifact = NodeArtifact> =
+  | NodeArtifactItem<A>
+  | NodeReplyItem
+  | NodeActivityItem;
+
+export interface NodeThinkingStep {
+  id: string;
+  kind: "thinking";
+  text?: string;
+  finishedAt?: string;
+}
+
+export interface NodeToolStep {
+  id: string;
+  kind: "tool";
+  tool: string;
+  detail: string;
+  output?: string;
+  startedAt?: string;
+  finishedAt?: string | null;
+  failed: boolean;
+}
+
+export type NodeActivityStep = NodeThinkingStep | NodeToolStep;
+
+export interface NodeActivityTraceItem {
+  type: "trace";
+  key: string;
+  steps: NodeActivityStep[];
+  startedAt?: string;
+  finishedAt?: string;
+  live?: boolean;
+}
+
+interface BuildingTraceItem extends NodeActivityTraceItem {
+  events?: NodeConversationEvent[];
+}
+
+export type GroupedNodeItem<A extends NodeArtifact = NodeArtifact> =
+  | NodeArtifactItem<A>
+  | NodeReplyItem
+  | NodeActivityTraceItem;
+
+export interface GroupNodeActivityOptions {
+  live?: boolean;
+}
+
+const STREAM_ADAPTERS = new Set(["anthropic-stream-v1", "codex-jsonl-v1"]);
+
+export function nodeConversationItems<A extends NodeArtifact = NodeArtifact>(
+  events: ReadonlyArray<NodeConversationEvent>,
+  artifacts: ReadonlyArray<A>,
+  node: NodeConversationNode,
+  { hasMore = false }: NodeConversationOptions = {},
+): NodeConversationItem<A>[] {
   const files = artifacts.filter((a) => a.nodeId === node.nodeId);
-  const used = new Set();
-  const items = [];
-  const calls = new Map();
+  const used = new Set<string>();
+  const items: NodeConversationItem<A>[] = [];
+  const calls = new Map<string, NodeActivityItem>();
   let finalOutput = false;
   for (const event of events) {
     if (event.category === "artifact" && event.name === "artifact.published") {
@@ -52,19 +176,17 @@ export function nodeConversationItems(
           events.some(
             (e) =>
               e.category === "tool" &&
-              ["anthropic-stream-v1", "codex-jsonl-v1"].includes(
-                e.source?.adapter,
-              ) &&
+              STREAM_ADAPTERS.has(e.source?.adapter ?? "") &&
               e.tool?.callId,
           )
         )
           continue;
       }
-      const call = event.category === "tool" && event.tool?.callId;
-      if (call && calls.has(call)) {
-        const item = calls.get(call);
-        const previous = item.event;
-        item.event = {
+      const call = event.category === "tool" ? event.tool?.callId : undefined;
+      const existing = call ? calls.get(call) : undefined;
+      if (existing) {
+        const previous = existing.event;
+        existing.event = {
           ...previous,
           ...event,
           tool: { ...previous.tool, ...event.tool },
@@ -72,7 +194,7 @@ export function nodeConversationItems(
           startedAt: previous.startedAt || previous.timestamp,
         };
       } else {
-        const item = {
+        const item: NodeActivityItem = {
           type: "activity",
           event,
           key: `event-${event.id || event.sequence}`,
@@ -96,7 +218,7 @@ export function nodeConversationItems(
   return items;
 }
 
-function isToolCompletion(result, name) {
+function isToolCompletion(result: string, name: string): boolean {
   // Older Codex runs store the entire shell command in the tool name.
   return (
     result.length >= name.length &&
@@ -107,7 +229,7 @@ function isToolCompletion(result, name) {
 
 // Adapt one executor event to the chatbot's activity step so LOOP nodes share
 // the Codex-style rows ("已运行 pwd", "已读取 SKILL.md", "已思考 …").
-export function nodeActivityStep(event) {
+export function nodeActivityStep(event: NodeConversationEvent): NodeActivityStep {
   const id = `event-${event.id || event.sequence}`;
   const failed = event.tool?.success === false || event.level === "error";
   if (event.category === "reasoning")
@@ -117,16 +239,16 @@ export function nodeActivityStep(event) {
       id,
       kind: "tool",
       tool: "verification",
-      detail: event.message,
+      detail: event.message || "",
       startedAt: event.timestamp,
       finishedAt: event.timestamp,
       failed,
     };
   const name =
-    event.tool?.name || event.attributes?.tool || event.message.split(/\s/)[0];
+    event.tool?.name || event.attributes?.tool || (event.message || "").split(/\s/)[0];
   const shellCommand = event.tool?.operation === "command_execution";
   const legacyCommand =
-    shellCommand && !event.tool.command && name !== "Shell" ? name : "";
+    shellCommand && !event.tool?.command && name !== "Shell" ? name : "";
   const call = (event.request || event.message || "").trim();
   const detail = call.startsWith(name) ? call.slice(name.length).trim() : call;
   const done = event.phase
@@ -150,27 +272,34 @@ export function nodeActivityStep(event) {
 
 // Fold consecutive executor activity between replies into one trace, like a
 // Codex turn. Only the trailing trace of a running node stays live.
-export function groupNodeActivity(items, { live = false } = {}) {
-  const out = [];
+export function groupNodeActivity<A extends NodeArtifact = NodeArtifact>(
+  items: ReadonlyArray<NodeConversationItem<A>>,
+  { live = false }: GroupNodeActivityOptions = {},
+): GroupedNodeItem<A>[] {
+  const out: Array<NodeArtifactItem<A> | NodeReplyItem | BuildingTraceItem> = [];
   for (const item of items) {
     if (item.type !== "activity") {
       out.push(item);
       continue;
     }
-    let trace = out.at(-1);
-    if (trace?.type !== "trace") {
+    const lastOut = out.at(-1);
+    let trace: BuildingTraceItem;
+    if (lastOut?.type === "trace") {
+      trace = lastOut;
+    } else {
       trace = { type: "trace", key: `trace-${item.key}`, steps: [], events: [] };
       out.push(trace);
     }
     trace.steps.push(nodeActivityStep(item.event));
-    trace.events.push(item.event);
+    trace.events?.push(item.event);
   }
   out.forEach((item, index) => {
-    if (item.type !== "trace") return;
+    if (item.type !== "trace" || !item.events?.length) return;
     const first = item.events[0];
-    const last = item.events.at(-1);
+    const last = item.events[item.events.length - 1];
+    const next = out[index + 1];
     item.startedAt = first.startedAt || first.timestamp;
-    item.finishedAt = out[index + 1]?.at || last.timestamp;
+    item.finishedAt = (next?.type === "reply" ? next.at : undefined) || last.timestamp;
     item.live = live && index === out.length - 1;
     delete item.events;
   });
