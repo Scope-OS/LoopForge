@@ -1,7 +1,52 @@
 // LOOP 维度 RSI 工作台：首页按 LOOP 展示状态/偏好/核心指标/开关；详情页展示核心指标、版本与灰度趋势、本次修改与问题。
 // 视觉令牌与图标沿用 Harness UI（MIT），见 harness-ui-LICENSE.txt。
 
-const EVO_SOP_PREFS = [
+interface EvoSOPPrefCopy {
+  label: string;
+  short: string;
+  desc: string;
+}
+
+interface EvoSOPPrefDef extends EvoSOPPrefCopy {
+  key: string;
+  en: EvoSOPPrefCopy;
+}
+
+interface EvoSOPMetricDef {
+  key: string;
+  label: string;
+  labelEn: string;
+  higherBetter: boolean;
+  format: (v: number | null | undefined) => string;
+  unit: string;
+}
+
+interface EvoSOPPrefTarget {
+  workflowId: string;
+  enabled: boolean;
+  preferences: string[];
+  batchSize: number;
+  model: string;
+  modelMode: string;
+}
+
+interface EvoSOPAssertTarget {
+  workflowId: string;
+  assertions: EvoSOPAssertion[];
+  candidates: EvoSOPAssertionCandidate[];
+  prompt: string;
+  busy: boolean;
+  saving: boolean;
+  error: string;
+}
+
+interface EvoSOPSplitCell {
+  kind: string;
+  no: number | string;
+  text: string;
+}
+
+const EVO_SOP_PREFS: EvoSOPPrefDef[] = [
   { key: 'tokens', label: '减少 Token', short: '省 Token', desc: '压缩冗余上下文、重复调研与无效输出',
     en: { label: 'Reduce tokens', short: 'Fewer tokens', desc: 'Trim redundant context, repeated research and unproductive output' } },
   { key: 'tools', label: '减少工具调用', short: '省工具', desc: '减少同一工具高频重复调用与报错重试',
@@ -11,11 +56,11 @@ const EVO_SOP_PREFS = [
   { key: 'clean', label: '提高一次成功率', short: '一次成功', desc: '降低失败与打回返工，提升一次通过率',
     en: { label: 'Improve first-pass success', short: 'First-pass success', desc: 'Reduce failures and send-backs to raise the first-pass rate' } },
 ];
-const EVO_SOP_PREF_MAP = Object.fromEntries(EVO_SOP_PREFS.map(p => [p.key, p]));
+const EVO_SOP_PREF_MAP: Record<string, EvoSOPPrefDef> = Object.fromEntries(EVO_SOP_PREFS.map(p => [p.key, p]));
 // A preference's label, short name or description in the page language. Composite
 // strings (priority chains, aria-labels) are built from these, so they never
 // reach the fragment translator half Chinese.
-function evoSOPPrefText(key, field = 'label') {
+function evoSOPPrefText(key: string, field: keyof EvoSOPPrefCopy = 'label'): string {
   const p = EVO_SOP_PREF_MAP[key];
   return p ? lfT(p[field], p.en[field]) : key;
 }
@@ -25,13 +70,13 @@ const EVO_SOP_PREF_PRESETS = [
   { id: 'quality', label: '求稳定', labelEn: 'Stability', prefs: ['clean', 'tokens'] },
 ];
 const EVO_SOP_BATCH_PRESETS = [5, 10, 15, 20, 30];
-const EVO_SOP_STAGES = {
+const EVO_SOP_STAGES: Record<string, [string, string]> = {
   monitor: ['监测中', ''],
   optimize: ['优化中', 'warn'],
   gray: ['灰度中', 'ok'],
   sleeping: ['休眠中', 'warn'],
 };
-const EVO_SOP_METRICS = [
+const EVO_SOP_METRICS: EvoSOPMetricDef[] = [
   { key: 'score', label: 'LOOP 评分', labelEn: 'LOOP score', higherBetter: true, format: v => v == null ? '—' : `${Math.round(v)}`, unit: '分' },
   { key: 'tokens', label: '平均 Token', labelEn: 'Avg tokens', higherBetter: false, format: v => evoSOPFormatTokens(v), unit: '' },
   { key: 'tools', label: '平均工具调用', labelEn: 'Avg tool calls', higherBetter: false, format: v => v == null ? '—' : `${evoSOPNum(v, 1)}`, unit: '次' },
@@ -39,7 +84,15 @@ const EVO_SOP_METRICS = [
   { key: 'clean', label: '一次成功率', labelEn: 'First-pass success rate', higherBetter: true, format: v => v == null ? '—' : `${Math.round(Number(v) * 100)}%`, unit: '' },
 ];
 
-const evoSOPState = {
+const evoSOPState: {
+  filter: string;
+  q: string;
+  mode: 'sop' | 'assets';
+  view: EvoSOPViewState | null;
+  prefTarget: EvoSOPPrefTarget | null;
+  assertTarget: EvoSOPAssertTarget | null;
+  busyIds: Set<string>;
+} = {
   filter: 'all',
   q: '',
   mode: 'sop', // 'sop' | 'assets'
@@ -49,13 +102,14 @@ const evoSOPState = {
   busyIds: new Set(),
 };
 
-function evoSOPNum(v, d = 1) {
+function evoSOPNum(v: number | null | undefined, d = 1): string {
+  if (v == null) return '—';
   const n = Number(v);
   if (!Number.isFinite(n)) return '—';
   return Number.isInteger(n) ? String(n) : n.toFixed(d);
 }
 
-function evoSOPFormatTokens(v) {
+function evoSOPFormatTokens(v: number | null | undefined): string {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return '—';
   if (n >= 1000000) return `${(n / 1000000).toFixed(2)}M`;
@@ -64,12 +118,12 @@ function evoSOPFormatTokens(v) {
 }
 
 // Budget usage is a count, so nothing used yet reads 0 rather than "no data".
-function evoSOPFormatUsedTokens(v) {
+function evoSOPFormatUsedTokens(v: number | null | undefined): string {
   const text = evoSOPFormatTokens(v);
   return text === '—' ? '0' : text;
 }
 
-function evoSOPFormatSec(v) {
+function evoSOPFormatSec(v: number | null | undefined): string {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return '—';
   if (n >= 60) {
@@ -80,19 +134,19 @@ function evoSOPFormatSec(v) {
   return `${evoSOPNum(n, 1)}s`;
 }
 
-function evoSOPMetricValue(metrics, key) {
-  if (!metrics || !(metrics.runs > 0)) return null;
+function evoSOPMetricValue(metrics: EvoSOPMetrics | null | undefined, key: string): number | null {
+  if (!metrics || !((metrics.runs || 0) > 0)) return null;
   switch (key) {
     case 'score': return metrics.score != null ? Number(metrics.score) : null;
-    case 'tokens': return metrics.avgTokens > 0 ? Number(metrics.avgTokens) : null;
-    case 'tools': return Number.isFinite(metrics.avgTools) ? Number(metrics.avgTools) : null;
-    case 'duration': return metrics.avgDuration > 0 ? Number(metrics.avgDuration) : null;
-    case 'clean': return Number.isFinite(metrics.cleanRate) ? Number(metrics.cleanRate) : null;
+    case 'tokens': return (metrics.avgTokens || 0) > 0 ? Number(metrics.avgTokens) : null;
+    case 'tools': return metrics.avgTools != null && Number.isFinite(metrics.avgTools) ? Number(metrics.avgTools) : null;
+    case 'duration': return (metrics.avgDuration || 0) > 0 ? Number(metrics.avgDuration) : null;
+    case 'clean': return metrics.cleanRate != null && Number.isFinite(metrics.cleanRate) ? Number(metrics.cleanRate) : null;
     default: return null;
   }
 }
 
-function evoSOPDeltaHTML(cur, prev, higherBetter, formatFn) {
+function evoSOPDeltaHTML(cur: number | null, prev: number | null, higherBetter: boolean, formatFn?: (diff: number, pct: number) => string): string {
   if (cur == null || prev == null || prev === 0) return '';
   const diff = cur - prev;
   if (Math.abs(diff) < 1e-6) return '<span class="evo-sop-delta flat">持平</span>';
@@ -103,9 +157,9 @@ function evoSOPDeltaHTML(cur, prev, higherBetter, formatFn) {
   return `<span class="evo-sop-delta ${improved ? 'good' : 'bad'}">${escapeHTML(text)}</span>`;
 }
 
-function evoSOPNormalizePrefs(prefs) {
-  const seen = new Set();
-  const out = [];
+function evoSOPNormalizePrefs(prefs?: string[] | null): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
   for (const raw of (Array.isArray(prefs) ? prefs : [])) {
     const k = String(raw || '').trim().toLowerCase();
     if (!EVO_SOP_PREF_MAP[k] || seen.has(k)) continue;
@@ -115,50 +169,52 @@ function evoSOPNormalizePrefs(prefs) {
   return out.length ? out : ['tokens'];
 }
 
-function evoSOPPrefsText(prefs) {
+function evoSOPPrefsText(prefs?: string[] | null): string {
   const list = evoSOPNormalizePrefs(prefs).map(k => evoSOPPrefText(k, 'short'));
   if (list.length <= 2) return list.join(' › ');
   return `${list[0]} › ${list[1]} +${list.length - 2}`;
 }
 
-function evoSOPPrefsTitle(prefs) {
+function evoSOPPrefsTitle(prefs?: string[] | null): string {
   return evoSOPNormalizePrefs(prefs).map((k, idx) => `P${idx + 1} ${evoSOPPrefText(k)}`).join(' > ');
 }
 
-function evoSOPStageBadge(stage) {
-  const [label, tone] = EVO_SOP_STAGES[stage] || ['监测中', ''];
+function evoSOPStageBadge(stage?: string): string {
+  const [label, tone] = (stage && EVO_SOP_STAGES[stage]) || ['监测中', ''];
   return kbBadge(escapeHTML(label), tone);
 }
 
-function evoSOPIsEnabledView() {
+function evoSOPIsEnabledView(): boolean {
   return Array.isArray(evo.overview?.sops) && evoSOPState.mode !== 'assets';
 }
 
 // ---------- 首页（LOOP 维度） ----------
 
-function evoSOPBudgetButtonHTML() {
-  const b = evo.overview?.budget || {};
-  const hasLimit = (Number(b.dailyTokenLimit) || 0) > 0 || (Number(b.monthlyTokenLimit) || 0) > 0;
+function evoSOPBudgetButtonHTML(): string {
+  const b: EvoSOPBudget = evo.overview?.budget || {};
+  const dailyLimit = Number(b.dailyTokenLimit) || 0;
+  const monthlyLimit = Number(b.monthlyTokenLimit) || 0;
+  const hasLimit = dailyLimit > 0 || monthlyLimit > 0;
   let label = 'Token 预算';
   if (b.exceeded) {
     label = '预算已达上限';
-  } else if (b.dailyTokenLimit > 0) {
-    const used = `${evoSOPFormatUsedTokens(b.dailyUsedTokens)}/${evoSOPFormatTokens(b.dailyTokenLimit)}`;
+  } else if (dailyLimit > 0) {
+    const used = `${evoSOPFormatUsedTokens(b.dailyUsedTokens)}/${evoSOPFormatTokens(dailyLimit)}`;
     label = lfT(`日预算 ${used}`, `Daily budget ${used}`);
-  } else if (b.monthlyTokenLimit > 0) {
-    const used = `${evoSOPFormatUsedTokens(b.monthlyUsedTokens)}/${evoSOPFormatTokens(b.monthlyTokenLimit)}`;
+  } else if (monthlyLimit > 0) {
+    const used = `${evoSOPFormatUsedTokens(b.monthlyUsedTokens)}/${evoSOPFormatTokens(monthlyLimit)}`;
     label = lfT(`月预算 ${used}`, `Monthly budget ${used}`);
   }
   const unlimited = lfT('不限', 'unlimited');
-  const day = `${evoSOPFormatUsedTokens(b.dailyUsedTokens)} / ${b.dailyTokenLimit > 0 ? evoSOPFormatTokens(b.dailyTokenLimit) : unlimited}`;
-  const month = `${evoSOPFormatUsedTokens(b.monthlyUsedTokens)} / ${b.monthlyTokenLimit > 0 ? evoSOPFormatTokens(b.monthlyTokenLimit) : unlimited}`;
+  const day = `${evoSOPFormatUsedTokens(b.dailyUsedTokens)} / ${dailyLimit > 0 ? evoSOPFormatTokens(dailyLimit) : unlimited}`;
+  const month = `${evoSOPFormatUsedTokens(b.monthlyUsedTokens)} / ${monthlyLimit > 0 ? evoSOPFormatTokens(monthlyLimit) : unlimited}`;
   const title = hasLimit
     ? lfT(`今日 ${day}；本月 ${month}`, `Today ${day}; this month ${month}`)
     : '设置项目每日和每月 RSI Token 预算（自动触发前预检）';
   return `<button type="button" class="kb-btn ${b.exceeded ? 'warn' : 'quiet'} small" data-evo-budget-open title="${escapeHTML(title)}">${escapeHTML(label)}</button>`;
 }
 
-function evoSOPBudgetBannerHTML() {
+function evoSOPBudgetBannerHTML(): string {
   const b = evo.overview?.budget;
   if (!b?.exceeded) return '';
   return `<div class="evo-sop-callout is-warn" role="status">
@@ -167,7 +223,7 @@ function evoSOPBudgetBannerHTML() {
   </div>`;
 }
 
-function evoSOPAutoGuardNoticeHTML() {
+function evoSOPAutoGuardNoticeHTML(): string {
   if (!evo.overview?.autoEnabled) return '';
   const missing = (evo.overview?.sops || []).filter(s => s.enabled && !s.autoReleaseAllowed && !(Number(s.assertionCount) > 0));
   if (!missing.length) return '';
@@ -176,7 +232,7 @@ function evoSOPAutoGuardNoticeHTML() {
   </div>`;
 }
 
-function evoSOPBudgetDialogHTML() {
+function evoSOPBudgetDialogHTML(): string {
   return `<dialog id="evoBudgetDialog" class="evo-sop-dialog" aria-labelledby="evoBudgetTitle">
     <form method="dialog" id="evoBudgetForm" class="evo-sop-dialog-card">
       <header class="evo-sop-dialog-head">
@@ -210,26 +266,30 @@ function evoSOPBudgetDialogHTML() {
   </dialog>`;
 }
 
-function evoSOPOpenBudgetDialog() {
-  const dlg = $('#evoBudgetDialog');
+function evoSOPOpenBudgetDialog(): void {
+  const dlg = $<HTMLDialogElement>('#evoBudgetDialog');
   if (!dlg) return;
   const b = evo.overview?.budget || {};
-  $('#evoBudgetDaily').value = String(Number(b.dailyTokenLimit) || 0);
-  $('#evoBudgetMonthly').value = String(Number(b.monthlyTokenLimit) || 0);
+  const dailyInput = $<HTMLInputElement>('#evoBudgetDaily');
+  if (dailyInput) dailyInput.value = String(Number(b.dailyTokenLimit) || 0);
+  const monthlyInput = $<HTMLInputElement>('#evoBudgetMonthly');
+  if (monthlyInput) monthlyInput.value = String(Number(b.monthlyTokenLimit) || 0);
   const dailyUsed = evoSOPFormatUsedTokens(b.dailyUsedTokens);
   const monthlyUsed = evoSOPFormatUsedTokens(b.monthlyUsedTokens);
-  $('#evoBudgetDailyUsed').textContent = lfT(`今日已用 ${dailyUsed}`, `Used today: ${dailyUsed}`);
-  $('#evoBudgetMonthlyUsed').textContent = lfT(`本月已用 ${monthlyUsed}`, `Used this month: ${monthlyUsed}`);
+  const dailyUsedEl = $('#evoBudgetDailyUsed');
+  if (dailyUsedEl) dailyUsedEl.textContent = lfT(`今日已用 ${dailyUsed}`, `Used today: ${dailyUsed}`);
+  const monthlyUsedEl = $('#evoBudgetMonthlyUsed');
+  if (monthlyUsedEl) monthlyUsedEl.textContent = lfT(`本月已用 ${monthlyUsed}`, `Used this month: ${monthlyUsed}`);
   if (typeof dlg.showModal === 'function') dlg.showModal();
   else dlg.setAttribute('open', '');
 }
 
-async function evoSOPSaveBudget(daily, monthly, btn) {
+async function evoSOPSaveBudget(daily: number, monthly: number, btn?: HTMLButtonElement | null): Promise<EvoSOPBudget | null> {
   const pid = evoProjectId();
   if (!pid) return null;
   if (btn) btn.disabled = true;
   try {
-    const saved = await api(`/api/evolution/budget?projectId=${encodeURIComponent(pid)}`, {
+    const saved = await api<EvoSOPBudget>(`/api/evolution/budget?projectId=${encodeURIComponent(pid)}`, {
       method: 'PUT',
       body: JSON.stringify({ projectId: pid, dailyTokenLimit: daily, monthlyTokenLimit: monthly }),
     });
@@ -240,14 +300,14 @@ async function evoSOPSaveBudget(daily, monthly, btn) {
     toast('项目 RSI 预算已更新', 'ok');
     return saved;
   } catch (err) {
-    toast(err.message, 'err');
+    toast((err as Error).message, 'err');
     return null;
   } finally {
     if (btn?.isConnected) btn.disabled = false;
   }
 }
 
-async function evoSOPWake(workflowId, btn) {
+async function evoSOPWake(workflowId: string, btn?: HTMLButtonElement | null): Promise<unknown> {
   const pid = evoProjectId();
   if (!pid || !workflowId || evoSOPState.busyIds.has(workflowId)) return null;
   evoSOPState.busyIds.add(workflowId);
@@ -261,15 +321,15 @@ async function evoSOPWake(workflowId, btn) {
     if (pid === evoProjectId()) {
       if (evoSOPState.view?.workflowId === workflowId) {
         await evoSOPLoadDetail(evoSOPState.view);
-      } else if (typeof evoLoad === 'function') {
-        await evoLoad(pid);
+      } else if (typeof window !== 'undefined' && typeof window.evoLoad === 'function') {
+        await window.evoLoad(pid);
       }
     }
     toast('已重新开启自动进化并重置休眠计数', 'ok');
     return saved;
   } catch (err) {
     evoSOPState.busyIds.delete(workflowId);
-    toast(err.message, 'err');
+    toast((err as Error).message, 'err');
     return null;
   } finally {
     evoSOPState.busyIds.delete(workflowId);
@@ -277,9 +337,9 @@ async function evoSOPWake(workflowId, btn) {
   }
 }
 
-function evoSOPHomeHTML() {
+function evoSOPHomeHTML(): string {
   const sops = evo.overview?.sops || [];
-  const counts = {
+  const counts: Record<string, number> = {
     all: sops.length,
     monitor: sops.filter(s => s.stage === 'monitor').length,
     optimize: sops.filter(s => s.stage === 'optimize').length,
@@ -287,7 +347,7 @@ function evoSOPHomeHTML() {
     sleeping: sops.filter(s => s.stage === 'sleeping').length,
   };
 
-  const filters = [
+  const filters: Array<[string, string, number]> = [
     ['all', '全部', counts.all],
     ['monitor', '监测中', counts.monitor],
     ['optimize', '优化中', counts.optimize],
@@ -319,7 +379,7 @@ function evoSOPHomeHTML() {
   </div>`;
 }
 
-function evoSOPListHTML(sops) {
+function evoSOPListHTML(sops: EvoSOPSummary[]): string {
   const q = evoSOPState.q.trim().toLowerCase();
   const filtered = sops.filter(s =>
     (evoSOPState.filter === 'all' || s.stage === evoSOPState.filter) &&
@@ -348,11 +408,11 @@ function evoSOPListHTML(sops) {
   return `${head}<div class="evo-sop-rows">${rows}</div>`;
 }
 
-function evoSOPRowHTML(s) {
+function evoSOPRowHTML(s: EvoSOPSummary): string {
   const m = s.latestMetrics || {};
   const busy = evoSOPState.busyIds.has(s.workflowId) ? ' disabled' : '';
   const score = m.score != null ? lfT(`${m.score} 分`, `${m.score} pts`) : '—';
-  const metricsHTML = m.runs > 0
+  const metricsHTML = (m.runs || 0) > 0
     ? `<span class="evo-sop-cell-metrics"><b>${escapeHTML(evoSOPFormatTokens(m.avgTokens))}</b><small>Token</small><i>·</i><b>${escapeHTML(evoSOPNum(m.avgTools, 1))}</b><small>工具</small><i>·</i><b class="is-score">${escapeHTML(score)}</b></span>`
     : '<span class="evo-muted">暂无运行数据</span>';
   return `<div class="evo-sop-row${s.enabled ? '' : ' is-paused'}" data-evo-sop-row="${escapeHTML(s.workflowId)}">
@@ -379,11 +439,11 @@ function evoSOPRowHTML(s) {
   </div>`;
 }
 
-function evoSOPUpdateList() {
+function evoSOPUpdateList(): void {
   const host = $('#evoSopListHost');
   if (!host) return;
   const sops = evo.overview?.sops || [];
-  const counts = {
+  const counts: Record<string, number> = {
     all: sops.length,
     monitor: sops.filter(s => s.stage === 'monitor').length,
     optimize: sops.filter(s => s.stage === 'optimize').length,
@@ -391,18 +451,18 @@ function evoSOPUpdateList() {
     sleeping: sops.filter(s => s.stage === 'sleeping').length,
   };
   host.innerHTML = evoSOPListHTML(sops);
-  $$('[data-evo-sop-filter]').forEach(btn => {
-    const key = btn.dataset.evoSopFilter;
+  $$<HTMLElement>('[data-evo-sop-filter]').forEach(btn => {
+    const key = btn.dataset.evoSopFilter || '';
     btn.setAttribute('aria-pressed', String(key === evoSOPState.filter));
     const badge = btn.querySelector('span');
     if (badge && Object.prototype.hasOwnProperty.call(counts, key)) badge.textContent = String(counts[key]);
   });
-  window.AgentFlowHarnessIcons?.hydrate(host);
+  window.AgentFlowHarnessIcons?.hydrate?.(host);
 }
 
 // ---------- 偏好、周期与专属模型设置弹窗 ----------
 
-function evoSOPPrefDialogHTML() {
+function evoSOPPrefDialogHTML(): string {
   return `<dialog id="evoSopPrefDialog" class="evo-sop-dialog" aria-labelledby="evoSopPrefTitle">
     <form method="dialog" id="evoSopPrefForm" class="evo-sop-dialog-card">
       <header class="evo-sop-dialog-head">
@@ -446,12 +506,12 @@ function evoSOPPrefDialogHTML() {
   </dialog>`;
 }
 
-function evoSOPPrefPresetMatches(presetPrefs, currentPrefs) {
+function evoSOPPrefPresetMatches(presetPrefs: string[], currentPrefs?: string[]): boolean {
   if (!Array.isArray(currentPrefs) || presetPrefs.length !== currentPrefs.length) return false;
   return presetPrefs.every((k, idx) => currentPrefs[idx] === k);
 }
 
-function evoSOPRenderPrefOptions() {
+function evoSOPRenderPrefOptions(): void {
   const target = evoSOPState.prefTarget;
   const opts = $('#evoSopPrefOptions');
   if (!target || !opts) return;
@@ -499,7 +559,7 @@ function evoSOPRenderPrefOptions() {
   opts.innerHTML = selectedHTML + unselectedHTML;
 }
 
-function evoSOPPrefToggle(key, checked) {
+function evoSOPPrefToggle(key: string, checked: boolean): void {
   const target = evoSOPState.prefTarget;
   if (!target || !EVO_SOP_PREF_MAP[key]) return;
   const list = (target.preferences || []).filter(k => k !== key && !!EVO_SOP_PREF_MAP[k]);
@@ -508,7 +568,7 @@ function evoSOPPrefToggle(key, checked) {
   evoSOPRenderPrefOptions();
 }
 
-function evoSOPPrefMove(key, delta) {
+function evoSOPPrefMove(key: string, delta: number): void {
   const target = evoSOPState.prefTarget;
   if (!target) return;
   const list = [...(target.preferences || [])];
@@ -520,7 +580,7 @@ function evoSOPPrefMove(key, delta) {
   evoSOPRenderPrefOptions();
 }
 
-function evoSOPPrefReorder(fromKey, toKey) {
+function evoSOPPrefReorder(fromKey: string, toKey: string): void {
   const target = evoSOPState.prefTarget;
   if (!target || !fromKey || !toKey || fromKey === toKey) return;
   const list = [...(target.preferences || [])];
@@ -533,7 +593,7 @@ function evoSOPPrefReorder(fromKey, toKey) {
   evoSOPRenderPrefOptions();
 }
 
-function evoSOPPrefApplyPreset(presetId) {
+function evoSOPPrefApplyPreset(presetId: string): void {
   const target = evoSOPState.prefTarget;
   const preset = EVO_SOP_PREF_PRESETS.find(p => p.id === presetId);
   if (!target || !preset) return;
@@ -541,12 +601,12 @@ function evoSOPPrefApplyPreset(presetId) {
   evoSOPRenderPrefOptions();
 }
 
-function evoSOPSyncPrefModelUI(mode, savedModel = '') {
+function evoSOPSyncPrefModelUI(mode: string, savedModel = ''): void {
   const custom = mode === 'custom';
   if (evoSOPState.prefTarget) evoSOPState.prefTarget.modelMode = custom ? 'custom' : 'default';
-  $$('[data-evo-sop-model-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.evoSopModelMode === (custom ? 'custom' : 'default'))));
+  $$<HTMLElement>('[data-evo-sop-model-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.evoSopModelMode === (custom ? 'custom' : 'default'))));
   const hint = $('#evoSopModelDefaultHint');
-  const host = $('#evoSopModelPickerHost');
+  const host = $<HTMLElement & { modelPickerReady?: Promise<void> | null }>('#evoSopModelPickerHost');
   if (hint) hint.hidden = custom;
   if (!host) return;
   host.hidden = !custom;
@@ -570,9 +630,9 @@ function evoSOPSyncPrefModelUI(mode, savedModel = '') {
   }
 }
 
-function evoSOPOpenPrefDialog(workflowId) {
+function evoSOPOpenPrefDialog(workflowId: string): void {
   const s = evoSOPFindSummary(workflowId);
-  const dlg = $('#evoSopPrefDialog');
+  const dlg = $<HTMLDialogElement>('#evoSopPrefDialog');
   if (!s || !dlg) return;
   const projectModel = evo.overview?.sopDetection?.model || '';
   const hasCustomModel = !!s.model && s.model !== projectModel;
@@ -581,17 +641,21 @@ function evoSOPOpenPrefDialog(workflowId) {
     enabled: !!s.enabled,
     preferences: evoSOPNormalizePrefs(s.preferences),
     batchSize: Number(s.batchSize) || 10,
-    model: hasCustomModel ? s.model : '',
+    model: hasCustomModel ? s.model! : '',
     modelMode: hasCustomModel ? 'custom' : 'default',
   };
   const name = s.workflowName || s.workflowId;
-  $('#evoSopPrefTitle').textContent = lfT(`${name} · 优化优先级`, `${name} · Optimization priorities`);
-  $('#evoSopPrefTitle').setAttribute('data-i18n-data', '');
+  const titleEl = $('#evoSopPrefTitle');
+  if (titleEl) {
+    titleEl.textContent = lfT(`${name} · 优化优先级`, `${name} · Optimization priorities`);
+    titleEl.setAttribute('data-i18n-data', '');
+  }
   evoSOPRenderPrefOptions();
   const presets = $('#evoSopBatchPresets');
-  presets.innerHTML = EVO_SOP_BATCH_PRESETS.map(n => `<button type="button" class="evo-sop-preset-btn" data-evo-sop-preset="${n}" aria-pressed="${evoSOPState.prefTarget.batchSize === n}">每 ${n} 次</button>`).join('');
-  $('#evoSopBatchCustom').value = String(evoSOPState.prefTarget.batchSize);
-  const host = $('#evoSopModelPickerHost');
+  if (presets) presets.innerHTML = EVO_SOP_BATCH_PRESETS.map(n => `<button type="button" class="evo-sop-preset-btn" data-evo-sop-preset="${n}" aria-pressed="${evoSOPState.prefTarget?.batchSize === n}">每 ${n} 次</button>`).join('');
+  const customInput = $<HTMLInputElement>('#evoSopBatchCustom');
+  if (customInput) customInput.value = String(evoSOPState.prefTarget.batchSize);
+  const host = $<HTMLElement & { modelPickerReady?: Promise<void> | null }>('#evoSopModelPickerHost');
   if (host) { delete host.dataset.bound; host.modelPickerReady = null; host.innerHTML = ''; }
   const hint = $('#evoSopModelDefaultHint');
   if (hint) hint.textContent = projectModel ? lfT(`跟随默认模型（当前：${projectModel}）。`, `Follows the default model (current: ${projectModel}).`) : '跟随项目/个人默认模型进行分析与优化。';
@@ -600,15 +664,15 @@ function evoSOPOpenPrefDialog(workflowId) {
   else dlg.setAttribute('open', '');
 }
 
-function evoSOPFindSummary(workflowId) {
+function evoSOPFindSummary(workflowId: string): EvoSOPSummary | EvoSOPDetail | null {
   if (evoSOPState.view?.detail?.workflowId === workflowId) return evoSOPState.view.detail;
   return (evo.overview?.sops || []).find(x => x.workflowId === workflowId) || null;
 }
 
-async function evoSOPSavePolicy(workflowId, patch, control) {
+async function evoSOPSavePolicy(workflowId: string, patch: { enabled?: boolean; preferences?: string[]; batchSize?: number; model?: string }, control?: HTMLButtonElement | HTMLInputElement | null): Promise<EvoSOPSummary | null> {
   const pid = evoProjectId();
   if (!pid || evoSOPState.busyIds.has(workflowId)) return null;
-  const cur = evoSOPFindSummary(workflowId) || { enabled: true, preferences: ['tokens'], batchSize: 10, model: '' };
+  const cur: Partial<EvoSOPSummary> = evoSOPFindSummary(workflowId) || { enabled: true, preferences: ['tokens'], batchSize: 10, model: '' };
   const body = {
     projectId: pid,
     enabled: patch.enabled !== undefined ? !!patch.enabled : !!cur.enabled,
@@ -619,7 +683,7 @@ async function evoSOPSavePolicy(workflowId, patch, control) {
   evoSOPState.busyIds.add(workflowId);
   if (control) control.disabled = true;
   try {
-    const saved = await api(`/api/evolution/sops/${encodeURIComponent(workflowId)}/policy`, {
+    const saved = await api<EvoSOPSummary>(`/api/evolution/sops/${encodeURIComponent(workflowId)}/policy`, {
       method: 'PUT',
       body: JSON.stringify(body),
     });
@@ -647,7 +711,7 @@ async function evoSOPSavePolicy(workflowId, patch, control) {
     return saved;
   } catch (err) {
     evoSOPState.busyIds.delete(workflowId);
-    toast(err.message, 'err');
+    toast((err as Error).message, 'err');
     if (pid === evoProjectId()) {
       if (evoSOPState.view?.workflowId === workflowId) evoSOPRenderDetail();
       else evoSOPUpdateList();
@@ -661,7 +725,7 @@ async function evoSOPSavePolicy(workflowId, patch, control) {
 
 // ---------- LOOP 详情页 ----------
 
-function evoCloseSOP(restore = false) {
+function evoCloseSOP(restore = false): void {
   evoSOPState.view = null;
   if (restore && evoActive()) {
     if (history.state?.evolutionFrom === '#/evolution') history.back();
@@ -670,15 +734,16 @@ function evoCloseSOP(restore = false) {
   }
 }
 
-function evoOpenSOP(workflowId, tab = 'trend', scope = 'versions', fromRoute = false) {
+function evoOpenSOP(workflowId: string, tab = 'trend', scope = 'versions', fromRoute = false): void {
   if (!fromRoute) {
     const hash = `#/evolution/sops/${encodeURIComponent(workflowId)}${tab && tab !== 'trend' ? `/${encodeURIComponent(tab)}` : ''}`;
-    return evoNavigate(hash);
+    evoNavigate(hash);
+    return;
   }
   evoCloseFinding(false);
   if (evoDrawerOwned()) evoDrawerClose();
   const prev = evoSOPState.view?.workflowId === workflowId ? evoSOPState.view : null;
-  const view = {
+  const view: EvoSOPViewState = {
     workflowId,
     tab: tab === 'change' ? 'change' : 'trend',
     scope: scope === 'gray' ? 'gray' : (prev?.scope || 'versions'),
@@ -694,37 +759,37 @@ function evoOpenSOP(workflowId, tab = 'trend', scope = 'versions', fromRoute = f
   evoSOPState.view = view;
   evoRenderOverviewHeader();
   evoSOPRenderDetail();
-  evoSOPLoadDetail(view);
+  void evoSOPLoadDetail(view);
 }
 
-async function evoSOPLoadDetail(view) {
+async function evoSOPLoadDetail(view: EvoSOPViewState): Promise<void> {
   const pid = evoProjectId();
   if (!pid || evoSOPState.view !== view) return;
   const seq = ++view.seq;
   view.loading = true;
   view.error = '';
   try {
-    const detail = await api(`/api/evolution/sops/${encodeURIComponent(view.workflowId)}?projectId=${encodeURIComponent(pid)}`, { silent: true });
+    const detail = await api<EvoSOPDetail>(`/api/evolution/sops/${encodeURIComponent(view.workflowId)}?projectId=${encodeURIComponent(pid)}`, { silent: true });
     if (evoSOPState.view !== view || view.seq !== seq || pid !== evoProjectId()) return;
     view.detail = detail;
     view.loading = false;
     if (detail.stage === 'optimize' || detail.stage === 'gray') view.actionNotice = null;
-    if (view.fileIndex >= (detail.changeFiles?.length || 0)) view.fileIndex = 0;
+    if ((view.fileIndex || 0) >= (detail.changeFiles?.length || 0)) view.fileIndex = 0;
     evoSOPRenderDetail();
   } catch (err) {
     if (evoSOPState.view !== view || view.seq !== seq || pid !== evoProjectId()) return;
     view.loading = false;
-    view.error = err.message || '读取 LOOP 详情失败';
+    view.error = (err as Error).message || '读取 LOOP 详情失败';
     evoSOPRenderDetail();
   }
 }
 
-function evoSOPRenderDetail() {
+function evoSOPRenderDetail(): void {
   const root = $('#evolutionBody');
   const view = evoSOPState.view;
   if (!root || !view) return;
   root.innerHTML = evoSOPDetailHTML(view) + evoSOPPrefDialogHTML() + evoSOPAssertDialogHTML();
-  window.AgentFlowHarnessIcons?.hydrate(root);
+  window.AgentFlowHarnessIcons?.hydrate?.(root);
   if (view.detail && view.tab === 'trend') {
     evoSOPDrawTrendChart(view);
   }
@@ -738,7 +803,7 @@ const EVO_SOP_ASSERT_EXAMPLES = [
   { label: '命令退出码', labelEn: 'Command exit code', text: '命令验收退出码必须为 0', textEn: 'The check command must exit with 0' },
 ];
 
-const EVO_SOP_ASSERT_KIND_LABELS = {
+const EVO_SOP_ASSERT_KIND_LABELS: Record<string, string> = {
   artifact_exists: '文件',
   json_valid: 'JSON',
   json_field: '字段',
@@ -747,7 +812,7 @@ const EVO_SOP_ASSERT_KIND_LABELS = {
   command_exit: '命令',
 };
 
-function evoSOPAssertDialogHTML() {
+function evoSOPAssertDialogHTML(): string {
   return `<dialog id="evoSopAssertDialog" class="evo-sop-dialog evo-sop-assert-dialog" aria-labelledby="evoSopAssertTitle">
     <form method="dialog" id="evoSopAssertForm" class="evo-sop-dialog-card">
       <header class="evo-sop-dialog-head">
@@ -788,7 +853,7 @@ function evoSOPAssertDialogHTML() {
   </dialog>`;
 }
 
-function evoSOPRenderAssertDialogBody() {
+function evoSOPRenderAssertDialogBody(): void {
   const t = evoSOPState.assertTarget;
   if (!t) return;
   const errEl = $('#evoSopAssertError');
@@ -796,7 +861,7 @@ function evoSOPRenderAssertDialogBody() {
     errEl.hidden = !t.error;
     errEl.textContent = t.error || '';
   }
-  const genBtn = $('#evoSopAssertGenBtn');
+  const genBtn = $<HTMLButtonElement>('#evoSopAssertGenBtn');
   if (genBtn) {
     genBtn.disabled = !!t.busy;
     genBtn.textContent = t.busy ? lfT('生成中…', 'Generating…') : lfT('生成', 'Generate');
@@ -806,8 +871,8 @@ function evoSOPRenderAssertDialogBody() {
     const cands = t.candidates || [];
     candEl.hidden = !cands.length;
     candEl.innerHTML = cands.map((c, idx) => {
-      const a = c.assertion || {};
-      const kindLbl = EVO_SOP_ASSERT_KIND_LABELS[a.kind] || a.kind || '规则';
+      const a: Partial<EvoSOPAssertion> = c.assertion || {};
+      const kindLbl = (a.kind && EVO_SOP_ASSERT_KIND_LABELS[a.kind]) || a.kind || '规则';
       const tested = Number(c.testedRuns) || 0;
       const passed = Number(c.passedRuns) || 0;
       const btTone = tested === 0 ? '' : (c.allPassed ? 'ok' : 'warn');
@@ -833,7 +898,7 @@ function evoSOPRenderAssertDialogBody() {
   if (listEl) {
     listEl.innerHTML = list.length
       ? list.map((a, idx) => {
-          const kindLbl = EVO_SOP_ASSERT_KIND_LABELS[a.kind] || a.kind || '规则';
+          const kindLbl = (a.kind && EVO_SOP_ASSERT_KIND_LABELS[a.kind]) || a.kind || '规则';
           return `<div class="evo-sop-assert-item">
             <div class="evo-sop-assert-item-main">
               <div class="evo-sop-assert-item-title">${kbBadge(escapeHTML(kindLbl), '')}<b>${escapeHTML(a.name || '')}</b></div>
@@ -853,10 +918,10 @@ function evoSOPRenderAssertDialogBody() {
   }
 }
 
-function evoSOPOpenAssertDialog(workflowId) {
+function evoSOPOpenAssertDialog(workflowId: string): void {
   const detail = evoSOPState.view?.workflowId === workflowId ? evoSOPState.view.detail : null;
   if (!detail) return;
-  const dlg = $('#evoSopAssertDialog');
+  const dlg = $<HTMLDialogElement>('#evoSopAssertDialog');
   if (!dlg) return;
   evoSOPState.assertTarget = {
     workflowId,
@@ -867,7 +932,7 @@ function evoSOPOpenAssertDialog(workflowId) {
     saving: false,
     error: '',
   };
-  const input = $('#evoSopAssertPrompt');
+  const input = $<HTMLInputElement>('#evoSopAssertPrompt');
   if (input) input.value = '';
   evoSOPRenderAssertDialogBody();
   if (typeof dlg.showModal === 'function') dlg.showModal();
@@ -875,11 +940,11 @@ function evoSOPOpenAssertDialog(workflowId) {
   input?.focus();
 }
 
-async function evoSOPGenerateAssertions(promptText) {
+async function evoSOPGenerateAssertions(promptText?: string): Promise<void> {
   const t = evoSOPState.assertTarget;
   const pid = evoProjectId();
   if (!t || !pid || t.busy) return;
-  const text = String(promptText ?? $('#evoSopAssertPrompt')?.value ?? '').trim();
+  const text = String(promptText ?? $<HTMLInputElement>('#evoSopAssertPrompt')?.value ?? '').trim();
   if (!text) {
     t.error = '请先输入一句话结果验收描述';
     evoSOPRenderAssertDialogBody();
@@ -889,21 +954,21 @@ async function evoSOPGenerateAssertions(promptText) {
   t.error = '';
   evoSOPRenderAssertDialogBody();
   try {
-    const res = await api(`/api/evolution/sops/${encodeURIComponent(t.workflowId)}/assertions/generate`, {
+    const res = await api<{ candidates?: EvoSOPAssertionCandidate[] }>(`/api/evolution/sops/${encodeURIComponent(t.workflowId)}/assertions/generate`, {
       method: 'POST',
       body: JSON.stringify({ projectId: pid, prompt: text }),
     });
     t.candidates = Array.isArray(res?.candidates) ? res.candidates : [];
     if (!t.candidates.length) t.error = '未生成可用规则，请补充文件名或字段要求';
   } catch (err) {
-    t.error = err?.message || '生成规则失败';
+    t.error = (err as Error)?.message || '生成规则失败';
   } finally {
     t.busy = false;
     evoSOPRenderAssertDialogBody();
   }
 }
 
-async function evoSOPSuggestAssertions() {
+async function evoSOPSuggestAssertions(): Promise<void> {
   const t = evoSOPState.assertTarget;
   const pid = evoProjectId();
   if (!t || !pid || t.busy) return;
@@ -911,32 +976,32 @@ async function evoSOPSuggestAssertions() {
   t.error = '';
   evoSOPRenderAssertDialogBody();
   try {
-    const res = await api(`/api/evolution/sops/${encodeURIComponent(t.workflowId)}/assertions/suggest`, {
+    const res = await api<{ candidates?: EvoSOPAssertionCandidate[] }>(`/api/evolution/sops/${encodeURIComponent(t.workflowId)}/assertions/suggest`, {
       method: 'POST',
       body: JSON.stringify({ projectId: pid }),
     });
     t.candidates = Array.isArray(res?.candidates) ? res.candidates : [];
     if (!t.candidates.length) t.error = '最近成功运行暂无共同产物可提取，建议直接输入一句话生成';
   } catch (err) {
-    t.error = err?.message || '提取历史规则失败';
+    t.error = (err as Error)?.message || '提取历史规则失败';
   } finally {
     t.busy = false;
     evoSOPRenderAssertDialogBody();
   }
 }
 
-async function evoSOPSaveAssertions(btn) {
+async function evoSOPSaveAssertions(btn?: HTMLButtonElement | null): Promise<{ warnings?: string[]; autoReleaseAllowed?: boolean } | null> {
   const t = evoSOPState.assertTarget;
   const pid = evoProjectId();
   if (!t || !pid || t.saving) return null;
   t.saving = true;
   if (btn) btn.disabled = true;
   try {
-    const saved = await api(`/api/evolution/sops/${encodeURIComponent(t.workflowId)}/assertions`, {
+    const saved = await api<{ warnings?: string[]; autoReleaseAllowed?: boolean }>(`/api/evolution/sops/${encodeURIComponent(t.workflowId)}/assertions`, {
       method: 'PUT',
       body: JSON.stringify({ projectId: pid, assertions: t.assertions || [] }),
     });
-    const dlg = $('#evoSopAssertDialog');
+    const dlg = $<HTMLDialogElement>('#evoSopAssertDialog');
     if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
     if (evoSOPState.view?.workflowId === t.workflowId) {
       await evoSOPLoadDetail(evoSOPState.view);
@@ -948,7 +1013,7 @@ async function evoSOPSaveAssertions(btn) {
     }
     return saved;
   } catch (err) {
-    t.error = err?.message || '保存验收规则失败';
+    t.error = (err as Error)?.message || '保存验收规则失败';
     evoSOPRenderAssertDialogBody();
     toast(t.error, 'err');
     return null;
@@ -958,7 +1023,7 @@ async function evoSOPSaveAssertions(btn) {
   }
 }
 
-function evoSOPDetailHTML(view) {
+function evoSOPDetailHTML(view: EvoSOPViewState): string {
   const d = view.detail;
   const back = `<button type="button" class="evo-back" data-evo-sop-back>${lfT('‹ 返回 LOOP 列表', '‹ Back to LOOPs')}</button>`;
   if (view.error) {
@@ -973,8 +1038,8 @@ function evoSOPDetailHTML(view) {
   const versions = d.versions || [];
   const curPoint = versions.find(v => v.current) || versions[versions.length - 1];
   const prevPoint = versions.length >= 2 ? versions[versions.length - 2] : null;
-  const curM = (curPoint?.metrics?.runs > 0 ? curPoint.metrics : d.latestMetrics) || {};
-  const prevM = prevPoint && prevPoint !== curPoint ? prevPoint.metrics : null;
+  const curM: EvoSOPMetrics = (curPoint?.metrics?.runs && curPoint.metrics.runs > 0 ? curPoint.metrics : d.latestMetrics) || {};
+  const prevM: EvoSOPMetrics | null = prevPoint && prevPoint !== curPoint ? prevPoint.metrics || null : null;
 
   const normPrefs = evoSOPNormalizePrefs(d.preferences);
   const primaryPref = normPrefs[0];
@@ -1034,7 +1099,7 @@ function evoSOPDetailHTML(view) {
   </section>`;
 }
 
-function evoSOPCalloutHTML(d) {
+function evoSOPCalloutHTML(d: EvoSOPDetail): string {
   if (!d.enabled) {
     return `<div class="evo-sop-callout is-muted" role="status">
       <div><strong>已关闭此 LOOP 的自动进化</strong><p>仍会记录每次运行的消耗与评分，但不会自动生成新的优化提案。</p></div>
@@ -1072,8 +1137,8 @@ function evoSOPCalloutHTML(d) {
       const autoBlock = p.autoReleaseBlocked ? ` · ${p.autoReleaseBlocked}` : '';
       const fixed = p.summary?.fixed || 0;
       const msg = passed
-        ? lfT(`已完成回放验证${refineRound > 0 ? `（经 ${refineRound + 1} 轮反思迭代达标）` : ''}（${p.summary.verdict || `修复 ${fixed} 条，无退化`}）${autoBlock}。开启灰度后将以 50% 流量对比新旧版本，发布后再进入下一轮统计。`,
-          `Replay verification done${refineRound > 0 ? ` (passed after ${refineRound + 1} reflection rounds)` : ''} (${p.summary.verdict || `${fixed} fixed, no regressions`})${autoBlock}. A canary compares the old and new versions on 50% of traffic; the next round of statistics starts after publishing.`)
+        ? lfT(`已完成回放验证${refineRound > 0 ? `（经 ${refineRound + 1} 轮反思迭代达标）` : ''}（${p.summary?.verdict || `修复 ${fixed} 条，无退化`}）${autoBlock}。开启灰度后将以 50% 流量对比新旧版本，发布后再进入下一轮统计。`,
+          `Replay verification done${refineRound > 0 ? ` (passed after ${refineRound + 1} reflection rounds)` : ''} (${p.summary?.verdict || `${fixed} fixed, no regressions`})${autoBlock}. A canary compares the old and new versions on 50% of traffic; the next round of statistics starts after publishing.`)
         : lfT(`回放结果尚需人工核对（${p.summary?.verdict || '未达自动通过条件'}），建议先查看修改与样本细节。`,
           `The replay results need a manual check (${p.summary?.verdict || 'auto-pass conditions not met'}). Review the changes and samples first.`);
       const semHTML = p.semanticJudge?.summary
@@ -1091,7 +1156,7 @@ function evoSOPCalloutHTML(d) {
   }
   if (d.stage === 'gray' && p) {
     const c = p.canary || {};
-    const latestGray = (d.grayRounds || [])[d.grayRounds.length - 1];
+    const latestGray = (d.grayRounds || [])[(d.grayRounds || []).length - 1];
     const ctrlRuns = latestGray?.control?.runs ?? c.control?.runs ?? 0;
     const candRuns = latestGray?.candidate?.runs ?? c.canary?.runs ?? 0;
     const nextVer = latestGray?.target || `v${(parseInt(String(d.currentVersion || 'v1').replace(/^v/, ''), 10) || 1) + 1}`;
@@ -1165,7 +1230,7 @@ function evoSOPCalloutHTML(d) {
   return '';
 }
 
-function evoSOPScoreTraceHTML(deductions, cur) {
+function evoSOPScoreTraceHTML(deductions: EvoSOPDeduction[], cur?: EvoSOPMetrics | null): string {
   const list = Array.isArray(deductions) ? deductions : [];
   const headMeta = cur?.baselineReady && cur?.baselineScore
     ? lfT(`规则 ${cur.scorerVersion || 'v1.0'} · 相对冻结基线 ${cur.baselineScore} 分`, `Rules ${cur.scorerVersion || 'v1.0'} · against frozen baseline ${cur.baselineScore} pts`)
@@ -1177,15 +1242,16 @@ function evoSOPScoreTraceHTML(deductions, cur) {
     </div>
     ${list.length
       ? `<div class="evo-sop-trace-chips">${list.map(d => {
-          const sign = d.delta > 0 ? '+' : '';
-          const tone = d.delta > 0 ? 'is-pos' : d.delta < 0 ? 'is-neg' : '';
-          return `<span class="evo-sop-trace-chip ${tone}" title="${escapeHTML(d.eventRef || '')}"><b>${lfT(`${sign}${d.delta} 分`, `${sign}${d.delta} pts`)}</b><span>${escapeHTML(d.reason || d.label)}</span></span>`;
+          const delta = Number(d.delta) || 0;
+          const sign = delta > 0 ? '+' : '';
+          const tone = delta > 0 ? 'is-pos' : delta < 0 ? 'is-neg' : '';
+          return `<span class="evo-sop-trace-chip ${tone}" title="${escapeHTML(d.eventRef || '')}"><b>${lfT(`${sign}${delta} 分`, `${sign}${delta} pts`)}</b><span>${escapeHTML(d.reason || d.label)}</span></span>`;
         }).join('')}</div>`
       : '<p class="evo-sop-trace-empty">最近一次运行与冻结基线持平，无明显加减分事件。</p>'}
   </section>`;
 }
 
-function evoSOPMetricsGridHTML(cur, prev, primaryPref = '', deductions = [], traceOpen = false) {
+function evoSOPMetricsGridHTML(cur: EvoSOPMetrics, prev: EvoSOPMetrics | null, primaryPref = '', deductions: EvoSOPDeduction[] = [], traceOpen = false): string {
   const runs = cur.runs || 0;
   const hasTrace = Array.isArray(deductions) && deductions.length > 0;
   let scoreNote = '完成至少 1 次运行后自动计算';
@@ -1203,7 +1269,7 @@ function evoSOPMetricsGridHTML(cur, prev, primaryPref = '', deductions = [], tra
   const traceBtn = runs > 0 && cur.scoreSource === 'process_v1' && hasTrace
     ? ` <button type="button" class="evo-sop-link-btn" data-evo-sop-trace-toggle aria-expanded="${traceOpen}">${traceOpen ? '收起溯源' : '看扣分'}</button>`
     : '';
-  const cards = [
+  const cards: Array<{ key: string; primary?: boolean; label: string; value: string; unit?: string; delta: string; note: string; extraHTML?: string }> = [
     {
       key: 'score',
       primary: true,
@@ -1257,7 +1323,7 @@ function evoSOPMetricsGridHTML(cur, prev, primaryPref = '', deductions = [], tra
 
 // ---------- Tab 1: 历史版本趋势 + 近几次灰度数据 ----------
 
-function evoSOPTrendTabHTML(view, d) {
+function evoSOPTrendTabHTML(view: EvoSOPViewState, d: EvoSOPDetail): string {
   const grayCount = (d.grayRounds || []).length;
   const scope = view.scope === 'gray' ? 'gray' : 'versions';
   return `<div class="evo-sop-trend-wrap">
@@ -1292,7 +1358,7 @@ function evoSOPTrendTabHTML(view, d) {
   </div>`;
 }
 
-function evoSOPSourceBadge(source) {
+function evoSOPSourceBadge(source?: string): string {
   if (source === 'chatbot') return kbBadge('Chatbot 修改', 'info');
   if (source === 'manual') return kbBadge('手动修改', '');
   if (source === 'evolution') return kbBadge('自动进化', 'ok');
@@ -1300,19 +1366,19 @@ function evoSOPSourceBadge(source) {
   return '';
 }
 
-function evoSOPVersionsTableHTML(versions, assets = []) {
+function evoSOPVersionsTableHTML(versions: EvoSOPVersionPoint[], assets: Array<{ kind: string; id: string; name?: string; currentVersion?: string | number; readOnly?: boolean }> = []): string {
   if (!versions.length) return '<div class="kb-empty">暂无历史版本数据</div>';
   const primaryAsset = assets[0] || null;
   const assetByKey = Object.fromEntries((assets || []).map(a => [`${a.kind}:${a.id}`, a]));
-  const hasActions = !!primaryAsset || versions.some(v => v.rollbackVersion > 0 && v.assetKind && v.assetId);
+  const hasActions = !!primaryAsset || versions.some(v => (v.rollbackVersion || 0) > 0 && v.assetKind && v.assetId);
   const rows = [...versions].reverse().map(v => {
-    const m = v.metrics || {};
+    const m: EvoSOPMetrics = v.metrics || {};
     const srcBadge = evoSOPSourceBadge(v.source);
     let actionCell = '';
     if (hasActions) {
       let actionHTML = '<span class="evo-muted">—</span>';
       const targetAsset = v.assetKind && v.assetId ? assetByKey[`${v.assetKind}:${v.assetId}`] : null;
-      const canDirectRollback = !v.current && v.rollbackVersion > 0 && v.assetKind && v.assetId && !targetAsset?.readOnly;
+      const canDirectRollback = !v.current && (v.rollbackVersion || 0) > 0 && v.assetKind && v.assetId && !targetAsset?.readOnly;
       if (canDirectRollback) {
         const assetLabel = evoProductName(v.assetName || targetAsset?.name || v.assetId, v.assetKind, v.assetId);
         const name = escapeHTML(assetLabel);
@@ -1325,14 +1391,15 @@ function evoSOPVersionsTableHTML(versions, assets = []) {
       }
       actionCell = `<td class="num">${actionHTML}</td>`;
     }
+    const runsCount = m.runs || 0;
     return `<tr>
       <td><span class="mono">${escapeHTML(v.version)}</span>${v.current ? ` ${kbBadge('生效中', 'ok')}` : ''}${srcBadge ? ` ${srcBadge}` : ''}${v.changeNote ? `<small class="evo-sop-cell-sub">${escapeHTML(v.changeNote)}</small>` : ''}</td>
-      <td class="num">${m.runs || 0}</td>
+      <td class="num">${runsCount}</td>
       <td class="num"><b>${m.score != null ? lfT(`${m.score} 分`, `${m.score} pts`) : '—'}</b></td>
       <td class="num">${escapeHTML(evoSOPFormatTokens(m.avgTokens))}</td>
-      <td class="num">${m.runs > 0 ? `${escapeHTML(evoSOPNum(m.avgTools, 1))} 次` : '—'}</td>
+      <td class="num">${runsCount > 0 ? `${escapeHTML(evoSOPNum(m.avgTools, 1))} 次` : '—'}</td>
       <td class="num">${escapeHTML(evoSOPFormatSec(m.avgDuration))}</td>
-      <td class="num">${m.runs > 0 ? `${Math.round((m.cleanRate || 0) * 100)}%` : '—'}</td>
+      <td class="num">${runsCount > 0 ? `${Math.round((m.cleanRate || 0) * 100)}%` : '—'}</td>
       ${actionCell}
     </tr>`;
   }).join('');
@@ -1342,14 +1409,14 @@ function evoSOPVersionsTableHTML(versions, assets = []) {
   </table></div>`;
 }
 
-function evoSOPGrayTableHTML(rounds, expandedId) {
+function evoSOPGrayTableHTML(rounds: EvoSOPGrayRound[], expandedId?: string | null): string {
   if (!rounds.length) {
     return '<div class="kb-empty">暂无灰度轮次数据。优化完成后点击「开始灰度」，系统将在此持续记录旧版与候选版的对比数据。</div>';
   }
-  const statusLabel = { running: [lfT('灰度中', 'Canary'), 'warn'], passed: [lfT('通过待发布', 'Passed, awaiting publish'), 'ok'], published: [lfT('已发布', 'Published'), 'ok'], failed: [lfT('未通过', 'Not passed'), 'err'], aborted: [lfT('已终止', 'Stopped'), ''], rolled_back: [lfT('已回滚', 'Rolled back'), ''] };
-  const pair = (a, b, fmt) => `${escapeHTML(fmt(a))} → <b>${escapeHTML(fmt(b))}</b>`;
+  const statusLabel: Record<string, [string, string]> = { running: [lfT('灰度中', 'Canary'), 'warn'], passed: [lfT('通过待发布', 'Passed, awaiting publish'), 'ok'], published: [lfT('已发布', 'Published'), 'ok'], failed: [lfT('未通过', 'Not passed'), 'err'], aborted: [lfT('已终止', 'Stopped'), ''], rolled_back: [lfT('已回滚', 'Rolled back'), ''] };
+  const pair = (a: number | null | undefined, b: number | null | undefined, fmt: (v: number | null | undefined) => string) => `${escapeHTML(fmt(a))} → <b>${escapeHTML(fmt(b))}</b>`;
   const rows = [...rounds].reverse().map(r => {
-    const [stLabel, stTone] = statusLabel[r.status] || [r.status || lfT('灰度', 'Canary'), ''];
+    const [stLabel, stTone] = (r.status && statusLabel[r.status]) || [r.status || lfT('灰度', 'Canary'), ''];
     const open = expandedId === r.proposalId;
     const detailRow = open ? `<tr class="evo-sop-gray-detail-row"><td colspan="7">${evoSOPGrayRunsHTML(r.recentRuns || [])}</td></tr>` : '';
     return `<tr>
@@ -1358,7 +1425,7 @@ function evoSOPGrayTableHTML(rounds, expandedId) {
       <td class="num">${pair(r.control?.score, r.candidate?.score, v => v != null ? `${v}` : '—')}</td>
       <td class="num">${pair(r.control?.avgTokens, r.candidate?.avgTokens, evoSOPFormatTokens)}</td>
       <td class="num">${pair(r.control?.avgTools, r.candidate?.avgTools, v => v != null && v > 0 ? evoSOPNum(v, 1) : '—')}</td>
-      <td class="num">${pair(r.control?.cleanRate, r.candidate?.cleanRate, v => Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—')}</td>
+      <td class="num">${pair(r.control?.cleanRate, r.candidate?.cleanRate, v => v != null && Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—')}</td>
       <td class="num"><button type="button" class="kb-btn quiet small" data-evo-sop-gray-expand="${escapeHTML(r.proposalId)}" aria-expanded="${open}">${open ? '收起明细' : lfT(`明细 (${(r.recentRuns || []).length})`, `Details (${(r.recentRuns || []).length})`)}</button></td>
     </tr>${detailRow}`;
   }).join('');
@@ -1368,7 +1435,7 @@ function evoSOPGrayTableHTML(rounds, expandedId) {
   </table></div>`;
 }
 
-function evoSOPGrayRunsHTML(runs) {
+function evoSOPGrayRunsHTML(runs: EvoSOPGrayRun[]): string {
   if (!runs.length) return '<p class="evo-muted">暂无逐条灰度运行记录。</p>';
   return `<table class="evo-sop-sub-table">
     <thead><tr><th>运行 ID</th><th>分组</th><th class="num">Token</th><th class="num">工具调用</th><th class="num">耗时</th><th>一次成功</th><th class="num">评分</th></tr></thead>
@@ -1386,8 +1453,8 @@ function evoSOPGrayRunsHTML(runs) {
 
 // ---------- Canvas 趋势图（适配明暗主题 --hui-*） ----------
 
-function evoSOPDrawTrendChart(view) {
-  const canvas = $('#evoSopTrendCanvas');
+function evoSOPDrawTrendChart(view: EvoSOPViewState): void {
+  const canvas = $<HTMLCanvasElement>('#evoSopTrendCanvas');
   const empty = $('#evoSopChartEmpty');
   const d = view.detail;
   if (!canvas || !d || typeof canvas.getContext !== 'function') return;
@@ -1397,8 +1464,8 @@ function evoSOPDrawTrendChart(view) {
   const metricDef = EVO_SOP_METRICS.find(m => m.key === view.metric) || EVO_SOP_METRICS[0];
   const scope = view.scope === 'gray' ? 'gray' : 'versions';
 
-  let labels = [];
-  let series = [];
+  let labels: string[] = [];
+  let series: Array<{ name: string; colorToken: string; dashed?: boolean; values: Array<number | null> }> = [];
   if (scope === 'versions') {
     const pts = (d.versions || []).filter(v => evoSOPMetricValue(v.metrics, view.metric) != null);
     labels = pts.map(v => v.version);
@@ -1414,7 +1481,7 @@ function evoSOPDrawTrendChart(view) {
     ];
   }
 
-  const allVals = series.flatMap(s => s.values).filter(v => v != null && Number.isFinite(v));
+  const allVals = series.flatMap(s => s.values).filter((v): v is number => v != null && Number.isFinite(v));
   if (!labels.length || !allVals.length) {
     canvas.hidden = true;
     if (empty) {
@@ -1427,7 +1494,7 @@ function evoSOPDrawTrendChart(view) {
   if (empty) empty.hidden = true;
 
   const style = getComputedStyle(document.documentElement);
-  const tok = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
+  const tok = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
   const cText = tok('--hui-muted', '#6f6f79');
   const cGrid = tok('--hui-border-soft', '#ecebef');
   const cSurface = tok('--hui-surface', '#ffffff');
@@ -1457,8 +1524,8 @@ function evoSOPDrawTrendChart(view) {
   }
   if (maxV <= minV) maxV = minV + 1;
 
-  const xAt = i => labels.length === 1 ? pad.left + plotW / 2 : pad.left + (i / (labels.length - 1)) * plotW;
-  const yAt = v => pad.top + (1 - (v - minV) / (maxV - minV)) * plotH;
+  const xAt = (i: number) => labels.length === 1 ? pad.left + plotW / 2 : pad.left + (i / (labels.length - 1)) * plotW;
+  const yAt = (v: number) => pad.top + (1 - (v - minV) / (maxV - minV)) * plotH;
 
   ctx.font = '11px Inter, system-ui, sans-serif';
   ctx.textAlign = 'right';
@@ -1497,7 +1564,7 @@ function evoSOPDrawTrendChart(view) {
 
   for (const s of series) {
     const col = tok(s.colorToken, '#7b61ff');
-    const coords = s.values.map((v, i) => v != null ? [xAt(i), yAt(v), v] : null).filter(Boolean);
+    const coords = s.values.map((v, i): [number, number, number] | null => v != null ? [xAt(i), yAt(v), v] : null).filter((pt): pt is [number, number, number] => pt !== null);
     if (!coords.length) continue;
 
     if (series.length === 1 && coords.length > 1) {
@@ -1540,8 +1607,8 @@ function evoSOPDrawTrendChart(view) {
 
 // ---------- Tab 2: 本次修改与问题（默认左右对比 Diff） ----------
 
-function evoSOPBuildSplitRows(lines) {
-  const rows = [];
+function evoSOPBuildSplitRows(lines: EvoSOPDiffLine[]): Array<{ left: EvoSOPSplitCell; right: EvoSOPSplitCell }> {
+  const rows: Array<{ left: EvoSOPSplitCell; right: EvoSOPSplitCell }> = [];
   let oldNo = 0;
   let newNo = 0;
   let i = 0;
@@ -1557,8 +1624,8 @@ function evoSOPBuildSplitRows(lines) {
       i++;
       continue;
     }
-    const dels = [];
-    const adds = [];
+    const dels: EvoSOPSplitCell[] = [];
+    const adds: EvoSOPSplitCell[] = [];
     while (i < lines.length && lines[i][0] === 'del') {
       oldNo++;
       dels.push({ kind: 'del', no: oldNo, text: lines[i][1] });
@@ -1580,9 +1647,9 @@ function evoSOPBuildSplitRows(lines) {
   return rows;
 }
 
-function evoSOPSplitDiffHTML(lines) {
+function evoSOPSplitDiffHTML(lines?: EvoSOPDiffLine[]): string {
   const rows = evoSOPBuildSplitRows(lines || []);
-  const cell = (c, side) => {
+  const cell = (c: EvoSOPSplitCell, side: string) => {
     const sign = c.kind === 'del' ? '−' : c.kind === 'add' ? '+' : ' ';
     return `<div class="evo-sop-split-cell is-${c.kind} is-${side}"><span class="evo-sop-split-no">${c.no}</span><span class="evo-sop-split-sign" aria-hidden="true">${sign}</span><code>${escapeHTML(c.text || ' ')}</code></div>`;
   };
@@ -1592,7 +1659,7 @@ function evoSOPSplitDiffHTML(lines) {
   </div>`;
 }
 
-function evoSOPInlineDiffHTML(lines) {
+function evoSOPInlineDiffHTML(lines?: EvoSOPDiffLine[]): string {
   return `<div class="evo-diff evo-sop-compact-diff" role="group" aria-label="文件改动差异">
     ${(lines || []).map(([kind, line]) => {
       const sign = kind === 'add' ? '+' : kind === 'del' ? '−' : ' ';
@@ -1601,11 +1668,11 @@ function evoSOPInlineDiffHTML(lines) {
   </div>`;
 }
 
-function evoSOPExternalEditsCardHTML(edits, editIndex, diffMode) {
+function evoSOPExternalEditsCardHTML(edits: EvoSOPExternalEdit[], editIndex: number | undefined, diffMode: string): string {
   const idx = Math.min(Math.max(0, Number(editIndex) || 0), edits.length - 1);
   const active = edits[idx] || edits[0];
   if (!active) return '';
-  const when = evoTime(active.createdAt) ? relativeTime(active.createdAt) : '';
+  const when = active.createdAt && evoTime(active.createdAt) ? relativeTime(active.createdAt) : '';
   return `<div class="evo-sop-diff-card">
     <div class="evo-sop-file-bar" role="tablist" aria-label="外部修改记录">
       <div class="evo-sop-file-tabs">
@@ -1623,29 +1690,31 @@ function evoSOPExternalEditsCardHTML(edits, editIndex, diffMode) {
   </div>`;
 }
 
-function evoSOPChangeTabHTML(view, d) {
-  const bm = d.batchMetrics || d.latestMetrics || {};
+function evoSOPChangeTabHTML(view: EvoSOPViewState, d: EvoSOPDetail): string {
+  const bm: EvoSOPMetrics = d.batchMetrics || d.latestMetrics || {};
   const problems = d.problems || [];
   const files = d.changeFiles || [];
   const edits = d.recentEdits || [];
-  const activeFile = files[view.fileIndex] || files[0] || null;
+  const activeFile = files[view.fileIndex || 0] || files[0] || null;
   const prop = d.activeProposal || d.lastProposal;
   const diffMode = view.diffMode === 'inline' ? 'inline' : 'split';
+  const bmRuns = bm.runs || 0;
 
   const batchStrip = `<section class="evo-sop-batch-summary" aria-label="本批统计证据">
-    <div><small>本批样本</small><b>${lfT(`${bm.runs || 0} 次`, `${bm.runs || 0} runs`)}</b></div>
+    <div><small>本批样本</small><b>${lfT(`${bmRuns} 次`, `${bmRuns} runs`)}</b></div>
     <div><small>${lfT('总 Token 消耗', 'Total tokens')}</small><b>${escapeHTML(evoSOPFormatTokens(bm.totalTokens))}</b></div>
     <div><small>总工具调用</small><b>${lfT(`${bm.totalTools || 0} 次`, `${bm.totalTools || 0} calls`)}</b></div>
     <div><small>平均耗时</small><b>${escapeHTML(evoSOPFormatSec(bm.avgDuration))}</b></div>
-    <div><small>一次成功率</small><b>${bm.runs > 0 ? `${Math.round((bm.cleanRate || 0) * 100)}%` : '—'}</b></div>
+    <div><small>一次成功率</small><b>${bmRuns > 0 ? `${Math.round((bm.cleanRate || 0) * 100)}%` : '—'}</b></div>
   </section>`;
 
   const normPrefs = evoSOPNormalizePrefs(d.preferences);
   const problemHTML = problems.length
     ? `<div class="evo-sop-problem-list">${problems.map(item => {
-        const pref = EVO_SOP_PREF_MAP[item.key];
-        const rankIdx = normPrefs.indexOf(item.key);
-        const short = evoSOPPrefText(item.key, 'short');
+        const key = item.key || '';
+        const pref = EVO_SOP_PREF_MAP[key];
+        const rankIdx = normPrefs.indexOf(key);
+        const short = evoSOPPrefText(key, 'short');
         const badgeText = pref ? (rankIdx >= 0 ? `P${rankIdx + 1} · ${short}` : short) : '';
         const badgeTone = rankIdx === 0 ? 'info' : '';
         return `<article class="evo-sop-problem-card">
@@ -1702,7 +1771,7 @@ function evoSOPChangeTabHTML(view, d) {
 
 // ---------- LOOP 详情操作 ----------
 
-async function evoSOPStartGray(proposalId, btn) {
+async function evoSOPStartGray(proposalId: string, btn?: HTMLButtonElement | null): Promise<void> {
   const view = evoSOPState.view;
   if (!view || !proposalId) return;
   if (!await afConfirm({
@@ -1718,14 +1787,14 @@ async function evoSOPStartGray(proposalId, btn) {
     });
     toast('已进入灰度验证', 'ok');
     await evoRefresh();
-    if (evoSOPState.view === view) await evoSOPLoadDetail(view);
+    if (view && evoSOPState.view === view) await evoSOPLoadDetail(view);
   } catch (err) {
-    toast(err.message, 'err');
+    toast((err as Error).message, 'err');
     if (btn?.isConnected) btn.disabled = false;
   }
 }
 
-async function evoSOPStopGray(proposalId, btn) {
+async function evoSOPStopGray(proposalId: string, btn?: HTMLButtonElement | null): Promise<void> {
   const view = evoSOPState.view;
   if (!view || !proposalId) return;
   const note = await afPrompt({
@@ -1742,14 +1811,14 @@ async function evoSOPStopGray(proposalId, btn) {
     });
     toast('已停止灰度', 'ok');
     await evoRefresh();
-    if (evoSOPState.view === view) await evoSOPLoadDetail(view);
+    if (view && evoSOPState.view === view) await evoSOPLoadDetail(view);
   } catch (err) {
-    toast(err.message, 'err');
+    toast((err as Error).message, 'err');
     if (btn?.isConnected) btn.disabled = false;
   }
 }
 
-async function evoSOPPublishGray(proposalId, nextVer, ready, btn) {
+async function evoSOPPublishGray(proposalId: string, nextVer: string, ready: boolean, btn?: HTMLButtonElement | null): Promise<void> {
   const view = evoSOPState.view;
   if (!view || !proposalId || !ready) return;
   const msg = lfT(`确认将候选方案全量发布为 ${nextVer}？发布后所有新运行将使用新版，并开启下一轮统计周期。`,
@@ -1763,14 +1832,14 @@ async function evoSOPPublishGray(proposalId, nextVer, ready, btn) {
     });
     toast(lfT(`已发布 ${nextVer}，开启下一轮监测`, `Published ${nextVer}. Monitoring the next round.`), 'ok');
     await evoRefresh();
-    if (evoSOPState.view === view) await evoSOPLoadDetail(view);
+    if (view && evoSOPState.view === view) await evoSOPLoadDetail(view);
   } catch (err) {
-    toast(err.message, 'err');
+    toast((err as Error).message, 'err');
     if (btn?.isConnected) btn.disabled = false;
   }
 }
 
-async function evoSOPTriggerOptimize(workflowId, btn) {
+async function evoSOPTriggerOptimize(workflowId: string, btn?: HTMLButtonElement | null): Promise<void> {
   const view = evoSOPState.view;
   const pid = evoProjectId();
   if (!pid || !workflowId || evoSOPState.busyIds.has(workflowId)) return;
@@ -1783,7 +1852,7 @@ async function evoSOPTriggerOptimize(workflowId, btn) {
     btn.textContent = '正在发起…';
   }
   try {
-    const res = await api(`/api/evolution/sops/${encodeURIComponent(workflowId)}/optimize`, {
+    const res = await api<{ status?: string; message?: string; error?: string; workflowId?: string }>(`/api/evolution/sops/${encodeURIComponent(workflowId)}/optimize`, {
       method: 'POST',
       body: JSON.stringify({ projectId: pid }),
     });
@@ -1812,10 +1881,10 @@ async function evoSOPTriggerOptimize(workflowId, btn) {
       toast('已发起 LOOP 优化，正在生成修改稿并回放验证', 'ok');
     }
     await evoRefresh();
-    if (evoSOPState.view === view) await evoSOPLoadDetail(view);
+    if (view && evoSOPState.view === view) await evoSOPLoadDetail(view);
   } catch (err) {
     evoSOPState.busyIds.delete(workflowId);
-    const msg = err?.message || '发起优化失败';
+    const msg = (err as Error)?.message || '发起优化失败';
     if (view && evoSOPState.view === view) {
       view.actionNotice = { title: '无法发起优化', text: msg, tone: 'warn' };
       evoSOPRenderDetail();
@@ -1830,204 +1899,205 @@ async function evoSOPTriggerOptimize(workflowId, btn) {
 // ---------- 事件绑定 ----------
 
 document.addEventListener('click', e => {
-  if (!e.target.closest?.('#evolutionView')) return;
+  const target = e.target as Element | null;
+  if (!target?.closest?.('#evolutionView')) return;
 
-  const filterBtn = e.target.closest('[data-evo-sop-filter]');
+  const filterBtn = target.closest('[data-evo-sop-filter]') as HTMLElement | null;
   if (filterBtn) {
-    evoSOPState.filter = filterBtn.dataset.evoSopFilter;
+    evoSOPState.filter = filterBtn.dataset.evoSopFilter || 'all';
     evoSOPUpdateList();
     return;
   }
-  if (e.target.closest('[data-evo-sop-reset]')) {
+  if (target.closest('[data-evo-sop-reset]')) {
     evoSOPState.filter = 'all';
     evoSOPState.q = '';
-    const input = $('[data-evo-sop-search]');
+    const input = $<HTMLInputElement>('[data-evo-sop-search]');
     if (input) input.value = '';
     evoSOPUpdateList();
     return;
   }
-  const modeBtn = e.target.closest('[data-evo-sop-mode]');
+  const modeBtn = target.closest('[data-evo-sop-mode]') as HTMLElement | null;
   if (modeBtn) {
     evoSOPState.mode = modeBtn.dataset.evoSopMode === 'assets' ? 'assets' : 'sop';
     evoRender();
     return;
   }
-  const prefOpen = e.target.closest('[data-evo-sop-pref-open]');
-  if (prefOpen) {
+  const prefOpen = target.closest('[data-evo-sop-pref-open]') as HTMLElement | null;
+  if (prefOpen?.dataset.evoSopPrefOpen) {
     evoSOPOpenPrefDialog(prefOpen.dataset.evoSopPrefOpen);
     return;
   }
-  if (e.target.closest('[data-evo-sop-pref-close]')) {
-    const dlg = $('#evoSopPrefDialog');
+  if (target.closest('[data-evo-sop-pref-close]')) {
+    const dlg = $<HTMLDialogElement>('#evoSopPrefDialog');
     if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
     return;
   }
-  const prefPresetBtn = e.target.closest('[data-evo-sop-pref-preset]');
-  if (prefPresetBtn) {
+  const prefPresetBtn = target.closest('[data-evo-sop-pref-preset]') as HTMLElement | null;
+  if (prefPresetBtn?.dataset.evoSopPrefPreset) {
     evoSOPPrefApplyPreset(prefPresetBtn.dataset.evoSopPrefPreset);
     return;
   }
-  const prefMoveBtn = e.target.closest('[data-evo-sop-pref-move]');
-  if (prefMoveBtn) {
+  const prefMoveBtn = target.closest('[data-evo-sop-pref-move]') as HTMLElement | null;
+  if (prefMoveBtn?.dataset.prefKey) {
     evoSOPPrefMove(prefMoveBtn.dataset.prefKey, prefMoveBtn.dataset.evoSopPrefMove === 'up' ? -1 : 1);
     return;
   }
-  const modelModeBtn = e.target.closest('[data-evo-sop-model-mode]');
-  if (modelModeBtn) {
+  const modelModeBtn = target.closest('[data-evo-sop-model-mode]') as HTMLElement | null;
+  if (modelModeBtn?.dataset.evoSopModelMode) {
     evoSOPSyncPrefModelUI(modelModeBtn.dataset.evoSopModelMode, evoSOPState.prefTarget?.model || '');
     return;
   }
-  const presetBtn = e.target.closest('[data-evo-sop-preset]');
+  const presetBtn = target.closest('[data-evo-sop-preset]') as HTMLElement | null;
   if (presetBtn) {
     const val = Number(presetBtn.dataset.evoSopPreset) || 10;
-    const input = $('#evoSopBatchCustom');
+    const input = $<HTMLInputElement>('#evoSopBatchCustom');
     if (input) input.value = String(val);
-    $$('[data-evo-sop-preset]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.evoSopPreset) === val)));
+    $$<HTMLElement>('[data-evo-sop-preset]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.evoSopPreset) === val)));
     return;
   }
-  const openBtn = e.target.closest('[data-evo-sop-open]');
-  if (openBtn) {
+  const openBtn = target.closest('[data-evo-sop-open]') as HTMLElement | null;
+  if (openBtn?.dataset.evoSopOpen) {
     evoOpenSOP(openBtn.dataset.evoSopOpen);
     return;
   }
-  if (e.target.closest('[data-evo-sop-back]')) {
+  if (target.closest('[data-evo-sop-back]')) {
     evoCloseSOP(true);
     return;
   }
-  if (e.target.closest('[data-evo-sop-reload]') && evoSOPState.view) {
-    evoSOPLoadDetail(evoSOPState.view);
+  if (target.closest('[data-evo-sop-reload]') && evoSOPState.view) {
+    void evoSOPLoadDetail(evoSOPState.view);
     return;
   }
-  const tabBtn = e.target.closest('[data-evo-sop-tab]');
+  const tabBtn = target.closest('[data-evo-sop-tab]') as HTMLElement | null;
   if (tabBtn && evoSOPState.view) {
     evoSOPState.view.tab = tabBtn.dataset.evoSopTab === 'change' ? 'change' : 'trend';
     evoSOPRenderDetail();
     return;
   }
-  const scopeBtn = e.target.closest('[data-evo-sop-scope]');
+  const scopeBtn = target.closest('[data-evo-sop-scope]') as HTMLElement | null;
   if (scopeBtn && evoSOPState.view) {
     evoSOPState.view.scope = scopeBtn.dataset.evoSopScope === 'gray' ? 'gray' : 'versions';
     evoSOPRenderDetail();
     return;
   }
-  const metricBtn = e.target.closest('[data-evo-sop-metric]');
-  if (metricBtn && evoSOPState.view) {
+  const metricBtn = target.closest('[data-evo-sop-metric]') as HTMLElement | null;
+  if (metricBtn && evoSOPState.view && metricBtn.dataset.evoSopMetric) {
     evoSOPState.view.metric = metricBtn.dataset.evoSopMetric;
     evoSOPRenderDetail();
     return;
   }
-  const fileBtn = e.target.closest('[data-evo-sop-file]');
+  const fileBtn = target.closest('[data-evo-sop-file]') as HTMLElement | null;
   if (fileBtn && evoSOPState.view) {
     evoSOPState.view.fileIndex = Number(fileBtn.dataset.evoSopFile) || 0;
     evoSOPRenderDetail();
     return;
   }
-  const editBtn = e.target.closest('[data-evo-sop-edit]');
+  const editBtn = target.closest('[data-evo-sop-edit]') as HTMLElement | null;
   if (editBtn && evoSOPState.view) {
     evoSOPState.view.editIndex = Number(editBtn.dataset.evoSopEdit) || 0;
     evoSOPRenderDetail();
     return;
   }
-  const diffModeBtn = e.target.closest('[data-evo-sop-diff-mode]');
+  const diffModeBtn = target.closest('[data-evo-sop-diff-mode]') as HTMLElement | null;
   if (diffModeBtn && evoSOPState.view) {
     evoSOPState.view.diffMode = diffModeBtn.dataset.evoSopDiffMode === 'inline' ? 'inline' : 'split';
     evoSOPRenderDetail();
     return;
   }
-  const grayExp = e.target.closest('[data-evo-sop-gray-expand]');
+  const grayExp = target.closest('[data-evo-sop-gray-expand]') as HTMLElement | null;
   if (grayExp && evoSOPState.view) {
-    const id = grayExp.dataset.evoSopGrayExpand;
+    const id = grayExp.dataset.evoSopGrayExpand || null;
     evoSOPState.view.expandedGray = evoSOPState.view.expandedGray === id ? null : id;
     evoSOPRenderDetail();
     return;
   }
-  const startGray = e.target.closest('[data-evo-sop-start-gray]');
-  if (startGray) {
-    evoSOPStartGray(startGray.dataset.evoSopStartGray, startGray);
+  const startGray = target.closest('[data-evo-sop-start-gray]') as HTMLButtonElement | null;
+  if (startGray?.dataset.evoSopStartGray) {
+    void evoSOPStartGray(startGray.dataset.evoSopStartGray, startGray);
     return;
   }
-  const stopGray = e.target.closest('[data-evo-sop-stop-gray]');
-  if (stopGray) {
-    evoSOPStopGray(stopGray.dataset.evoSopStopGray, stopGray);
+  const stopGray = target.closest('[data-evo-sop-stop-gray]') as HTMLButtonElement | null;
+  if (stopGray?.dataset.evoSopStopGray) {
+    void evoSOPStopGray(stopGray.dataset.evoSopStopGray, stopGray);
     return;
   }
-  const pubGray = e.target.closest('[data-evo-sop-publish]');
-  if (pubGray) {
-    evoSOPPublishGray(pubGray.dataset.evoSopPublish, pubGray.dataset.nextVer || '', pubGray.dataset.ready === '1', pubGray);
+  const pubGray = target.closest('[data-evo-sop-publish]') as HTMLButtonElement | null;
+  if (pubGray?.dataset.evoSopPublish) {
+    void evoSOPPublishGray(pubGray.dataset.evoSopPublish, pubGray.dataset.nextVer || '', pubGray.dataset.ready === '1', pubGray);
     return;
   }
-  const optBtn = e.target.closest('[data-evo-sop-optimize]');
-  if (optBtn) {
-    evoSOPTriggerOptimize(optBtn.dataset.evoSopOptimize, optBtn);
+  const optBtn = target.closest('[data-evo-sop-optimize]') as HTMLButtonElement | null;
+  if (optBtn?.dataset.evoSopOptimize) {
+    void evoSOPTriggerOptimize(optBtn.dataset.evoSopOptimize, optBtn);
     return;
   }
-  const wakeBtn = e.target.closest('[data-evo-sop-wake]');
-  if (wakeBtn) {
-    evoSOPWake(wakeBtn.dataset.evoSopWake, wakeBtn);
+  const wakeBtn = target.closest('[data-evo-sop-wake]') as HTMLButtonElement | null;
+  if (wakeBtn?.dataset.evoSopWake) {
+    void evoSOPWake(wakeBtn.dataset.evoSopWake, wakeBtn);
     return;
   }
-  if (e.target.closest('[data-evo-budget-open]')) {
+  if (target.closest('[data-evo-budget-open]')) {
     evoSOPOpenBudgetDialog();
     return;
   }
-  if (e.target.closest('[data-evo-budget-close]')) {
-    const dlg = $('#evoBudgetDialog');
+  if (target.closest('[data-evo-budget-close]')) {
+    const dlg = $<HTMLDialogElement>('#evoBudgetDialog');
     if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
     return;
   }
-  const assertOpen = e.target.closest('[data-evo-sop-assert-open]');
-  if (assertOpen) {
+  const assertOpen = target.closest('[data-evo-sop-assert-open]') as HTMLElement | null;
+  if (assertOpen?.dataset.evoSopAssertOpen) {
     evoSOPOpenAssertDialog(assertOpen.dataset.evoSopAssertOpen);
     return;
   }
-  if (e.target.closest('[data-evo-sop-assert-close]')) {
-    const dlg = $('#evoSopAssertDialog');
+  if (target.closest('[data-evo-sop-assert-close]')) {
+    const dlg = $<HTMLDialogElement>('#evoSopAssertDialog');
     if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
     return;
   }
-  if (e.target.closest('[data-evo-sop-assert-gen]')) {
-    evoSOPGenerateAssertions();
+  if (target.closest('[data-evo-sop-assert-gen]')) {
+    void evoSOPGenerateAssertions();
     return;
   }
-  const exBtn = e.target.closest('[data-evo-sop-assert-example]');
+  const exBtn = target.closest('[data-evo-sop-assert-example]') as HTMLElement | null;
   if (exBtn) {
     const txt = exBtn.dataset.evoSopAssertExample || '';
-    const input = $('#evoSopAssertPrompt');
+    const input = $<HTMLInputElement>('#evoSopAssertPrompt');
     if (input) input.value = txt;
-    evoSOPGenerateAssertions(txt);
+    void evoSOPGenerateAssertions(txt);
     return;
   }
-  if (e.target.closest('[data-evo-sop-assert-suggest]')) {
-    evoSOPSuggestAssertions();
+  if (target.closest('[data-evo-sop-assert-suggest]')) {
+    void evoSOPSuggestAssertions();
     return;
   }
-  const addCand = e.target.closest('[data-evo-sop-assert-add-cand]');
+  const addCand = target.closest('[data-evo-sop-assert-add-cand]') as HTMLElement | null;
   if (addCand && evoSOPState.assertTarget) {
     const idx = Number(addCand.dataset.evoSopAssertAddCand);
     const cand = evoSOPState.assertTarget.candidates?.[idx];
     if (cand?.assertion) {
-      const exists = evoSOPState.assertTarget.assertions.some(x => x.expression && x.expression === cand.assertion.expression);
+      const exists = evoSOPState.assertTarget.assertions.some(x => x.expression && x.expression === cand.assertion!.expression);
       if (!exists) evoSOPState.assertTarget.assertions.push({ ...cand.assertion, enabled: true });
       evoSOPState.assertTarget.candidates.splice(idx, 1);
       evoSOPRenderAssertDialogBody();
     }
     return;
   }
-  const dropCand = e.target.closest('[data-evo-sop-assert-drop-cand]');
+  const dropCand = target.closest('[data-evo-sop-assert-drop-cand]') as HTMLElement | null;
   if (dropCand && evoSOPState.assertTarget) {
     const idx = Number(dropCand.dataset.evoSopAssertDropCand);
     evoSOPState.assertTarget.candidates.splice(idx, 1);
     evoSOPRenderAssertDialogBody();
     return;
   }
-  const remRule = e.target.closest('[data-evo-sop-assert-remove]');
+  const remRule = target.closest('[data-evo-sop-assert-remove]') as HTMLElement | null;
   if (remRule && evoSOPState.assertTarget) {
     const idx = Number(remRule.dataset.evoSopAssertRemove);
     evoSOPState.assertTarget.assertions.splice(idx, 1);
     evoSOPRenderAssertDialogBody();
     return;
   }
-  if (e.target.closest('[data-evo-sop-trace-toggle]') && evoSOPState.view) {
+  if (target.closest('[data-evo-sop-trace-toggle]') && evoSOPState.view) {
     evoSOPState.view.traceOpen = !evoSOPState.view.traceOpen;
     evoSOPRenderDetail();
     return;
@@ -2035,31 +2105,33 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('input', e => {
-  if (e.target.matches?.('#evolutionView [data-evo-sop-search]')) {
-    evoSOPState.q = e.target.value;
+  const target = e.target as HTMLInputElement | null;
+  if (target?.matches?.('#evolutionView [data-evo-sop-search]')) {
+    evoSOPState.q = target.value;
     evoSOPUpdateList();
     return;
   }
-  if (e.target.matches?.('#evoSopBatchCustom')) {
-    const val = Number(e.target.value);
-    $$('[data-evo-sop-preset]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.evoSopPreset) === val)));
+  if (target?.matches?.('#evoSopBatchCustom')) {
+    const val = Number(target.value);
+    $$<HTMLElement>('[data-evo-sop-preset]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.evoSopPreset) === val)));
   }
 });
 
 document.addEventListener('change', e => {
-  if (!e.target.closest?.('#evolutionView')) return;
-  if (e.target.matches('[data-evo-sop-toggle]')) {
-    evoSOPSavePolicy(e.target.dataset.evoSopToggle, { enabled: !!e.target.checked }, e.target);
+  const target = e.target as HTMLInputElement | null;
+  if (!target?.closest?.('#evolutionView')) return;
+  if (target.matches('[data-evo-sop-toggle]') && target.dataset.evoSopToggle) {
+    void evoSOPSavePolicy(target.dataset.evoSopToggle, { enabled: !!target.checked }, target);
     return;
   }
-  if (e.target.matches('#evoSopPrefOptions input[type="checkbox"]')) {
-    evoSOPPrefToggle(e.target.value, !!e.target.checked);
+  if (target.matches('#evoSopPrefOptions input[type="checkbox"]')) {
+    evoSOPPrefToggle(target.value, !!target.checked);
   }
 });
 
 let evoSOPDragPrefKey = '';
 document.addEventListener('dragstart', e => {
-  const row = e.target.closest?.('#evoSopPrefOptions .evo-sop-pref-option[draggable="true"]');
+  const row = (e.target as Element | null)?.closest?.('#evoSopPrefOptions .evo-sop-pref-option[draggable="true"]') as HTMLElement | null | undefined;
   if (!row) return;
   evoSOPDragPrefKey = row.dataset.prefKey || '';
   row.classList.add('is-dragging');
@@ -2069,7 +2141,7 @@ document.addEventListener('dragstart', e => {
   }
 });
 document.addEventListener('dragover', e => {
-  const row = e.target.closest?.('#evoSopPrefOptions .evo-sop-pref-option[draggable="true"]');
+  const row = (e.target as Element | null)?.closest?.('#evoSopPrefOptions .evo-sop-pref-option[draggable="true"]') as HTMLElement | null | undefined;
   if (!row || !evoSOPDragPrefKey) return;
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
@@ -2079,11 +2151,11 @@ document.addEventListener('dragover', e => {
   if (row.dataset.prefKey !== evoSOPDragPrefKey) row.classList.add('is-drag-over');
 });
 document.addEventListener('dragleave', e => {
-  const row = e.target.closest?.('#evoSopPrefOptions .evo-sop-pref-option.is-drag-over');
-  if (row && !row.contains(e.relatedTarget)) row.classList.remove('is-drag-over');
+  const row = (e.target as Element | null)?.closest?.('#evoSopPrefOptions .evo-sop-pref-option.is-drag-over');
+  if (row && !row.contains(e.relatedTarget as Node | null)) row.classList.remove('is-drag-over');
 });
 document.addEventListener('drop', e => {
-  const row = e.target.closest?.('#evoSopPrefOptions .evo-sop-pref-option[draggable="true"]');
+  const row = (e.target as Element | null)?.closest?.('#evoSopPrefOptions .evo-sop-pref-option[draggable="true"]') as HTMLElement | null | undefined;
   if (!row || !evoSOPDragPrefKey) return;
   e.preventDefault();
   const toKey = row.dataset.prefKey || '';
@@ -2098,30 +2170,31 @@ document.addEventListener('dragend', () => {
 
 document.addEventListener('keydown', e => {
   // Enter that commits an IME candidate (e.g. pinyin) is not a submit.
-  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target?.id === 'evoSopAssertPrompt') {
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && (e.target as Element | null)?.id === 'evoSopAssertPrompt') {
     e.preventDefault();
-    evoSOPGenerateAssertions();
+    void evoSOPGenerateAssertions();
   }
 });
 
 document.addEventListener('submit', async e => {
-  if (e.target?.id === 'evoSopAssertForm') {
+  const form = e.target as HTMLElement | null;
+  if (form?.id === 'evoSopAssertForm') {
     e.preventDefault();
-    await evoSOPSaveAssertions($('#evoSopAssertSave'));
+    await evoSOPSaveAssertions($<HTMLButtonElement>('#evoSopAssertSave'));
     return;
   }
-  if (e.target?.id === 'evoBudgetForm') {
+  if (form?.id === 'evoBudgetForm') {
     e.preventDefault();
-    const daily = Math.max(0, Math.round(Number($('#evoBudgetDaily')?.value) || 0));
-    const monthly = Math.max(0, Math.round(Number($('#evoBudgetMonthly')?.value) || 0));
-    const saved = await evoSOPSaveBudget(daily, monthly, $('#evoBudgetSave'));
+    const daily = Math.max(0, Math.round(Number($<HTMLInputElement>('#evoBudgetDaily')?.value) || 0));
+    const monthly = Math.max(0, Math.round(Number($<HTMLInputElement>('#evoBudgetMonthly')?.value) || 0));
+    const saved = await evoSOPSaveBudget(daily, monthly, $<HTMLButtonElement>('#evoBudgetSave'));
     if (saved) {
-      const dlg = $('#evoBudgetDialog');
+      const dlg = $<HTMLDialogElement>('#evoBudgetDialog');
       if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
     }
     return;
   }
-  if (e.target?.id !== 'evoSopPrefForm') return;
+  if (form?.id !== 'evoSopPrefForm') return;
   e.preventDefault();
   const target = evoSOPState.prefTarget;
   if (!target) return;
@@ -2130,15 +2203,15 @@ document.addEventListener('submit', async e => {
     toast('请至少选择一项作为 P1 主目标', 'warn');
     return;
   }
-  const batchSize = Math.max(1, Math.min(100, Math.round(Number($('#evoSopBatchCustom')?.value) || 10)));
+  const batchSize = Math.max(1, Math.min(100, Math.round(Number($<HTMLInputElement>('#evoSopBatchCustom')?.value) || 10)));
   let model = '';
   if (target.modelMode === 'custom') {
-    model = String($('#evoSopModelPickerHost [data-feature-model]')?.value || target.model || '').trim();
+    model = String($<HTMLInputElement | HTMLSelectElement>('#evoSopModelPickerHost [data-feature-model]')?.value || target.model || '').trim();
   }
-  const saveBtn = $('#evoSopPrefSave');
+  const saveBtn = $<HTMLButtonElement>('#evoSopPrefSave');
   const saved = await evoSOPSavePolicy(target.workflowId, { preferences: prefs, batchSize, model }, saveBtn);
   if (saved) {
-    const dlg = $('#evoSopPrefDialog');
+    const dlg = $<HTMLDialogElement>('#evoSopPrefDialog');
     if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
   }
 });

@@ -64,7 +64,7 @@ func TestFlowDesignerCopiesSOPName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(header), "copyName.hidden=!wf") {
+	if !strings.Contains(string(header), "copyName.hidden = !wf") {
 		t.Fatal("copy control must hide when no LOOP is open")
 	}
 }

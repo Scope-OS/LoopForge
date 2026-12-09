@@ -190,10 +190,11 @@
     return models[0]?.id || '';
   }
   function bindFeaturePicker(
-    host: (HTMLElement & { modelPickerReady?: Promise<void> }) | null,
+    host: (HTMLElement & { modelPickerReady?: Promise<void> | null }) | null,
     { model = '', legacyModel = '', readOnly = false, keepSaved = false, onChange, loadCatalog = fetchCatalog }: FeaturePickerOptions = {},
   ): Promise<void> | undefined {
-    if (!host || host.modelPickerReady) return host?.modelPickerReady;
+    if (!host) return undefined;
+    if (host.modelPickerReady) return host.modelPickerReady;
     const executor = host.querySelector<HTMLSelectElement>('[data-feature-executor]');
     const models = host.querySelector<HTMLSelectElement>('[data-feature-model]');
     if (!executor || !models) return;

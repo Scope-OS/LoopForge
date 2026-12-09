@@ -211,7 +211,7 @@ interface AgentFlowAssistantModelsApi {
   DEFAULT: string;
   catalog: () => AssistantModelCatalog;
   cliIcon: (id: string) => string;
-  bindFeaturePicker: (host: (HTMLElement & { modelPickerReady?: Promise<void> }) | null, opts?: FeaturePickerOptions) => Promise<void> | undefined;
+  bindFeaturePicker: (host: (HTMLElement & { modelPickerReady?: Promise<void> | null }) | null, opts?: FeaturePickerOptions) => Promise<void> | undefined;
   concreteModelId: (id: unknown) => string;
   engineOf: (id: unknown, source?: AssistantModelCatalog) => string;
   familyOf: (id: unknown) => string;
@@ -237,6 +237,7 @@ interface ExecutorModelCatalogEntry {
   configured?: boolean;
   runnerDisabled?: boolean;
   customModel?: boolean;
+  default?: string;
   models?: AssistantModelItem[];
   efforts?: ExecutorEffortOption[];
 }

@@ -50,9 +50,8 @@ func TestShellAndChatShareThemePreference(t *testing.T) {
 		t.Error("app.js should resolve the preference instead of writing it to data-theme directly")
 	}
 
-	toggle := flows[strings.Index(flows, "function toggleTheme(){"):]
-	toggle = toggle[:strings.Index(toggle, "\n")]
-	if !strings.Contains(toggle, "localStorage.setItem(THEME_KEY,theme)") || !strings.Contains(toggle, "applyTheme(theme)") {
+	toggle := sourceLine(t, flows, "function toggleTheme() {")
+	if !strings.Contains(toggle, "localStorage.setItem(THEME_KEY, theme)") || !strings.Contains(toggle, "applyTheme(theme)") {
 		t.Errorf("toggleTheme should write the shared key and apply it, got %s", toggle)
 	}
 	if strings.Contains(toggle, "toast(") {
@@ -67,7 +66,7 @@ func sourceLine(t *testing.T, src, prefix string) string {
 		t.Fatalf("missing %q", prefix)
 	}
 	line := src[start:]
-	if end := strings.Index(line, "\n"); end >= 0 {
+	if end := strings.Index(line, "\nfunction "); end >= 0 {
 		line = line[:end]
 	}
 	return line
@@ -82,7 +81,7 @@ func TestProfilePopoverOwnsThemeSwitcher(t *testing.T) {
 	product := readThemeSource(t, "product-v4.css")
 
 	set := sourceLine(t, flows, "function setThemePreference(")
-	for _, want := range []string{"['light','dark','system'].includes(preference)", "localStorage.setItem(THEME_KEY,preference)", "applyTheme(preference)"} {
+	for _, want := range []string{"['light', 'dark', 'system'].includes(preference)", "localStorage.setItem(THEME_KEY, preference)", "applyTheme(preference)"} {
 		if !strings.Contains(set, want) {
 			t.Errorf("setThemePreference should contain %q, got %s", want, set)
 		}

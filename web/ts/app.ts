@@ -916,7 +916,7 @@ function scopedWorkflows(): WorkflowDefinition[] {
   return all.filter((w) => !catalogGeneric(w) && catalogOwned(w.projectId) && (w.status === 'archived') === (state.sopScope === 'archived'));
 }
 function catalogAgents(): AgentRecord[] { return (state.data?.agents || []).filter((a) => catalogVisible(a.projectId, a.shared)); }
-function projectWorkflowAgent(agent: AgentRecord, projectId: string): boolean {
+function projectWorkflowAgent(agent: AgentRecord, projectId?: string | null): boolean {
   return !!agent.projectId && (agent.projectId === projectId || !!agent.shared);
 }
 function workflowAgents(): AgentRecord[] {
@@ -924,7 +924,7 @@ function workflowAgents(): AgentRecord[] {
   const projectId = state.workflow?.projectId || state.projectFilter || '';
   return (state.data?.agents || []).filter((a) => projectWorkflowAgent(a, projectId));
 }
-function workflowAgent(id: string): AgentRecord | undefined { return workflowAgents().find((a) => a.id === id); }
+function workflowAgent(id?: string | null): AgentRecord | undefined { return id ? workflowAgents().find((a) => a.id === id) : undefined; }
 // Which LOOPs reference each role. Several LOOPs in one project may each define a
 // role with the same name, so pickers need this map to say who owns a role.
 function agentReferenceWorkflows(): Map<string, WorkflowDefinition[]> {

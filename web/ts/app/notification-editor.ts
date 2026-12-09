@@ -62,13 +62,13 @@ function notificationMentionList(text: string | null | undefined): string[] {
 }
 
 // Only a WeCom group webhook can @ members; each notification chooses its own.
-function notificationMentionsHTML(binding: NotificationBinding, bot?: NotificationBot, hint?: string): string {
+function notificationMentionsHTML(binding: { mentions?: NotificationMentions | null }, bot?: NotificationBot, hint?: string): string {
   if (bot?.channel !== 'wecom_webhook') return '';
   const m = binding.mentions || {};
   return `<fieldset class="notification-mentions" data-notification-mentions><legend>${lfT('提醒成员（选填）', 'Remind members (optional)')}</legend><label>${lfT('成员 UserID', 'Member user IDs')}<textarea class="input" rows="2" data-mention-user-ids placeholder="${lfT('每行一个，例如 zhangsan', 'One per line, e.g. zhangsan')}">${escapeHTML((m.userIds || []).join('\n'))}</textarea></label><label>${lfT('手机号', 'Phone numbers')}<textarea class="input" rows="2" data-mention-mobiles placeholder="${lfT('每行一个', 'One per line')}">${escapeHTML((m.mobiles || []).join('\n'))}</textarea></label><label class="bot-check"><input type="checkbox" data-mention-all ${m.all ? 'checked' : ''}>${lfT('提醒所有人（@所有人）', 'Remind everyone (@all)')}</label><p class="prop-hint">${hint || lfT('这条通知发出时 @ 这些成员，全部留空则不提醒任何人。', 'These members are @-mentioned when this notification is sent; leave everything empty to remind no one. ')}${lfT('UserID 是成员在企业微信通讯录里的账号：管理员在企业微信管理后台打开「通讯录」→ 成员详情，「账号」一栏就是 UserID；不知道账号时直接填手机号。', 'A user ID is the member’s account in the WeCom directory: in the WeCom admin console, open Contacts and then the member; the Account field is the user ID. If you don’t know it, enter a phone number instead.')}</p></fieldset>`;
 }
 
-function bindNotificationMentions(scope: Element, binding: NotificationBinding, onChange: () => void): void {
+function bindNotificationMentions(scope: Element, binding: { mentions?: NotificationMentions | null }, onChange: () => void): void {
   const box = scope.querySelector<HTMLElement>('[data-notification-mentions]');
   if (!box) return;
   const update = () => {

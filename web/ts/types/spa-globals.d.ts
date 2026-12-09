@@ -1,14 +1,49 @@
+interface AgentArtifactOutput {
+  name?: string;
+  path?: string;
+  mediaType?: string;
+  required?: boolean;
+  [key: string]: unknown;
+}
+
 interface WorkflowNode {
   id: string;
   name?: string;
   type?: string;
   agentId?: string;
+  executorId?: string;
+  executionScope?: string;
+  executionRunnerId?: string;
+  joinRule?: string;
+  onFailure?: string;
+  retryStrategy?: string;
+  carryOver?: string[];
+  maxAttempts?: number;
+  maxReworks?: number;
+  artifactOutputs?: AgentArtifactOutput[];
+  sopWorkflowId?: string;
+  scriptLanguage?: string;
+  defaultTarget?: string;
+  nodePrompt?: string;
+  knowledgeRefs?: KnowledgeRefInput[];
+  metricStage?: string;
+  runOnWorkspaceRebuild?: boolean;
+  notificationMentions?: NotificationMentions | null;
   position?: { x: number; y: number };
   rejectTo?: string;
   script?: string;
   taskPrompt?: string;
   approvers?: { userIds?: Array<number | string>; roles?: string[] };
   notifications?: NotificationBinding[];
+  [key: string]: unknown;
+}
+
+interface WorkflowEdgeCondition {
+  type?: string;
+  values?: string[];
+  artifact?: string;
+  pointer?: string;
+  equals?: unknown;
   [key: string]: unknown;
 }
 
@@ -19,7 +54,19 @@ interface WorkflowEdge {
   source?: string;
   target?: string;
   when?: string;
-  condition?: unknown;
+  condition?: WorkflowEdgeCondition;
+  [key: string]: unknown;
+}
+
+interface WorkflowPreviewContract {
+  enabled?: boolean;
+  kind?: string;
+  executorId?: string;
+  model?: string;
+  sourcePath?: string;
+  indexFile?: string;
+  spaFallback?: boolean;
+  retentionSec?: number;
   [key: string]: unknown;
 }
 
@@ -39,7 +86,7 @@ interface WorkflowDefinition {
   browserVerification?: boolean;
   nodes?: WorkflowNode[];
   edges?: WorkflowEdge[];
-  preview?: { enabled?: boolean; [key: string]: unknown } | null;
+  preview?: WorkflowPreviewContract | null;
   notifications?: NotificationBinding[];
   projectCredentialIds?: string[];
   metrics?: unknown;
@@ -76,13 +123,7 @@ interface AgentHookRecord {
   script?: string;
   timeoutSec?: number;
   executionScope?: string;
-}
-
-interface AgentArtifactOutput {
-  name?: string;
-  path?: string;
-  mediaType?: string;
-  required?: boolean;
+  [key: string]: unknown;
 }
 
 interface AgentRecord {
@@ -601,6 +642,25 @@ interface ScheduleJobRecord {
   [key: string]: unknown;
 }
 
+interface SandboxRecord {
+  id: string;
+  name?: string;
+  description?: string;
+  shared?: boolean;
+  projectId?: string;
+  privileged?: boolean;
+  driver?: string;
+  toolchain?: string;
+  dockerfile?: { content?: string; files?: Record<string, string> };
+  readOnlyRootFS?: boolean;
+  dependencyCache?: boolean;
+  cpuMillicores?: number;
+  memoryMiB?: number;
+  storageMiB?: number;
+  environment?: Record<string, string>;
+  [key: string]: unknown;
+}
+
 interface AppDataStore {
   runs: RunRecord[];
   issues: IssueRecord[];
@@ -642,24 +702,7 @@ interface AppDataStore {
   assistantDefaults?: { executor?: string; model?: string; effort?: string };
   capabilities?: { docker?: boolean; [key: string]: unknown };
   executors: Array<{ id: string; kind?: string; model?: string; name?: string; [key: string]: unknown }>;
-  sandboxes: Array<{
-    id: string;
-    name?: string;
-    description?: string;
-    shared?: boolean;
-    projectId?: string;
-    privileged?: boolean;
-    driver?: string;
-    toolchain?: string;
-    dockerfile?: { content?: string; files?: Record<string, string> };
-    readOnlyRootFS?: boolean;
-    dependencyCache?: boolean;
-    cpuMillicores?: number;
-    memoryMiB?: number;
-    storageMiB?: number;
-    environment?: Record<string, string>;
-    [key: string]: unknown;
-  }>;
+  sandboxes: SandboxRecord[];
   scheduleJobs?: ScheduleJobRecord[];
   [key: string]: unknown;
 }
@@ -677,8 +720,13 @@ interface AppState {
   workflowSaved: WorkflowDefinition | null;
   workflowDirty: boolean;
   selectedNode: string | null;
+  renamingNode?: string | null;
   connectFrom: string | null;
-  connectCursor: unknown;
+  connectOutlet?: string | null;
+  connectCursor: { x: number; y: number } | null;
+  flowWantReject?: boolean | null;
+  flowFolds?: Record<string, boolean>;
+  sopTemplate?: string;
   activeRun: RunRecord | null;
   runModalProjectId?: string;
   runModalDependenciesOnly?: boolean;
@@ -931,44 +979,15 @@ interface IssueLaneRecord {
 
 // Functions/values provided by unconverted web/app/*.js scripts (pruned per batch).
 declare function renderRuns(): void;
-declare var renderCanvas: (() => void) & { aiWrapped?: boolean };
-declare function renderEdges(): void;
-declare function syncFlowDrawerLayout(): void;
-declare function sopSandboxChoices(): Array<{ id: string; [key: string]: unknown }>;
-declare function defaultSOPSandbox(choices?: Array<{ id: string }>, preferredId?: string): { id: string } | undefined;
-declare var PREVIEW_BUILD_AGENT_ID: string;
-declare function renderProperties(): void;
-declare function dirty(): void;
-declare function markWorkflowClean(): void;
 declare function renderDashboard(): void;
 declare function runContext(run: RunRecord | null | undefined): { issue?: IssueRecord | null };
 declare function updateApprovalBadge(): void;
 declare function listenForGongfengOAuth(): void;
 declare function showRunDetail(id: string): void;
 declare function showRunList(): void;
-declare function renderThemeToggle(): void;
-declare function setSettingsSidebarExpanded(expanded: boolean, focusToggle?: boolean): void;
-declare function bindFlowDesigner(): void;
-declare function switchFlowWorkflow(id: string): Promise<boolean>;
-declare function setSOPSandboxChoice(wf: WorkflowDefinition, sandboxId: string): void;
-declare function flowReadOnly(wf?: WorkflowDefinition | null): boolean;
-declare function setFlowView(view: string): void;
-declare function toggleTheme(): void;
-declare function renderThemeSegment(options?: { snap?: boolean }): void;
-declare function saveWorkflow(): Promise<WorkflowDefinition | undefined>;
-declare function discardWorkflow(): void;
-declare function publishWorkflow(): void;
 declare function startRun(): void;
-declare function renderAgentPreview(draft: AgentRecord | null | undefined): void;
-declare function createSOPFromWizard(e: Event): void;
-declare function setSOPWizardStep(step: number): void;
-declare function openSOPWizard(): void;
 declare function bindArtifactPreview(): void;
-declare function flowDesignerEscape(e: KeyboardEvent): boolean;
-declare function closeNodeDrawer(): boolean;
 declare function copyText(text: string, label: string): void;
-declare function renderWorkflowMeta(): void;
-declare function reloadMissingWorkflowRoles(): void;
 declare function renderUserBadge(): void;
 declare function renderPlatformNav(): void;
 declare function renderPersonalSettings(): void;
@@ -987,11 +1006,6 @@ declare function credentialGlyph(name: string, size?: number): string;
 declare function credentialFieldHTML(opts: { label: string; name: string; type?: string; multiline?: boolean; placeholder?: string; hint?: string | null }): string;
 declare function credentialUser(): UserRecord;
 declare function renderCredentialGitGroup(): void;
-declare function addNode(type: string, opts?: { agentId?: string; at?: { x: number; y: number } }): void;
-declare function flowReadOnlyReason(wf?: WorkflowDefinition | null): string;
-declare var flowNodeMetrics: ((id: string) => { w: number; h: number } | null) | undefined;
-declare var flowNodeTint: ((node: WorkflowNode) => string) | undefined;
-declare var sopSandboxLabel: ((profile: Record<string, unknown>) => string) | undefined;
 declare function rememberCredentialGitHosts(creds: unknown[]): void;
 declare function openRunFromId(id: string, opts?: { forceRuns?: boolean }): void;
 declare function userAvatarHTML(user: UserRecord | null | undefined, size?: number): string;
@@ -1000,30 +1014,10 @@ declare function closeIssueById(id: string): void;
 declare function passFailedNode(runId?: string, nodeId?: string, button?: HTMLElement): void;
 declare function normalizeRunStatus(status?: string): string;
 declare function runNodeForDisplay(run: RunRecord, node: RunNodeState): RunNodeState;
-declare function isPreviewBuildNode(id: string): boolean;
-declare function workflowPreviewExecutor(wf?: WorkflowDefinition | null): string;
-declare function loadProjectRunnerOptions(select: HTMLSelectElement, projectId: string, selected: string, emptyLabel: string): Promise<void> | void;
-declare function renderAgentPresets(): void;
-declare function renderAgentTaskBook(agent: AgentRecord | Partial<AgentRecord>): void;
-declare function renderAgentGovernance(agent: AgentRecord | Partial<AgentRecord>): void;
-declare function renderAgentAssetsPanel(agent: AgentRecord | Partial<AgentRecord>): void;
-declare function renderAgentSummary(): void;
-declare function readAgentDraft(form: HTMLFormElement): {
-  prompt: string;
-  artifactOutputs: AgentArtifactOutput[];
-  verification: AgentGateRecord[];
-  hooks?: AgentHookRecord[];
-};
-declare function inferArtifactOutputMediaType(path?: string, mediaType?: string): string;
-declare function prepareWorkflowCopy(workflow: WorkflowDefinition, refresh?: boolean): void;
-declare function reloadCopiedWorkflowRoles(workflow: WorkflowDefinition): Promise<unknown>;
-declare function notifyWorkflowCopy(loaded: unknown, workflow: WorkflowDefinition): void;
-declare function cloneWorkflow(id: string): void;
-declare function deleteWorkflow(id: string): void;
+declare function loadProjectRunnerOptions(select: HTMLSelectElement | null, projectId: string, selected: string, emptyLabel: string): Promise<void>;
 declare function openScopedRunList(scope: string, workflowId?: string): void;
 declare function runLiveState(run: RunRecord): string;
 declare function openGenericTemplateEditor(id: string): void;
-declare function syncWorkflowFromServer(id: string): Promise<void>;
 declare function openNativeChatSearch(): void;
 declare function defaultRunEval(): Record<string, unknown>;
 declare function openArtifactPreview(opts: {
@@ -1062,7 +1056,6 @@ declare function validateCredentialCatalog(catalog: Element | null, models: unkn
 declare function saveCredential(key: string, values?: Record<string, unknown>, options?: Record<string, unknown>): Promise<void>;
 declare function renderRequirementMarkdown(text: unknown): string;
 declare function runnableWorkflowOptions(): WorkflowDefinition[];
-declare function sopDeclaredArtifacts(wf: WorkflowDefinition): Array<{ name: string }>;
 declare function clarifyOptionLabel(opt: unknown): string;
 declare function clarifyQuestionOptions(q: Record<string, unknown>): string[];
 declare function openIssueInChat(issue: IssueRecord, opts?: { intent?: string }): void;
@@ -1084,11 +1077,9 @@ declare function runHtmlPrototypePreviewHTML(
   activeIdx: number,
   opts?: { selectAttr?: string; showNodeName?: boolean; className?: string }
 ): string;
-declare function statusText(s?: string): string;
 declare function openRunDetailFresh(id: string): void;
 declare function selectRunNode(nodeId: string): void;
 declare function openRunEvalTarget(target: string, id: string): void;
-declare function roleGates(agent: AgentRecord | null | undefined): AgentGateRecord[];
 
 interface EvoAssetRef {
   id?: string;
@@ -1406,6 +1397,158 @@ interface EvoModalState {
   [key: string]: unknown;
 }
 
+interface EvoSOPMetrics {
+  runs?: number;
+  score?: number | null;
+  avgTokens?: number;
+  totalTokens?: number;
+  avgTools?: number;
+  totalTools?: number;
+  avgDuration?: number;
+  cleanRate?: number;
+  cleanCount?: number;
+  scoreSource?: string;
+  scorerVersion?: string;
+  scoredRuns?: number;
+  baselineReady?: boolean;
+  baselineScore?: number;
+  deductions?: EvoSOPDeduction[];
+  [key: string]: unknown;
+}
+
+interface EvoSOPDeduction {
+  delta: number;
+  eventRef?: string;
+  reason?: string;
+  label?: string;
+}
+
+interface EvoSOPSummary {
+  workflowId: string;
+  workflowName?: string;
+  description?: string;
+  lastRunNote?: string;
+  currentVersion?: string;
+  stage?: string;
+  enabled?: boolean;
+  autoReleaseAllowed?: boolean;
+  assertionCount?: number;
+  preferences?: string[];
+  batchSize?: number;
+  model?: string;
+  latestMetrics?: EvoSOPMetrics;
+  [key: string]: unknown;
+}
+
+interface EvoSOPBudget {
+  dailyTokenLimit?: number;
+  monthlyTokenLimit?: number;
+  dailyUsedTokens?: number;
+  monthlyUsedTokens?: number;
+  exceeded?: boolean;
+  reason?: string;
+  [key: string]: unknown;
+}
+
+interface EvoSOPAssertion {
+  kind: string;
+  name?: string;
+  expression?: string;
+  enabled?: boolean;
+  [key: string]: unknown;
+}
+
+interface EvoSOPAssertionCandidate {
+  assertion?: EvoSOPAssertion;
+  expression?: string;
+  testedRuns?: number;
+  passedRuns?: number;
+  allPassed?: boolean;
+}
+
+type EvoSOPDiffLine = [string, string];
+
+interface EvoSOPChangeFile {
+  path: string;
+  assetName?: string;
+  assetKind?: string;
+  assetId?: string;
+  lines?: EvoSOPDiffLine[];
+}
+
+interface EvoSOPExternalEdit {
+  source?: string;
+  assetId?: string;
+  version?: number | string;
+  createdAt?: string;
+  diff?: { path?: string; lines?: EvoSOPDiffLine[] };
+}
+
+interface EvoSOPVersionPoint {
+  version: string;
+  current?: boolean;
+  source?: string;
+  changeNote?: string;
+  rollbackVersion?: number;
+  assetKind?: string;
+  assetId?: string;
+  assetName?: string;
+  metrics?: EvoSOPMetrics;
+}
+
+interface EvoSOPGrayRun {
+  runId: string;
+  group?: string;
+  tokens?: number;
+  tools?: number;
+  duration?: number;
+  clean?: boolean;
+  score?: number | null;
+}
+
+interface EvoSOPGrayRound {
+  proposalId: string;
+  baseVersion?: string;
+  target?: string;
+  status?: string;
+  control?: EvoSOPMetrics;
+  candidate?: EvoSOPMetrics;
+  recentRuns?: EvoSOPGrayRun[];
+}
+
+interface EvoSOPProposalDetail {
+  id: string;
+  title?: string;
+  status?: string;
+  error?: string;
+  refineRound?: number;
+  refineHistory?: Array<{ verdict?: string }>;
+  summary?: { finished?: number; total?: number; passed?: boolean; verdict?: string; fixed?: number };
+  candidateContent?: string;
+  autoReleaseBlocked?: string;
+  semanticJudge?: { summary?: string };
+  canary?: { percent?: number; minRuns?: number; status?: string; verdict?: string; control?: { runs?: number }; canary?: { runs?: number } };
+}
+
+interface EvoSOPDetail extends EvoSOPSummary {
+  assets?: Array<{ kind: string; id: string; name?: string; currentVersion?: number; readOnly?: boolean }>;
+  assertions?: EvoSOPAssertion[];
+  activeProposal?: EvoSOPProposalDetail | null;
+  lastProposal?: EvoSOPProposalDetail | null;
+  versions?: EvoSOPVersionPoint[];
+  grayRounds?: EvoSOPGrayRound[];
+  latestScoreTrace?: EvoSOPDeduction[];
+  problems?: Array<{ key: string; title?: string; hits?: number; runs?: number; detail?: string; fix?: string }>;
+  changeFiles?: EvoSOPChangeFile[];
+  recentEdits?: EvoSOPExternalEdit[];
+  batchMetrics?: EvoSOPMetrics;
+  pendingRuns?: number;
+  autoBlockReason?: string;
+  sleepingUntil?: string;
+  consecutiveNoGain?: number;
+  sleepReason?: string;
+}
+
 interface EvoOverview {
   queue?: EvoQueueItem[];
   pending?: EvoProposal[];
@@ -1417,7 +1560,8 @@ interface EvoOverview {
   autoEnabled?: boolean;
   windowDays?: number;
   health?: Array<{ assetKind?: string; assetId?: string; assetName?: string; level: number; readOnlyReason?: string; runs?: number; successRate?: number; failed?: number; reworked?: number; latestVersion?: number; openFindings?: number }>;
-  sops?: Array<{ enabled?: boolean; [key: string]: unknown }>;
+  sops?: EvoSOPSummary[];
+  budget?: EvoSOPBudget;
   sopDetection?: { enabled?: boolean; model?: string };
   [key: string]: unknown;
 }
@@ -1449,22 +1593,23 @@ interface EvoState {
 }
 
 interface EvoSOPViewState {
-  workflowId?: string;
-  tab?: string;
-  scope?: string;
-  detail?: { assets?: Array<{ kind: string; id: string; name?: string; currentVersion?: number }> } | null;
-  [key: string]: unknown;
+  workflowId: string;
+  tab: string;
+  scope: string;
+  metric: string;
+  fileIndex: number;
+  editIndex?: number;
+  diffMode: string;
+  expandedGray: string | null;
+  traceOpen?: boolean;
+  actionNotice?: { title?: string; text?: string; tone?: string } | null;
+  detail: EvoSOPDetail | null;
+  loading: boolean;
+  error: string;
+  seq: number;
 }
 
-declare var evoSOPState: { view?: EvoSOPViewState | null; [key: string]: unknown };
-declare function evoOpenSOP(workflowId: string, tab?: string, scope?: string, fromRoute?: boolean): void;
-declare function evoCloseSOP(restore?: boolean): void;
-declare function evoSOPLoadDetail(view: EvoSOPViewState): Promise<void>;
-declare function evoSOPRenderDetail(): void;
-declare function evoSOPUpdateList(): void;
 declare function relativeTime(value: string | number | Date): string;
-declare function evoSOPIsEnabledView(): boolean;
-declare function evoSOPHomeHTML(): string;
 
 interface ObsPerformanceMetrics {
   finishedRuns?: number;
@@ -1905,6 +2050,7 @@ interface Window {
   openIssueDetail?: (id: string, tab?: string, opts?: Record<string, unknown>) => Promise<void> | void;
   currentProject?: () => ProjectRecord | null | undefined;
   openRunEvalTarget?: (target: string, id: string) => void;
+  evoLoad?: (pid: string) => Promise<unknown>;
 }
 
 declare function formatTokens(v: unknown): string;
@@ -1924,3 +2070,4 @@ declare var CREDENTIAL_KINDS: CredentialKindSpec[];
 declare function credentialKind(key: string): CredentialKindSpec | null | undefined;
 declare function revealCredentialRow(name: string): void;
 declare function openCredentialWizard(name: string): void;
+declare function workflowStages(workflow: WorkflowDefinition): WorkflowNode[][];

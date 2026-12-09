@@ -374,7 +374,7 @@ function approversDesignated(approvers?: ApprovalApproversSpec | null): boolean 
 }
 
 // With a run, the run owner role also names who that is for this run.
-function approversText(approvers: ApprovalApproversSpec | null | undefined, run: RunRecord | null | undefined): string {
+function approversText(approvers: ApprovalApproversSpec | null | undefined, run?: RunRecord | null): string {
   const respId = Number(run?.executionContext?.responsibleUserId);
   const responsible = respId ? userDisplay(userById(respId)) : '';
   const roles = approverRoles(approvers).map((role) => {
