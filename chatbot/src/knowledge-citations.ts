@@ -2,6 +2,104 @@ export const knowledgeCitePrefix = "#knowledge-cite:";
 
 export const knowledgeCitePattern = /\[\[knowledge:([A-Za-z0-9_.-]+)\]\]/g;
 
+export interface RemarkKnowledgeCitationsOptions {
+  resolveDocKey?: ((id: string) => string | null | undefined) | null;
+}
+
+export interface KnowledgeMarkdownNode {
+  type?: string;
+  value?: string;
+  url?: string;
+  children?: KnowledgeMarkdownNode[];
+}
+
+export interface KnowledgeDocLabelInput {
+  id?: string | null;
+  title?: string | null;
+  fileName?: string | null;
+  documentId?: string | null;
+  sourceId?: string | null;
+}
+
+export interface KnowledgeEvidence {
+  id?: string | null;
+  title?: string | null;
+  fileName?: string | null;
+  documentId?: string | null;
+  sourceId?: string | null;
+  sourceName?: string | null;
+  locator?: string | null;
+  cited?: boolean | null;
+}
+
+export interface KnowledgeRead {
+  id?: string | null;
+  tool?: string | null;
+  query?: string | null;
+  serverId?: string | null;
+  status?: string | null;
+  attempt?: number | string | null;
+  cited?: boolean | null;
+  readFull?: boolean | null;
+  evidences?: ReadonlyArray<KnowledgeEvidence | null | undefined> | null;
+  targets?: ReadonlyArray<string | null | undefined> | null;
+}
+
+export interface KnowledgeDocSummary {
+  key: string;
+  order: number;
+  id: string;
+  label: string;
+  title: string;
+  fileName: string;
+  documentId: string;
+  sourceId: string;
+  sourceName: string;
+  serverId: string;
+  locators: string[];
+  citedLocators: string[];
+  used: boolean;
+  readFull: boolean;
+  citeIndex: number;
+}
+
+export interface KnowledgeCiteEntry {
+  citeIndex: number;
+  doc: KnowledgeDocSummary;
+  locator: string;
+}
+
+export interface BuildKnowledgeSummaryOptions {
+  live?: boolean;
+  scopeToTexts?: boolean;
+}
+
+export interface KnowledgeSummary {
+  usedDocs: KnowledgeDocSummary[];
+  referencedDocs: KnowledgeDocSummary[];
+  byCiteId: Map<string, KnowledgeCiteEntry>;
+  callCount: number;
+  hasContentCalls: boolean;
+  hasCatalogOnly: boolean;
+  hasUnavailableCalls: boolean;
+  allContentFailed: boolean;
+  hasUnstructuredOnly: boolean;
+}
+
+interface KnowledgeDocCandidate {
+  id?: string;
+  label?: string;
+  title?: string;
+  fileName?: string;
+  documentId?: string;
+  sourceId?: string;
+  sourceName?: string;
+  serverId?: string;
+  locator?: string;
+  used?: boolean;
+  readFull?: boolean;
+}
+
 const catalogTools = new Set([
   "list_knowledge_bases",
   "kb_list_sources",
@@ -11,15 +109,17 @@ const catalogTools = new Set([
 
 const readTools = new Set(["read_document", "kb_fetch"]);
 
-export function isKnowledgeCatalogTool(tool) {
+export function isKnowledgeCatalogTool(tool?: string | null): boolean {
   return catalogTools.has(String(tool || "").trim());
 }
 
-export function isKnowledgeReadTool(tool) {
+export function isKnowledgeReadTool(tool?: string | null): boolean {
   return readTools.has(String(tool || "").trim());
 }
 
-export function filterKnowledgeReadsForAttempt(reads, attempt) {
+export function filterKnowledgeReadsForAttempt<
+  T extends { attempt?: number | string | null },
+>(reads?: T[] | null, attempt?: number | string | null): T[] {
   const list = Array.isArray(reads) ? reads : [];
   const att = Number(attempt || 0);
   if (att > 0 && list.some((r) => Number(r?.attempt || 0) > 0)) {
@@ -28,7 +128,7 @@ export function filterKnowledgeReadsForAttempt(reads, attempt) {
   return list;
 }
 
-function stripInlineCodeSpans(line) {
+function stripInlineCodeSpans(line: string): string {
   if (!line.includes("`")) return line;
   let out = "";
   for (let i = 0; i < line.length; ) {
@@ -65,11 +165,11 @@ function stripInlineCodeSpans(line) {
   return out;
 }
 
-export function stripMarkdownCode(text = "") {
+export function stripMarkdownCode(text: string | null | undefined = ""): string {
   const raw = String(text || "");
   if (!raw.includes("`") && !raw.includes("~")) return raw;
   const lines = raw.split("\n");
-  const out = [];
+  const out: string[] = [];
   let fenceChar = "";
   let fenceLen = 0;
   for (const line of lines) {
@@ -107,7 +207,7 @@ export function stripMarkdownCode(text = "") {
   return out.join("\n");
 }
 
-function isInOpenMarkdownCode(raw) {
+function isInOpenMarkdownCode(raw: string): boolean {
   const lines = raw.split("\n");
   let fenceChar = "";
   let fenceLen = 0;
@@ -182,7 +282,9 @@ function isInOpenMarkdownCode(raw) {
 const partialCiteTailPattern =
   /\[\[(?:k|kn|kno|know|knowl|knowle|knowled|knowledg|knowledge(?::[A-Za-z0-9_.-]*\]?)?)$/;
 
-export function maskIncompleteStreamingCitation(text = "") {
+export function maskIncompleteStreamingCitation(
+  text: string | null | undefined = "",
+): string {
   const raw = String(text || "");
   if (!raw.includes("[[") || !partialCiteTailPattern.test(raw)) return raw;
   if (isInOpenMarkdownCode(raw)) return raw;
@@ -195,12 +297,14 @@ export function maskIncompleteStreamingCitation(text = "") {
 // adjacent markers that point to the exact same underlying document (for example,
 // a search evidence ID and a read_document evidence ID for the same doc) are
 // deduplicated in place while distinct documents remain intact.
-export function remarkKnowledgeCitations(options = {}) {
+export function remarkKnowledgeCitations(
+  options: RemarkKnowledgeCitationsOptions = {},
+): (node: KnowledgeMarkdownNode) => void {
   const resolveDocKey =
     typeof options?.resolveDocKey === "function"
       ? options.resolveDocKey
       : null;
-  const walk = (node) => {
+  const walk = (node: KnowledgeMarkdownNode): void => {
     if (
       !Array.isArray(node.children) ||
       node.type === "link" ||
@@ -211,16 +315,20 @@ export function remarkKnowledgeCitations(options = {}) {
       return;
     }
     let changed = false;
-    const children = [];
+    const children: KnowledgeMarkdownNode[] = [];
     for (const child of node.children) {
-      if (child.type !== "text" || !child.value.includes("[[knowledge:")) {
+      if (
+        child.type !== "text" ||
+        typeof child.value !== "string" ||
+        !child.value.includes("[[knowledge:")
+      ) {
         walk(child);
         children.push(child);
         continue;
       }
       changed = true;
       let last = 0;
-      let activeGroupKeys = new Set();
+      let activeGroupKeys = new Set<string>();
       knowledgeCitePattern.lastIndex = 0;
       for (const match of child.value.matchAll(knowledgeCitePattern)) {
         const id = match[1];
@@ -269,10 +377,12 @@ export function remarkKnowledgeCitations(options = {}) {
   return walk;
 }
 
-export function extractCitedIdsInOrder(texts = []) {
+export function extractCitedIdsInOrder(
+  texts: string | ReadonlyArray<string | null | undefined> | null | undefined = [],
+): string[] {
   const list = Array.isArray(texts) ? texts : [texts];
-  const seen = new Set();
-  const ordered = [];
+  const seen = new Set<string>();
+  const ordered: string[] = [];
   for (const raw of list) {
     const rawStr = String(raw || "");
     if (!rawStr.includes("[[knowledge:")) continue;
@@ -290,7 +400,7 @@ export function extractCitedIdsInOrder(texts = []) {
   return ordered;
 }
 
-export function knowledgeDocLabel(item) {
+export function knowledgeDocLabel(item?: KnowledgeDocLabelInput | null): string {
   const title = String(item?.title || "").trim();
   const fileName = String(item?.fileName || "").trim();
   const docId = String(item?.documentId || "").trim();
@@ -310,7 +420,7 @@ export function knowledgeDocLabel(item) {
   return String(item?.sourceId || item?.id || "").trim();
 }
 
-function docIdentityKey(doc) {
+function docIdentityKey(doc: KnowledgeDocCandidate): string {
   const primary =
     doc.documentId || doc.title || doc.sourceId || doc.label || doc.id;
   const p = String(primary || "").trim().toLowerCase();
@@ -321,7 +431,10 @@ function docIdentityKey(doc) {
   return [srv, srcPart, p].join("::");
 }
 
-function callLevelCiteLabel(read, fallbackName = "") {
+function callLevelCiteLabel(
+  read?: KnowledgeRead | null,
+  fallbackName = "",
+): string {
   const tool = String(read?.tool || "").trim() || "知识库检索";
   const query = String(read?.query || "").trim();
   if (query) return `${tool} ("${query}")`;
@@ -333,10 +446,10 @@ function callLevelCiteLabel(read, fallbackName = "") {
 // - referencedDocs: all candidate documents retrieved or read in content calls
 // - byCiteId: marker id -> { citeIndex, doc, locator }
 export function buildKnowledgeSummary(
-  knowledgeReads = [],
-  texts = [],
-  options = {},
-) {
+  knowledgeReads: ReadonlyArray<KnowledgeRead | null | undefined> | null | undefined = [],
+  texts: string | ReadonlyArray<string | null | undefined> | null | undefined = [],
+  options: BuildKnowledgeSummaryOptions = {},
+): KnowledgeSummary {
   const reads = Array.isArray(knowledgeReads) ? knowledgeReads : [];
   const callCount = reads.length;
   if (callCount === 0) {
@@ -361,17 +474,20 @@ export function buildKnowledgeSummary(
   let hasContentCalls = false;
   let hasCatalogCalls = false;
   let orderCounter = 0;
-  const contentReads = [];
-  const docMap = new Map();
+  const contentReads: KnowledgeRead[] = [];
+  const docMap = new Map<string, KnowledgeDocSummary>();
   // citeEntries maps marker id -> { docKey, locator, exact }
-  const citeEntries = new Map();
+  const citeEntries = new Map<
+    string,
+    { docKey: string; locator: string; exact: boolean }
+  >();
 
-  const upsertDoc = (candidate) => {
+  const upsertDoc = (candidate: KnowledgeDocCandidate): KnowledgeDocSummary | null => {
     const key = docIdentityKey(candidate);
     if (!key) return null;
     const prev = docMap.get(key);
     if (!prev) {
-      const next = {
+      const next: KnowledgeDocSummary = {
         key,
         order: orderCounter++,
         id: candidate.id || "",
@@ -420,7 +536,12 @@ export function buildKnowledgeSummary(
     return prev;
   };
 
-  const recordCiteEntry = (citeId, docKey, locator, exact) => {
+  const recordCiteEntry = (
+    citeId: string | null | undefined,
+    docKey: string,
+    locator: string,
+    exact: boolean,
+  ): void => {
     const id = String(citeId || "").trim();
     if (!id || !docKey) return;
     const prev = citeEntries.get(id);
@@ -429,7 +550,7 @@ export function buildKnowledgeSummary(
     }
   };
 
-  const isEvUsed = (ev) => {
+  const isEvUsed = (ev?: KnowledgeEvidence | null): boolean => {
     if (!ev) return false;
     const id = String(ev.id || "").trim();
     if (scopeToTexts) return !!(id && appearanceSet.has(id));
@@ -437,7 +558,7 @@ export function buildKnowledgeSummary(
     return !!ev.cited;
   };
 
-  const isCallCited = (read) => {
+  const isCallCited = (read?: KnowledgeRead | null): boolean => {
     const id = String(read?.id || "").trim();
     if (scopeToTexts) return !!(id && appearanceSet.has(id));
     if (live) return !!(read?.cited || (id && appearanceSet.has(id)));
@@ -454,7 +575,8 @@ export function buildKnowledgeSummary(
     contentReads.push(read);
     const readFull = Boolean(read.readFull) || isKnowledgeReadTool(read.tool);
     const callCited = isCallCited(read);
-    const evidences = Array.isArray(read.evidences) ? read.evidences : [];
+    const evidences: ReadonlyArray<KnowledgeEvidence | null | undefined> =
+      Array.isArray(read.evidences) ? read.evidences : [];
 
     if (evidences.length > 0) {
       const evUsedFlags = evidences.map((ev) => isEvUsed(ev));
@@ -508,12 +630,17 @@ export function buildKnowledgeSummary(
       continue;
     }
 
-    const targets = (Array.isArray(read.targets) ? read.targets : [])
+    const rawTargets: ReadonlyArray<string | null | undefined> = Array.isArray(
+      read.targets,
+    )
+      ? read.targets
+      : [];
+    const targets = rawTargets
       .map((t) => String(t || "").trim())
       .filter(Boolean);
     if (targets.length > 0) {
       const singleTarget = callCited && targets.length === 1;
-      let firstDoc = null;
+      let firstDoc: KnowledgeDocSummary | null = null;
       for (const label of targets) {
         const doc = upsertDoc({
           id: read.id || label,
@@ -568,7 +695,7 @@ export function buildKnowledgeSummary(
     }
   }
 
-  const usedDocs = [];
+  const usedDocs: KnowledgeDocSummary[] = [];
   let nextIndex = 1;
   for (const citeId of appearanceIds) {
     const entry = citeEntries.get(citeId);
@@ -586,7 +713,7 @@ export function buildKnowledgeSummary(
     }
   }
 
-  const byCiteId = new Map();
+  const byCiteId = new Map<string, KnowledgeCiteEntry>();
   for (const [citeId, entry] of citeEntries.entries()) {
     const doc = docMap.get(entry.docKey);
     if (doc && doc.citeIndex) {
@@ -631,9 +758,12 @@ export function buildKnowledgeSummary(
   };
 }
 
-function replaceCiteMarkersOutsideCode(raw, replacer) {
+function replaceCiteMarkersOutsideCode(
+  raw: string,
+  replacer: (segment: string) => string,
+): string {
   if (!raw.includes("[[knowledge:")) return raw;
-  const replaceSegment = (seg) => {
+  const replaceSegment = (seg: string): string => {
     if (!seg.includes("[[knowledge:")) return seg;
     if (!seg.includes("`")) return replacer(seg);
     let out = "";
@@ -675,7 +805,7 @@ function replaceCiteMarkersOutsideCode(raw, replacer) {
   };
 
   const lines = raw.split("\n");
-  const out = [];
+  const out: string[] = [];
   let fenceChar = "";
   let fenceLen = 0;
   for (const line of lines) {
@@ -717,15 +847,18 @@ function replaceCiteMarkersOutsideCode(raw, replacer) {
   return out.join("\n");
 }
 
-export function collapseAdjacentDuplicateCitations(text = "", summary = null) {
+export function collapseAdjacentDuplicateCitations(
+  text: string | null | undefined = "",
+  summary: Pick<KnowledgeSummary, "byCiteId"> | null = null,
+): string {
   const raw = String(text || "");
   if (!raw.includes("[[knowledge:") || !summary?.byCiteId?.size) return raw;
   const runPattern =
     /\[\[knowledge:[A-Za-z0-9_.-]+\]\](?:[ \t]*\[\[knowledge:[A-Za-z0-9_.-]+\]\])+/g;
   return replaceCiteMarkersOutsideCode(raw, (segment) =>
     segment.replace(runPattern, (run) => {
-      const seenIndices = new Set();
-      const kept = [];
+      const seenIndices = new Set<number>();
+      const kept: string[] = [];
       for (const m of run.matchAll(/\[\[knowledge:([A-Za-z0-9_.-]+)\]\]/g)) {
         const entry = summary.byCiteId.get(m[1]);
         if (entry) {
@@ -740,10 +873,13 @@ export function collapseAdjacentDuplicateCitations(text = "", summary = null) {
 }
 
 export function formatTextForCopy(
-  text,
-  knowledgeReads = [],
-  textsOrSummary = null,
-) {
+  text?: string | null,
+  knowledgeReads: ReadonlyArray<KnowledgeRead | null | undefined> | null | undefined = [],
+  textsOrSummary:
+    | KnowledgeSummary
+    | ReadonlyArray<string | null | undefined>
+    | null = null,
+): string {
   const raw = String(text || "");
   if (
     !raw.includes("[[knowledge:") ||
@@ -764,13 +900,13 @@ export function formatTextForCopy(
         );
 
   const deduped = collapseAdjacentDuplicateCitations(raw, summary);
-  const referencedIndices = new Set();
+  const referencedIndices = new Set<number>();
   const formatted = replaceCiteMarkersOutsideCode(deduped, (segment) => {
     let lastEnd = -1;
-    let activeIndices = new Set();
+    let activeIndices = new Set<number>();
     return segment.replace(
       /([ \t]*)\[\[knowledge:([A-Za-z0-9_.-]+)\]\]/g,
-      (fullMatch, leadingSpace, id, offset) => {
+      (fullMatch, leadingSpace: string, id: string, offset: number) => {
         if (offset !== lastEnd) {
           activeIndices = new Set();
         }
@@ -798,7 +934,7 @@ export function formatTextForCopy(
       ? doc.citedLocators
       : doc.locators || [];
     const source = doc.sourceName || doc.sourceId;
-    const parts = [];
+    const parts: string[] = [];
     if (source && source !== doc.label) parts.push(source);
     if (locators.length) parts.push(locators.join("、"));
     return parts.length

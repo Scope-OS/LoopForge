@@ -27,10 +27,39 @@ lowlight.register({
   scala,
 });
 
+type LowlightRoot = ReturnType<typeof lowlight.highlight>;
+type LowlightChild = LowlightRoot["children"][number];
+
+export interface SplitPathParts {
+  dir: string;
+  file: string;
+}
+
+export interface CodeBlockMeta {
+  language: string;
+  filePath: string;
+  rawPath: string;
+  startLine: number | null;
+  endLine: number | null;
+  isReference: boolean;
+  visual: boolean;
+}
+
+export interface HighlightedCode {
+  language: string;
+  nodes: React.ReactNode;
+}
+
+interface TrailingLineSuffix {
+  rawPath: string;
+  startLine: number | null;
+  endLine: number | null;
+}
+
 const MAX_HIGHLIGHT_CHARS = 100_000;
 const VISUAL_LANGUAGES = new Set(["svg", "mermaid", "html", "slides", "ppt"]);
 
-const LANGUAGE_ALIASES = {
+const LANGUAGE_ALIASES: Record<string, string> = {
   golang: "go",
   js: "javascript",
   mjs: "javascript",
@@ -104,7 +133,7 @@ const LANGUAGE_ALIASES = {
   log: "plaintext",
 };
 
-const EXTENSION_LANGUAGES = {
+const EXTENSION_LANGUAGES: Record<string, string> = {
   go: "go",
   js: "javascript",
   mjs: "javascript",
@@ -204,7 +233,7 @@ const EXTENSION_LANGUAGES = {
   log: "plaintext",
 };
 
-const BASENAME_LANGUAGES = {
+const BASENAME_LANGUAGES: Record<string, string> = {
   dockerfile: "dockerfile",
   makefile: "makefile",
   gnumakefile: "makefile",
@@ -241,7 +270,7 @@ const EXTENSIONLESS_FILENAMES = new Set([
   "readme",
 ]);
 
-function isKnownLanguageToken(token) {
+function isKnownLanguageToken(token?: string | null): boolean {
   const key = String(token || "").trim().toLowerCase();
   if (!key) return false;
   if (VISUAL_LANGUAGES.has(key)) return true;
@@ -249,7 +278,7 @@ function isKnownLanguageToken(token) {
   return lowlight.registered(key);
 }
 
-function looksLikeFilePath(raw, allowBareFilename = false) {
+function looksLikeFilePath(raw?: string | null, allowBareFilename = false): boolean {
   const value = String(raw || "").trim();
   if (!value || /^https?:\/\//i.test(value)) return false;
   if (value.includes("/") || value.includes("\\")) return true;
@@ -261,7 +290,7 @@ function looksLikeFilePath(raw, allowBareFilename = false) {
   return false;
 }
 
-export function cleanCodeFilePath(rawPath) {
+export function cleanCodeFilePath(rawPath?: string | null): string {
   const trimmed = String(rawPath || "")
     .trim()
     .replace(/^["']|["']$/g, "");
@@ -280,7 +309,7 @@ export function cleanCodeFilePath(rawPath) {
   return trimmed;
 }
 
-export function inferLanguageFromPath(filePath) {
+export function inferLanguageFromPath(filePath?: string | null): string {
   const clean = String(filePath || "").trim();
   if (!clean) return "";
   const base = clean.split(/[\\/]/).filter(Boolean).pop() || "";
@@ -304,20 +333,23 @@ export function inferLanguageFromPath(filePath) {
   return "";
 }
 
-export function splitPathParts(filePath) {
+export function splitPathParts(filePath?: string | null): SplitPathParts {
   const value = String(filePath || "");
   const index = Math.max(value.lastIndexOf("/"), value.lastIndexOf("\\"));
   if (index === -1) return { dir: "", file: value };
   return { dir: value.slice(0, index + 1), file: value.slice(index + 1) };
 }
 
-export function formatLineRange(startLine, endLine) {
+export function formatLineRange(
+  startLine?: number | null,
+  endLine?: number | null,
+): string {
   if (!startLine) return "";
   if (endLine && endLine !== startLine) return `${startLine}-${endLine}`;
   return String(startLine);
 }
 
-function parseTrailingLineSuffix(raw) {
+function parseTrailingLineSuffix(raw?: string | null): TrailingLineSuffix {
   const text = String(raw || "").trim();
   const hashMatch = /^(.+?)#L(\d+)(?:-L?(\d+))?$/i.exec(text);
   if (hashMatch && looksLikeFilePath(hashMatch[1], true)) {
@@ -342,7 +374,10 @@ function parseTrailingLineSuffix(raw) {
   return { rawPath: text, startLine: null, endLine: null };
 }
 
-export function parseCodeBlockMeta(rawLang = "", rawMeta = "") {
+export function parseCodeBlockMeta(
+  rawLang: string | null | undefined = "",
+  rawMeta: string | null | undefined = "",
+): CodeBlockMeta {
   const langToken = String(rawLang || "").trim();
   const metaText = String(rawMeta || "").trim();
   const combined = metaText ? `${langToken} ${metaText}`.trim() : langToken;
@@ -529,7 +564,7 @@ export function parseCodeBlockMeta(rawLang = "", rawMeta = "") {
   };
 }
 
-export function resolveHighlightLanguage(language) {
+export function resolveHighlightLanguage(language?: string | null): string {
   const key = String(language || "").trim().toLowerCase();
   if (!key) return "";
   const mapped = LANGUAGE_ALIASES[key] || key;
@@ -537,14 +572,20 @@ export function resolveHighlightLanguage(language) {
   return lowlight.registered(mapped) ? mapped : "";
 }
 
-function renderHastNodes(nodes, keyPrefix = "h") {
+function renderHastNodes(
+  nodes?: ReadonlyArray<LowlightChild>,
+  keyPrefix = "h",
+): React.ReactNode {
   if (!nodes?.length) return null;
   return nodes.map((node, index) => {
     if (node.type === "text") return node.value;
     if (node.type === "element") {
-      const className = Array.isArray(node.properties?.className)
-        ? node.properties.className.join(" ")
-        : node.properties?.className || undefined;
+      const rawClass = node.properties?.className;
+      const className = Array.isArray(rawClass)
+        ? rawClass.join(" ")
+        : rawClass
+          ? String(rawClass)
+          : undefined;
       return React.createElement(
         node.tagName || "span",
         { key: `${keyPrefix}-${index}`, className },
@@ -555,7 +596,10 @@ function renderHastNodes(nodes, keyPrefix = "h") {
   });
 }
 
-export function highlightCodeNodes(source, language) {
+export function highlightCodeNodes(
+  source?: string | null,
+  language?: string | null,
+): HighlightedCode | null {
   const text = String(source ?? "");
   if (!text || text.length > MAX_HIGHLIGHT_CHARS) return null;
   const resolved = resolveHighlightLanguage(language);

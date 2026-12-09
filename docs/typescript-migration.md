@@ -164,3 +164,5 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/element-context.js` | `chatbot/src/element-context.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 leaf utility |
 | `chatbot/src/local-conversation-fixtures.js` | `chatbot/src/local-conversation-fixtures.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 leaf fixture builder |
 | `chatbot/src/node-conversation.js` | `chatbot/src/node-conversation.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 leaf utility |
+| `chatbot/src/code-block.js` | `chatbot/src/code-block.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 leaf utility (completes Wave 1) |
+| `chatbot/src/knowledge-citations.js` | `chatbot/src/knowledge-citations.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 leaf utility (completes Wave 1) |
