@@ -188,3 +188,4 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/useExecutionMachines.js` | `chatbot/src/useExecutionMachines.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
 | `chatbot/src/useWorkspaceChanges.js` | `chatbot/src/useWorkspaceChanges.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
 | `chatbot/src/useLocalConversations.js` | `chatbot/src/useLocalConversations.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
+| `chatbot/src/useChat.js` | `chatbot/src/useChat.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 11 Wave 3 custom hook (completes Wave 3) |

@@ -64,9 +64,9 @@ export interface ApiSessionLike {
   messages?: ApiMessageLike[];
   projectId?: string;
   shared?: boolean;
-  runId?: string;
-  workspaceRunId?: string;
-  ownWorkspaceRunIds?: unknown[];
+  runId?: string | null;
+  workspaceRunId?: string | null;
+  ownWorkspaceRunIds?: readonly unknown[] | null;
 }
 
 export interface CollectedArtifact {
