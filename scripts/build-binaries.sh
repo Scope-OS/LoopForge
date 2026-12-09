@@ -14,7 +14,7 @@ esac
 output="${1:-$PWD/.local/bin}"
 mkdir -p "$output"
 output="$(cd "$output" && pwd)"
-if [[ $mode != helpers ]]; then
+if [[ $mode != helpers && "${LOOPFORGE_SKIP_WEB_BUILD:-}" != "1" ]]; then
   bash "$PWD/scripts/build-web.sh"
 fi
 if [[ $mode != helpers && ! -f web/native-chat/index.html ]]; then

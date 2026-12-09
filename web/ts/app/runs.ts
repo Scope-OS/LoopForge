@@ -538,7 +538,7 @@ function renderRunLoadState(id: string, error = ''): void {
   const host = $('#runDetail'); if (!host) return;
   delete host.dataset.runId;
   host.innerHTML = `<div class="empty-properties run-detail-loading" role="${error ? 'alert' : 'status'}"><b data-i18n-data>${error ? lfT('运行详情加载失败', 'Could not load run details') : lfT('正在读取运行详情…', 'Loading run details…')}</b>${error ? `<p data-i18n-data>${escapeHTML(error)}</p><button type="button" class="button ghost small" data-retry-run-detail>${lfT('重新加载', 'Reload')}</button>` : ''}<button type="button" class="button ghost small" data-run-list-back>${lfT('返回运行列表', 'Back to runs')}</button></div>`;
-  const retry = host.querySelector<HTMLButtonElement>('[data-retry-run-detail]'); if (retry) retry.onclick = () => { void loadSelectedRunDetail(id); };
+  const retry = host.querySelector<HTMLButtonElement>('[data-retry-run-detail]'); if (retry) retry.onclick = () => loadSelectedRunDetail(id);
   const back = host.querySelector<HTMLButtonElement>('[data-run-list-back]'); if (back) back.onclick = showRunList;
 }
 async function loadSelectedRunDetail(id: string, { background = false }: { background?: boolean } = {}): Promise<void> {
@@ -2455,7 +2455,7 @@ function bindWorkspacePane(run: RunRecord, pane: HTMLElement | null | undefined)
     window.addEventListener('message', onWorkspaceVscodeMessage);
     window.__agentflowVscodeBound = true;
   }
-  pane.querySelectorAll<HTMLButtonElement>('[data-workspace-refresh]').forEach(button => { button.onclick = () => { void loadRunWorkspace(run.id, { refresh: true, restore: true }); }; });
+  pane.querySelectorAll<HTMLButtonElement>('[data-workspace-refresh]').forEach(button => { button.onclick = () => loadRunWorkspace(run.id, { refresh: true, restore: true }); });
   applyWorkspaceEmbedState(run, pane);
 }
 async function loadRunWorkspace(runId: string, { refresh = false, restore = false }: { refresh?: boolean; restore?: boolean } = {}): Promise<void> {
@@ -3475,7 +3475,7 @@ function renderNodeArtifactList(list: HTMLElement, run: RunRecord, nodeId: strin
   const count = list.parentElement?.querySelector('[data-node-artifact-count]');
   if (count) count.textContent = lfT(`${artifacts.length} 个版本`, `${artifacts.length} versions`);
   list.querySelectorAll<HTMLButtonElement>('[data-artifact]').forEach(button => {
-    button.onclick = () => { void previewArtifact(state.activeRun || run, button.dataset.artifact || '', button); };
+    button.onclick = () => previewArtifact(state.activeRun || run, button.dataset.artifact || '', button);
   });
 }
 function runNodeFailureHTML(node: RunNodeState): string {
@@ -3607,11 +3607,11 @@ function renderRunDetail(r: RunRecord | null | undefined): void {
   host.querySelectorAll<HTMLButtonElement>('[data-resume-run]').forEach(b => b.addEventListener('click', ev => resumeRun(b.dataset.resumeRun || r.id, ev.currentTarget as HTMLButtonElement | null)));
   host.querySelectorAll<HTMLButtonElement>('[data-pass-node]').forEach(b => { b.onclick = () => passFailedNode(b.dataset.passNode, b.dataset.node, b); });
   host.querySelectorAll<HTMLElement>('[data-run-recovery-new]').forEach(b => { b.onclick = () => restartWithCurrentConfig(b.dataset.runRecoveryNew || ''); });
-  host.querySelectorAll<HTMLElement>('[data-approve]').forEach(b => { b.onclick = () => { void runAction(r.id, 'approve', withHumanContext({ nodeId: b.dataset.node, context: readHumanContext(b) })); }; });
+  host.querySelectorAll<HTMLElement>('[data-approve]').forEach(b => { b.onclick = () => runAction(r.id, 'approve', withHumanContext({ nodeId: b.dataset.node, context: readHumanContext(b) })); });
   host.querySelectorAll<HTMLElement>('[data-reject]').forEach(b => { b.onclick = async () => { const reason = await afPrompt({ title: '打回返工', message: '请输入打回原因：', defaultValue: '验证未通过，请修复后重新提交' }); if (reason !== null && reason !== undefined) void runAction(r.id, 'reject', withHumanContext({ nodeId: b.dataset.node, targetId: b.dataset.target, reason, context: readHumanContext(b) })); }; });
   host.querySelectorAll<HTMLButtonElement>('[data-retry-node]').forEach(b => { b.onclick = () => retryWaitingNode(r.id, b.dataset.node || '', b); });
   host.querySelectorAll<HTMLElement>('[data-decline-retry]').forEach(b => { b.onclick = () => declineRetry(r.id, b.dataset.node || ''); });
-  host.querySelectorAll<HTMLElement>('[data-realign-run]').forEach(b => { b.onclick = () => { void realignBaseline(b.dataset.realignRun || ''); }; });
+  host.querySelectorAll<HTMLElement>('[data-realign-run]').forEach(b => { b.onclick = () => realignBaseline(b.dataset.realignRun || ''); });
   host.querySelector('[data-pause-run]')?.addEventListener('click', () => pauseRun(r.id)); bindPausedResumeActions(host); host.querySelectorAll<HTMLElement>('[data-refresh-run-sop]').forEach(b => { b.onclick = () => refreshRunSOP(b.dataset.refreshRunSop || ''); });
   host.querySelectorAll<HTMLElement>('[data-select-node-proto]').forEach(b => { b.onclick = () => { state.runNodeProtoIndex = Number(b.dataset.selectNodeProto) || 0; renderRunDetail(state.activeRun || r); }; });
   if (typeof evoDecorateRunDetail === 'function') evoDecorateRunDetail(host, r);
@@ -3987,11 +3987,11 @@ function bindRunEvalPane(run: RunRecord, host: Element): void {
       void startRunEval(run);
     };
   });
-  pane?.querySelectorAll<HTMLElement>('[data-start-run-eval]').forEach(button => { button.onclick = () => { void startRunEval(run); }; });
-  pane?.querySelectorAll<HTMLElement>('[data-apply-eval]').forEach(button => { button.onclick = () => { void applyRunEvalRec(run, button.dataset.applyEval || ''); }; });
+  pane?.querySelectorAll<HTMLElement>('[data-start-run-eval]').forEach(button => { button.onclick = () => startRunEval(run); });
+  pane?.querySelectorAll<HTMLElement>('[data-apply-eval]').forEach(button => { button.onclick = () => applyRunEvalRec(run, button.dataset.applyEval || ''); });
   pane?.querySelectorAll<HTMLElement>('[data-open-eval-target]').forEach(button => { button.onclick = () => openRunEvalTarget(button.dataset.openEvalTarget || '', button.dataset.openEvalId || ''); });
   const reconnect = pane?.querySelector<HTMLElement>('[data-reconnect-run-eval]');
-  if (reconnect) reconnect.onclick = () => { void loadRunEval(run.id); };
+  if (reconnect) reconnect.onclick = () => loadRunEval(run.id);
 }
 
 function bindRunEvalModelPicker(host: ModelPickerHostElement | null | undefined, runId: string): void {
@@ -4493,14 +4493,14 @@ async function previewArtifact(run: RunRecord, artifactId: string | undefined, o
       });
 
       const copyBtn = host.querySelector<HTMLElement>('[data-copy-artifact]');
-      if (copyBtn) copyBtn.onclick = () => { void copyText(viewMode === 'preview' && isMd && artReads.length ? formatRunTextForCopy(content, artSummary, true) : content, '产物内容已复制到剪贴板'); };
+      if (copyBtn) copyBtn.onclick = () => copyText(viewMode === 'preview' && isMd && artReads.length ? formatRunTextForCopy(content, artSummary, true) : content, '产物内容已复制到剪贴板');
       const dlBtn = host.querySelector<HTMLElement>('[data-download-artifact]');
       if (dlBtn) dlBtn.onclick = () => downloadArtifactFile(url, artifact!);
 
       host.querySelectorAll<HTMLElement>('.md-code-copy').forEach(b => {
         b.onclick = () => {
           const codeText = b.closest('.md-code-block')?.querySelector('pre code')?.textContent || '';
-          void copyText(codeText, '代码片段已复制');
+          return copyText(codeText, '代码片段已复制');
         };
       });
     }
@@ -4510,7 +4510,7 @@ async function previewArtifact(run: RunRecord, artifactId: string | undefined, o
     if (signal.aborted) return;
     host.innerHTML = `<div class="empty-properties"><b>${lfT('交付物加载失败', 'Could not load deliverable')}</b><p>${escapeHTML(runErrMessage(e))}</p><button type="button" class="button ghost small" data-retry-artifact>${lfT('重试', 'Retry')}</button></div>`;
     const retryBtn = host.querySelector<HTMLElement>('[data-retry-artifact]');
-    if (retryBtn) retryBtn.onclick = () => { void previewArtifact(run, artifactId, opener); };
+    if (retryBtn) retryBtn.onclick = () => previewArtifact(run, artifactId, opener);
   }
 }
 async function runAction(id: string, action: string, body?: Record<string, unknown>): Promise<void> {

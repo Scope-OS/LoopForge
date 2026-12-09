@@ -91,23 +91,25 @@ print("OK: no duplicate JS/TS modules in chatbot/src")
 
 ---
 
-## 5. Documented JS Exceptions & Deferred Subsystems
+## 5. Documented JS Exceptions & Intentional Non-TS Subsystems
 
-### Configuration & Test Exceptions (`chatbot/`)
+Both first-party production web frontends are **100% migrated** (`chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8). The remaining tracked `.js`/`.jsx`/`.mjs`/`.cjs` files intentionally stay JavaScript to keep build tooling minimal, preserve zero-Node Go testing, and minimize upstream merge friction:
+
+### Configuration & Test Suites (269 files + 2 configs)
 - `chatbot/vite.config.js`, `chatbot/vitest.config.js`, `chatbot/tests/setup.js`: remain `.js` for minimal tooling footprint.
-- `chatbot/tests/*.test.{mjs,js,jsx}` (67 test files): remain JS/JSX while `chatbot/src/` migrates; only raw-filename `readFileSync` paths are updated when the referenced source file converts.
+- `chatbot/tests/*.test.{mjs,js,jsx}` (67 files): Vitest suites importing migrated `chatbot/src/*.ts`/`.tsx` via Vite/Vitest resolution.
+- `web/*_test.js` (33 files) and `web/hui_fake_dom.js`: standalone Node test helpers invoked directly by Go `exec.Command("node", ...)`.
+- `webtest/` (106 files: 103 `tests/*.test.mjs`, `lib/load-app.mjs`, 2 scripts under `webtest/scripts/`): `node --test` + `c8` suite (85% line-coverage gate over compiled `web/` scripts).
+- `e2e/` (61 `*.mjs` files): Playwright + `node --test` live acceptance suite.
 
-### Deferred First-Party Subsystems (Out of Scope for Sub-project 1)
-- `web/` (60 `web/app/*.js`, root `web/*.js`, `web/previewui/theme.js`, `web/extensions/agentflow-workspace/extension.js`, `web/*_test.js`): classic global-scope `<script>` SPA with no build step, embedded via `web/embed.go`, checked with `node --check` and concatenated/sliced as raw source strings in Go tests (`web/app_bundle_test.go`, `web/syntax_test.go`), and executed via `vm.Script` in `webtest/lib/load-app.mjs`.
-- `webtest/` (103 `tests/*.test.mjs`, `lib/load-app.mjs`, `scripts/*.mjs`): `node --test` + `c8` (85% line-coverage gate).
-- `e2e/` (61 `*.mjs` files): `node --test` + Playwright live acceptance suite.
-- `internal/runtime/*.mjs` (4 files) and `internal/preview/*.js` (3 files): directly embedded into Go binaries via `//go:embed`.
-- `local/` (`local/bin/loopforge.mjs` npm CLI bin, `local/dsh-plugin/index.js`, `cls_uploader.mjs` copies).
+### Small Go-Embedded & Direct-Node Runtime Scripts (20 files)
+- `internal/preview/` (`backend_intercept.js`, `devserver_intercept.js`, `history_shim.js` — 3 files) and `internal/runtime/` (`dsh_project_credentials.mjs`, `dsh_reasoning.mjs`, `dsh_subagent_tool_policy.mjs`, `browser_assets/cdp-relay.mjs` — 4 files): embedded directly into Go packages via `//go:embed` with no compilation step so `go test ./internal/...` does not require Node/TypeScript.
+- `local/` (`local/bin/loopforge.mjs`, `local/dsh-plugin/index.js`, and 11 skill helper/uploader scripts under `local/.{claude,codebuddy,codex,cursor}/skills/`): executed directly by `node` as CLI/plugin/skill entry points without a build step.
 
 ### Excluded Third-Party, Vendored & Generated JavaScript
 - `web/monaco/`, `web/vscode-web/`, `web/vendor/echarts/`
 - Vendored `brainstorming/scripts/` under `local/.{claude,codebuddy,codex,cursor}/skills/`
-- Generated `web/native-chat/` build artifacts.
+- Generated `web/native-chat/` bundles and gitignored `web/` scripts emitted from `web/ts/`.
 
 ---
 
@@ -126,20 +128,22 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
    ```
 3. **Merge `upstream/main`** using the repository's history-preserving policy (`git merge --no-ff upstream/main` or `git merge upstream/main`).
 4. **Identify incoming changes** affecting:
-   - Unconverted JavaScript (`chatbot/src/*.{js,jsx}`, `web/`, `webtest/`, `e2e/`, `internal/`, `local/`).
-   - JavaScript files already converted to TypeScript (check every path in the mapping table below, as Git rename detection is not guaranteed).
-   - Shared interfaces and callers (`web/app/*.js`, Go HTTP/SSE payloads, `window` messages).
-   - Package manifests, build configuration, tests, and runtime entry points (`chatbot/package.json`, `scripts/build-chatbot.sh`, `chatbot/index.html`).
+   - Unconverted JavaScript (`internal/`, `local/`, and test suites under `web/*_test.js`, `chatbot/tests/`, `webtest/`, `e2e/`).
+   - JavaScript files already converted to TypeScript (check every path in the Section 7 `chatbot/src/` and Section 8 `web/` mapping tables, as Git rename detection is not guaranteed).
+   - Shared interfaces and callers (Go HTTP/SSE payloads, `window` messages, `web/ts/types/*.d.ts`, `web/ts/extensions/types/vscode.d.ts`).
+   - Package manifests, build configuration, tests, and runtime entry points (`chatbot/package.json`, `web/tsconfig*.json`, `scripts/build-web.sh`, `scripts/build-chatbot.sh`, `Dockerfile`, `chatbot/index.html`).
 5. **Apply upstream changes to converted TypeScript files** while preserving strict types and intended upstream runtime behavior.
 6. **Review converted files even when Git reports a clean merge** to verify no upstream logic change was missed or silently dropped.
-7. **Check for reintroduced upstream `.js`/`.jsx` files**, duplicate `.js`+`.ts` / `.jsx`+`.tsx` modules, or stale imports (run the duplicate-module check above).
+7. **Check for reintroduced upstream `.js`/`.jsx` files**, duplicate `.js`+`.ts` / `.jsx`+`.tsx` modules (`scripts/build-web.sh` enforces this for `web/ts/` vs `web/`), or stale imports (run the duplicate-module check above for `chatbot/src/`).
 8. **Run all affected compatibility checks** before considering the sync complete:
+   - `bash scripts/build-web.sh`
+   - `npm --prefix webtest run coverage`
    - `npm --prefix chatbot run typecheck`
    - `npm --prefix chatbot run coverage`
    - `bash scripts/build-chatbot.sh`
-   - `go test ./web/... -count=1`
-   - Plus `go test ./...` / `npm --prefix webtest run coverage` if non-`chatbot` files changed.
-9. **Update `Last Upstream Commit Reviewed`** in the mapping table below (and record any deferred changes) only after verification passes.
+   - `go test ./web/... -count=1 && go vet ./...`
+   - Plus full `go test ./...` if Go files or Go-embedded assets changed.
+9. **Update `Last Upstream Commit Reviewed`** in the mapping tables below (and record any deferred changes) only after verification passes.
 
 ---
 
@@ -240,8 +244,9 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 - **Git & upstream hygiene:** Emitted `web/<rel>.js` files are gitignored so source `.ts` and compiled `.js` are never both tracked by git (`scripts/build-web.sh` fails if a tracked duplicate `.js` exists). `web/embed.go`, `web/*.html` `<script src>` paths, `web/previewui/index.go`, and `webtest` `vm.Script` loaders remain unchanged.
 - **Commands:**
   - Compile `web/ts/` → `web/`: `bash scripts/build-web.sh` (or `make build-web`)
+  - Browser-free SPA unit & coverage gate (`>=85%` lines): `npm --prefix webtest run coverage`
   - Verify Go embedding & JS invariants: `go test ./web/... -count=1`
-  - Full Docker / binary builds (`Dockerfile`, `scripts/build-binaries.sh`, `scripts/build-chatbot.sh`, `Makefile`) invoke `scripts/build-web.sh` before Go embeds `web/` or Vite bundles `chatbot/`.
+  - Full Docker / binary builds (`Dockerfile`, `scripts/build-binaries.sh`, `scripts/build-chatbot.sh`, `Makefile`) invoke `scripts/build-web.sh` before Go embeds `web/` or Vite bundles `chatbot/` (with `LOOPFORGE_SKIP_WEB_BUILD=1` set on the Go builder stage in `Dockerfile` because the preceding `chatbot` stage already copied compiled JS into `/out/web-js/`).
 - **Remaining JS & documented exceptions in `web/`:**
   - **100% of first-party production scripts under `web/` are migrated to `web/ts/`** (browser scripts via `web/tsconfig.json`, VS Code Web workspace extension via `web/tsconfig.extension.json`).
   - Only `web/*_test.js` (standalone Node test helpers invoked by Go `exec.Command("node", ...)`), `web/hui_fake_dom.js` (shared Node fake DOM harness), and excluded third-party/generated assets (`web/monaco/`, `web/vscode-web/`, `web/vendor/`, `web/native-chat/`) remain JS.
@@ -331,3 +336,8 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `web/app/workbench.js` | `web/ts/app/workbench.ts` | `/web/app/workbench.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 22 Wave 6 personal credentials panel, wizard, model catalog, platform admin accounts/shared key/admins, user profile popover, and workbench dashboard; updated `web/git_token_verify_test.go`, `web/gongfeng_oauth_notify_test.go`, and `web/syntax_test.go` (`TestCredentialListAndWizard`, `TestApprovalsAreProjectScoped`, `TestPlatformAdminLivesOnItsOwnView`) for `tsc` spacing |
 | `web/app/runs.js` | `web/ts/app/runs.ts` | `/web/app/runs.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 23 Wave 6 run list/detail/live SSE & polling, knowledge citation rendering, DAG topology layout, embedded VS Code workspace, multi-site preview & design reference comparison, child LOOP status/polling, run eval & artifact preview modal; updated `web/run_queue_test.go`, `web/run_queue_test.js`, and `web/syntax_test.go` (`TestApprovalsAreProjectScoped`, `TestRequirementDirectCreateUI`, `TestRunRetryContextSkipsScriptNodes`, `TestPreviewIframeHttpsFallback`) for `tsc` spacing |
 | `web/extensions/agentflow-workspace/extension.js` | `web/ts/extensions/agentflow-workspace/extension.ts` | `/web/extensions/agentflow-workspace/extension.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 24 Wave 6 VS Code Web workspace extension (`AgentFlowFS`, `AgentFlowBaseFS`, `AgentFlowHistoryProvider`, SCM groups, search providers, PTY terminal); compiled via `web/tsconfig.extension.json` (`"lib": ["ES2022"]`) with `web/ts/extensions/types/vscode.d.ts`, updated `scripts/build-web.sh` & `Dockerfile` |
+
+### Post-Migration Verification & Hardening Notes (`webtest` & Docker)
+- **Docker multi-stage build guard:** Added `LOOPFORGE_SKIP_WEB_BUILD=1` support in `scripts/build-binaries.sh` and set it in the Go `build` stage of `Dockerfile` so `build-binaries.sh --platform` reuses `/out/web-js/` without requiring Node/npm in the Go builder image.
+- **Promise-returning `.onclick` handlers in `web/ts/app/runs.ts`:** Replaced `{ void ...; }` wrappers on async `.onclick` handlers (including `[data-apply-eval]` and `[data-copy-artifact]`) with direct arrow returns so awaiting `el.onclick()` awaits the underlying Promise cleanly.
+- **`webtest` regex updates (`tsc` whitespace) & 85% coverage gate:** Updated regex whitespace in `webtest/tests/i18n-english-surface.test.mjs` and `webtest/tests/i18n-pages.test.mjs`, and added `webtest/tests/assistant-settings.test.mjs`, `webtest/tests/issue-attachments.test.mjs`, and `webtest/tests/knowledge-page.test.mjs` so `npm --prefix webtest run coverage` passes the unchanged 85% threshold (`85.58%` lines).
