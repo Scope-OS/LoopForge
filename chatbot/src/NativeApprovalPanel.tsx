@@ -1,34 +1,68 @@
 import React, { useEffect, useState } from "react";
 import HarnessIcon from "./HarnessIcon";
 import { uiText } from "./display-copy.js";
+import type { NativeApprovalItem } from "./useNativeApprovals.js";
 import "./native-approval.css";
+
+export interface NativeApprovalCommandInput {
+  command?: unknown;
+  cmd?: unknown;
+  commands?: unknown;
+  [key: string]: unknown;
+}
+
+export interface ApprovalKindInfo {
+  kind: string;
+  risk: string;
+  summary?: string;
+}
+
+export interface NativeApprovalPanelApprovalsLike {
+  items?: NativeApprovalItem[];
+  error?: string;
+  expired?: string;
+  saving?: string;
+  decide?: (item: NativeApprovalItem, decision: string) => unknown;
+}
+
+export interface NativeApprovalPanelProps {
+  approvals?: NativeApprovalPanelApprovalsLike | null;
+  onChange?: () => void;
+}
 
 // The text the speaker is asked to approve, kept byte-for-byte as the server
 // sent it: the server already redacted it, so reformatting could only leak or
 // mislead.
-export function approvalCommandText(input) {
-  const command = input?.command ?? input?.cmd ?? input?.commands;
+export function approvalCommandText(input: unknown): string {
+  const record =
+    input && typeof input === "object"
+      ? (input as NativeApprovalCommandInput)
+      : undefined;
+  const command = record?.command ?? record?.cmd ?? record?.commands;
   if (typeof command === "string") return command;
   if (Array.isArray(command)) return command.map(String).join(" ");
   return JSON.stringify(input, null, 2);
 }
 
-export function hasHiddenFields(text) {
+export function hasHiddenFields(text: unknown): boolean {
   return /\[redacted\]/.test(String(text || ""));
 }
 
-const repoWrites = {
+const repoWrites: Record<string, string> = {
   "GitHub CLI 写操作": "GitHub CLI write",
   "GitHub API 写请求": "GitHub API write",
   "GitLab CLI 写操作": "GitLab CLI write",
   "GitLab API 写请求": "GitLab API write",
   "Gitea CLI 写操作": "Gitea CLI write",
 };
-const releases = { "发布软件包": "Publish package", "推送镜像": "Push container image" };
+const releases: Record<string, string> = {
+  发布软件包: "Publish package",
+  推送镜像: "Push container image",
+};
 // The server words every label of an external write in Chinese and appends a
 // hidden-fields note to MCP write summaries. English mode rewords both; the
 // names the user configured (MCP server and tool) stay as they were named.
-const summaryLabels = {
+const summaryLabels: Record<string, string> = {
   ...repoWrites,
   "HTTP 写请求": "HTTP write request",
   ...releases,
@@ -37,7 +71,7 @@ const summaryLabels = {
 };
 const hiddenFieldsNote = /（(\d+) 个字段已隐藏：(.*)）$/;
 
-export function localizedSummary(summary) {
+export function localizedSummary(summary?: string | null): string {
   const text = String(summary || "").trim();
   const note = text.match(hiddenFieldsNote);
   const body = note ? text.slice(0, note.index) : text;
@@ -50,7 +84,7 @@ export function localizedSummary(summary) {
 
 // The summary the server sends names the kind of external write; this only
 // words it for the card. It never decides whether the write is allowed.
-export function approvalKind(summary) {
+export function approvalKind(summary?: string | null): ApprovalKindInfo {
   const text = String(summary || "").trim();
   const display = localizedSummary(text);
   if (text.includes(" · "))
@@ -72,8 +106,8 @@ export function approvalKind(summary) {
   return { kind: uiText("外部写入", "External write"), risk: uiText("会写入本会话沙箱之外的系统。", "Writes to a system outside this conversation's sandbox.") };
 }
 
-function waitedSeconds(item, now) {
-  const created = Date.parse(item?.createdAt);
+function waitedSeconds(item: NativeApprovalItem | null | undefined, now: number): number | null {
+  const created = Date.parse(item?.createdAt || "");
   if (!Number.isFinite(created) || created <= 0) return null;
   const seconds = Math.floor((now - created) / 1000);
   return seconds >= 0 ? seconds : null;
@@ -81,7 +115,10 @@ function waitedSeconds(item, now) {
 
 // A paused external write, shown where the reply is. The data belongs to
 // useNativeApprovals so the status line and the tool rows agree with it.
-export default function NativeApprovalPanel({ approvals, onChange }) {
+export default function NativeApprovalPanel({
+  approvals,
+  onChange,
+}: NativeApprovalPanelProps): React.JSX.Element | null {
   const items = approvals?.items || [];
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

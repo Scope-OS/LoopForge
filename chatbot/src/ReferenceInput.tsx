@@ -3,16 +3,54 @@ import React, {
   useImperativeHandle,
   useLayoutEffect,
   useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+  type SyntheticEvent,
+  type TextareaHTMLAttributes,
 } from "react";
-import MentionPicker from "./MentionPicker";
+import MentionPicker, { type MentionPickerHandle } from "./MentionPicker";
 import HarnessIcon from "./HarnessIcon";
-import { insertMention, mentionAt } from "./mentions.js";
-import { elementTitle } from "./element-context.js";
+import { insertMention, mentionAt, type MentionRange, type MentionReference } from "./mentions.js";
+import { elementTitle, type ElementTitleReference } from "./element-context.js";
 import { uiText } from "./display-copy.js";
+
+export interface ReferenceItem extends MentionReference, ElementTitleReference {
+  type: string;
+  id: string;
+  name?: string;
+}
+
+export interface ReferenceInputChange {
+  text: string;
+  references: ReferenceItem[];
+}
+
+export interface ReferenceInputHandle {
+  openReferences: (trigger?: HTMLElement | null) => void;
+  keyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => boolean | undefined;
+}
+
+export interface ReferenceInputProps {
+  projectId?: string;
+  text: string;
+  references: ReferenceItem[];
+  mention: MentionRange | null;
+  onMentionChange: (mention: MentionRange | null) => void;
+  onChange: (next: ReferenceInputChange) => void;
+  onError?: (message: string) => void;
+  editorRef: RefObject<HTMLTextAreaElement | null>;
+  issueId?: string;
+  issueUnavailable?: boolean;
+  canManageIssue?: boolean;
+  onManageIssue?: () => void;
+  textareaProps?: TextareaHTMLAttributes<HTMLTextAreaElement>;
+  referencesReadOnly?: boolean;
+  showReferenceChips?: boolean;
+}
 
 // Shared by ordinary conversations and scheduled prompts. The parent owns the
 // draft; picking an asset always changes its text and structured references together.
-export default forwardRef(function ReferenceInput(
+export default forwardRef<ReferenceInputHandle, ReferenceInputProps>(function ReferenceInput(
   {
     projectId,
     text,
@@ -32,13 +70,13 @@ export default forwardRef(function ReferenceInput(
   },
   ref,
 ) {
-  const picker = useRef(null);
-  const returnFocus = useRef(null),
-    selection = useRef(null),
-    dismissedSelection = useRef(null);
-  const range = (event) =>
-    mentionAt(event.target.value, event.target.selectionStart, references);
-  const open = (trigger) => {
+  const picker = useRef<MentionPickerHandle | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const selection = useRef<number | null>(null);
+  const dismissedSelection = useRef<{ value: string; start: number; end: number } | null>(null);
+  const range = (event: SyntheticEvent<HTMLTextAreaElement>): MentionRange | null =>
+    mentionAt(event.currentTarget.value, event.currentTarget.selectionStart, references);
+  const open = (trigger?: HTMLElement | null): void => {
     if (referencesReadOnly) return;
     dismissedSelection.current = null;
     returnFocus.current = trigger || editorRef.current;
@@ -52,7 +90,7 @@ export default forwardRef(function ReferenceInput(
     );
     editorRef.current?.focus();
   };
-  const close = () => {
+  const close = (): void => {
     const editor = editorRef.current;
     dismissedSelection.current = editor
       ? {
@@ -73,7 +111,7 @@ export default forwardRef(function ReferenceInput(
     editorRef.current?.setSelectionRange(selection.current, selection.current);
     selection.current = null;
   });
-  function choose(asset) {
+  function choose(asset: ReferenceItem): void {
     if (referencesReadOnly) return;
     const exists = references.some(
       (item) => item.type === asset.type && item.id === asset.id,
@@ -82,7 +120,7 @@ export default forwardRef(function ReferenceInput(
       onError?.(uiText("每次最多引用 12 个对象。", "You can reference up to 12 items at once."));
       return;
     }
-    const next = textareaProps.readOnly
+    const next = textareaProps.readOnly || !mention
       ? { text, caret: 0 }
       : insertMention(text, mention, asset);
     selection.current = textareaProps.readOnly ? null : next.caret;
@@ -97,7 +135,6 @@ export default forwardRef(function ReferenceInput(
   return (
     <>
       <MentionPicker
-        ref={picker}
         key={projectId}
         projectId={projectId}
         trigger={mention}
@@ -171,7 +208,7 @@ export default forwardRef(function ReferenceInput(
                 value.includes(`@${asset.name || asset.id}`),
             ),
           });
-          onMentionChange(event.nativeEvent.isComposing ? null : range(event));
+          onMentionChange((event.nativeEvent as InputEvent | undefined)?.isComposing ? null : range(event));
           textareaProps.onChange?.(event);
         }}
         onCompositionEnd={(event) => {
@@ -188,7 +225,7 @@ export default forwardRef(function ReferenceInput(
           // React also emits select events on Escape and focus restoration.
           // Keep a dismissed mention closed until its text or selection changes.
           const dismissed = dismissedSelection.current,
-            editor = event.target;
+            editor = event.currentTarget;
           if (
             dismissed &&
             dismissed.value === editor.value &&

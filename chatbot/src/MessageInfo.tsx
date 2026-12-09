@@ -4,19 +4,20 @@ import React, {
   useLayoutEffect,
   useRef,
   useState,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import HarnessIcon from "./HarnessIcon";
-import { messageInfo } from "./message-info.js";
+import { messageInfo, type MessageInfoInput } from "./message-info.js";
 import "./message-info.css";
 
 const CLOSE_DELAY = 120;
 const GAP = 8;
 const EDGE = 12;
 // Only one card is open at a time across all replies.
-let closeOpenCard = null;
+let closeOpenCard: (() => void) | null = null;
 
-function placeCard(trigger, card) {
+function placeCard(trigger: HTMLElement, card: HTMLElement): void {
   const anchor = trigger.getBoundingClientRect();
   card.style.maxHeight = "none";
   const width = card.offsetWidth;
@@ -32,8 +33,24 @@ function placeCard(trigger, card) {
   card.dataset.placement = up ? "top" : "bottom";
 }
 
-function InfoCard({ id, message, sessionExecutor, cardRef, onPointerEnter, onPointerLeave }) {
-  const info = messageInfo(message, sessionExecutor);
+interface InfoCardProps {
+  id: string;
+  message: MessageInfoInput;
+  sessionExecutor?: string | null;
+  cardRef: RefObject<HTMLElement | null>;
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
+}
+
+function InfoCard({
+  id,
+  message,
+  sessionExecutor,
+  cardRef,
+  onPointerEnter,
+  onPointerLeave,
+}: InfoCardProps): React.JSX.Element {
+  const info = messageInfo(message, sessionExecutor || "");
   return (
     <section
       ref={cardRef}
@@ -79,46 +96,55 @@ function InfoCard({ id, message, sessionExecutor, cardRef, onPointerEnter, onPoi
   );
 }
 
-export default function MessageInfo({ message, sessionExecutor }) {
+export interface MessageInfoProps {
+  message: MessageInfoInput;
+  sessionExecutor?: string | null;
+}
+
+export default function MessageInfo({
+  message,
+  sessionExecutor,
+}: MessageInfoProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const trigger = useRef(null);
-  const card = useRef(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const card = useRef<HTMLElement | null>(null);
   const timer = useRef(0);
   const id = useRef(`message-info-${Math.random().toString(36).slice(2)}`);
 
-  const cancelClose = () => clearTimeout(timer.current);
+  const cancelClose = (): void => clearTimeout(timer.current);
   const close = useCallback(() => {
     clearTimeout(timer.current);
     setOpen(false);
     setPinned(false);
   }, []);
-  const show = (pin) => {
+  const show = (pin: boolean): void => {
     cancelClose();
     if (closeOpenCard && closeOpenCard !== close) closeOpenCard();
     closeOpenCard = close;
     setOpen(true);
     if (pin) setPinned(true);
   };
-  const leave = () => {
+  const leave = (): void => {
     if (pinned) return;
     cancelClose();
-    timer.current = setTimeout(close, CLOSE_DELAY);
+    timer.current = window.setTimeout(close, CLOSE_DELAY);
   };
 
   useEffect(() => {
     if (!open) {
       if (closeOpenCard === close) closeOpenCard = null;
-      return;
+      return undefined;
     }
-    const outside = (event) => {
+    const outside = (event: Event): void => {
       if (
-        !trigger.current?.contains(event.target) &&
-        !card.current?.contains(event.target)
+        !(event.target instanceof Node) ||
+        (!trigger.current?.contains(event.target) &&
+          !card.current?.contains(event.target))
       )
         close();
     };
-    const key = (event) => {
+    const key = (event: KeyboardEvent): void => {
       if (event.key === "Escape") close();
     };
     const reposition = () => {

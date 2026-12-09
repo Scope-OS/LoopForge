@@ -203,3 +203,9 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/ExecutionMachinePicker.jsx` | `chatbot/src/ExecutionMachinePicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
 | `chatbot/src/PermissionPicker.jsx` | `chatbot/src/PermissionPicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
 | `chatbot/src/ModelPicker.jsx` | `chatbot/src/ModelPicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 13 Wave 4 leaf/picker UI component |
+| `chatbot/src/QueuedMessages.jsx` | `chatbot/src/QueuedMessages.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |
+| `chatbot/src/MessageInfo.jsx` | `chatbot/src/MessageInfo.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |
+| `chatbot/src/Participants.jsx` | `chatbot/src/Participants.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |
+| `chatbot/src/NativeApprovalPanel.jsx` | `chatbot/src/NativeApprovalPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |
+| `chatbot/src/ReferenceInput.jsx` | `chatbot/src/ReferenceInput.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |
+| `chatbot/src/MentionPicker.jsx` | `chatbot/src/MentionPicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |

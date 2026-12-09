@@ -5,14 +5,59 @@ import React, {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 import HarnessIcon from "./HarnessIcon";
 import { api } from "./api";
-import { referenceTypes } from "./mentions.js";
+import { referenceTypes, type MentionRange } from "./mentions.js";
 import { usePanelPresence } from "./usePanelPresence";
 import "./mention-context.css";
 
-const icons = {
+export interface MentionReferenceItem {
+  type: string;
+  id: string;
+  name?: string;
+  label?: string;
+  hint?: string;
+  projectName?: string;
+}
+
+export interface MentionOption {
+  type: string;
+  id?: string;
+  name?: string;
+  label?: string;
+  hint?: string;
+  projectName?: string;
+}
+
+export interface MentionAnchorRect {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  width: number;
+}
+
+export interface MentionPickerHandle {
+  keyDown: (event: ReactKeyboardEvent<HTMLElement>) => boolean;
+}
+
+export interface MentionPickerProps {
+  projectId?: string;
+  trigger: MentionRange | null;
+  onSelect: (item: MentionReferenceItem) => void;
+  onClose: () => void;
+  onRestoreFocus?: () => void;
+  editor: RefObject<HTMLTextAreaElement | null>;
+  issueId?: string;
+  issueUnavailable?: boolean;
+  onManageIssue?: () => void;
+  canManageIssue?: boolean;
+}
+
+const icons: Record<string, string> = {
   agent: "user",
   skill: "skills",
   issue: "doc",
@@ -40,9 +85,12 @@ const mirroredProperties = [
   "wordSpacing",
   "wordBreak",
   "overflowWrap",
-];
+] as const;
 
-function mentionAnchor(editor, caret) {
+function mentionAnchor(
+  editor: HTMLTextAreaElement | null | undefined,
+  caret: number,
+): MentionAnchorRect | null {
   if (!editor) return null;
   const editorRect = editor.getBoundingClientRect();
   const style = getComputedStyle(editor);
@@ -50,8 +98,10 @@ function mentionAnchor(editor, caret) {
     parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 20;
   const mirror = document.createElement("div");
   const marker = document.createElement("span");
+  const mirrorStyle = mirror.style as unknown as Record<string, string>;
+  const computedStyle = style as unknown as Record<string, string>;
   for (const property of mirroredProperties)
-    mirror.style[property] = style[property];
+    mirrorStyle[property] = computedStyle[property];
   mirror.style.visibility = "hidden";
   mirror.style.pointerEvents = "none";
   mirror.style.whiteSpace = "pre-wrap";
@@ -89,9 +139,9 @@ function mentionAnchor(editor, caret) {
 
 export { mentionAnchor };
 
-export default forwardRef(function MentionPicker(
+export default forwardRef<MentionPickerHandle, MentionPickerProps>(function MentionPicker(
   {
-    projectId,
+    projectId = "",
     trigger,
     onSelect,
     onClose,
@@ -108,17 +158,17 @@ export default forwardRef(function MentionPicker(
   const presence = usePanelPresence(open, 280);
   const [type, setType] = useState(""),
     [query, setQuery] = useState(trigger?.query || ""),
-    [rows, setRows] = useState([]),
+    [rows, setRows] = useState<MentionReferenceItem[]>([]),
     [next, setNext] = useState(0),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(""),
     [active, setActive] = useState(0);
-  const root = useRef(null),
+  const root = useRef<HTMLDivElement | null>(null),
     request = useRef(0),
     openRef = useRef(open);
   openRef.current = open;
   const categories = !type && !query.trim();
-  const options = categories ? referenceTypes : rows;
+  const options: ReadonlyArray<MentionOption> = categories ? referenceTypes : rows;
   const currentIssue = rows.find(
     (row) => row.type === "issue" && row.id === issueId,
   );
@@ -127,13 +177,13 @@ export default forwardRef(function MentionPicker(
     setQuery(trigger.query);
     setType("");
   }, [open, trigger?.query]);
-  async function load(offset = 0) {
+  async function load(offset = 0): Promise<void> {
     if (!openRef.current) return;
     const version = ++request.current;
     setLoading(true);
     setError("");
     try {
-      const data = await api(
+      const data = await api<{ items?: MentionReferenceItem[]; nextOffset?: number } | MentionReferenceItem[]>(
         "/api/assistant/references?" +
           new URLSearchParams({
             projectId,
@@ -146,26 +196,28 @@ export default forwardRef(function MentionPicker(
           }),
       );
       if (version !== request.current || !openRef.current) return;
-      const items = (data.items || data).filter((item) =>
+      const list = Array.isArray(data) ? data : (data.items || []);
+      const items = list.filter((item) =>
         referenceTypes.some((reference) => reference.type === item.type),
       );
       setRows((old) => offset ? [...old, ...items] : items);
-      setNext(data.nextOffset || 0);
+      setNext(Array.isArray(data) ? 0 : (data.nextOffset || 0));
     } catch (e) {
-      if (version === request.current && openRef.current) setError(e.message);
+      if (version === request.current && openRef.current)
+        setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (version === request.current && openRef.current) setLoading(false);
     }
   }
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     setRows([]);
     setNext(0);
     setActive(0);
     setError("");
     if (categories) {
       setLoading(false);
-      return;
+      return undefined;
     }
     const timer = setTimeout(() => void load(), 180);
     return () => {
@@ -174,10 +226,10 @@ export default forwardRef(function MentionPicker(
     };
   }, [open, projectId, type, query, categories]);
   useEffect(() => {
-    if (!open) return;
-    function outside(event) {
+    if (!open) return undefined;
+    function outside(event: Event): void {
       const target = event.composedPath?.()[0] || event.target;
-      if (!root.current?.contains(target) && target !== editor.current)
+      if ((!(target instanceof Node) || !root.current?.contains(target)) && target !== editor.current)
         onClose();
     }
     document.addEventListener("pointerdown", outside);
@@ -186,17 +238,19 @@ export default forwardRef(function MentionPicker(
       request.current++;
     };
   }, [open]);
-  function choose(option) {
+  function choose(option: MentionOption): void {
     if (!open) return;
     if (categories) {
       setType(option.type);
       setQuery("");
       setActive(0);
-    } else onSelect(option);
+    } else onSelect(option as MentionReferenceItem);
   }
-  function keyDown(event) {
+  function keyDown(event: ReactKeyboardEvent<HTMLElement>): boolean {
     if (!open) return false;
-    if (event.nativeEvent?.isComposing || event.isComposing || event.keyCode === 229) return false;
+    const native = event.nativeEvent as KeyboardEvent | undefined;
+    const isComposing = native?.isComposing || (event as unknown as { isComposing?: boolean }).isComposing;
+    if (isComposing || event.keyCode === 229) return false;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -217,15 +271,16 @@ export default forwardRef(function MentionPicker(
       return true;
     }
     if (event.key === "Enter" && !event.shiftKey) {
-      const option = event.target.closest?.('[role="option"]');
+      const target = event.target instanceof Element ? event.target : null;
+      const option = target?.closest?.('[role="option"]') || null;
       if (
         !option &&
         event.target !== editor.current &&
-        event.target.tagName !== "INPUT"
+        target?.tagName !== "INPUT"
       )
         return false;
       event.preventDefault();
-      const index = option
+      const index = option && root.current
         ? [...root.current.querySelectorAll('[role="option"]')].indexOf(option)
         : active;
       if (options[index] && !loading) choose(options[index]);
@@ -237,8 +292,9 @@ export default forwardRef(function MentionPicker(
   useLayoutEffect(() => {
     const node = root.current;
     if (!open || !node) return undefined;
-    const fit = () => {
+    const fit = (): void => {
       const container = node.parentElement;
+      if (!container) return;
       const containerRect = container.getBoundingClientRect();
       const editorRect = editor.current?.getBoundingClientRect();
       const caret = trigger?.end ?? editor.current?.selectionStart ?? 0;
@@ -250,9 +306,9 @@ export default forwardRef(function MentionPicker(
         left = (viewport?.offsetLeft || 0) + 8,
         right = (viewport?.offsetLeft || 0) + (viewport?.width || window.innerWidth) - 8;
       for (
-        let parent = node.parentElement;
+        let parent: Element | null = node.parentElement;
         parent;
-        parent = parent.parentElement || parent.getRootNode()?.host
+        parent = parent.parentElement || (parent.getRootNode() as { host?: Element }).host || null
       ) {
         const style = getComputedStyle(parent);
         const clips = [style.overflowY, style.overflowX].some((value) =>

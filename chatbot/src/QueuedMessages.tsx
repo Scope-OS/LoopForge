@@ -1,5 +1,19 @@
+import React from "react";
 import HarnessIcon from "./HarnessIcon";
 import { IconButton } from "./ui";
+import type { QueuedMessage } from "./message-queue.js";
+
+export interface QueuedMessagesProps {
+  items?: QueuedMessage[];
+  steering?: QueuedMessage | null;
+  held?: boolean;
+  busy?: boolean;
+  readOnly?: boolean;
+  onEdit?: (item: QueuedMessage) => void;
+  onRemove?: (id: string) => void;
+  onResume?: () => void;
+  onSendNow?: (id: string) => void;
+}
 
 // Messages typed while a reply runs, shown as a tray tucked under the top of
 // the composer like Codex. They go out in order after the reply ends;
@@ -15,7 +29,7 @@ export default function QueuedMessages({
   onRemove,
   onResume,
   onSendNow,
-}) {
+}: QueuedMessagesProps): React.JSX.Element | null {
   if (!items.length && !steering) return null;
   // While a steer is in flight the reply is briefly not running; the other
   // rows still belong to the interrupted turn.

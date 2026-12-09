@@ -1,8 +1,46 @@
 import React, { useEffect, useRef } from "react";
-import { confirmationCaption } from "./api";
+import { confirmationCaption, type ApiMessageLike } from "./api";
 import { uiText } from "./display-copy.js";
+
+export interface ParticipantUserLike {
+  id?: string | number | null;
+  loginName?: string | null;
+  chineseName?: string | null;
+}
+
+export interface ParticipantMessageLike extends ApiMessageLike {
+  authorId?: string | number | null;
+  authorName?: string | null;
+}
+
+export interface ParticipantsSessionLike {
+  id?: string;
+  shared?: boolean;
+  userId?: string | number | null;
+  participants?: Array<{ id?: string | number | null; name?: string | null }> | null;
+  messages?: ParticipantMessageLike[];
+  unknownParticipants?: boolean;
+}
+
+export interface ParticipantPerson {
+  id?: string | number | null;
+  loginName?: string;
+  name: string;
+}
+
+export interface ParticipantsProps {
+  session?: ParticipantsSessionLike | null;
+  users?: ParticipantUserLike[];
+  compact?: boolean;
+}
+
 const MAX_FACES = 3;
-export function authorFor(message, session, users = []) {
+
+export function authorFor(
+  message: { authorId?: string | number | null; authorName?: string | null },
+  session?: ParticipantsSessionLike | null,
+  users: ParticipantUserLike[] = [],
+): ParticipantPerson {
   const id = message.authorId || (!session?.shared ? session?.userId : 0);
   const user = users.find((u) => u.id === id);
   return {
@@ -19,7 +57,14 @@ export function authorFor(message, session, users = []) {
       (id ? uiText(`用户 ${id}`, `User ${id}`) : uiText("历史发言人未记录", "Unrecorded speaker")),
   };
 }
-export function Avatar({ person, className = "" }) {
+
+export function Avatar({
+  person,
+  className = "",
+}: {
+  person: ParticipantPerson;
+  className?: string;
+}): React.JSX.Element {
   return (
     <span
       className={`human-avatar${className ? ` ${className}` : ""}`}
@@ -40,10 +85,14 @@ export function Avatar({ person, className = "" }) {
     </span>
   );
 }
-export function peopleFor(session, users = []) {
+
+export function peopleFor(
+  session: ParticipantsSessionLike | null | undefined,
+  users: ParticipantUserLike[] = [],
+): ParticipantPerson[] {
   let rows = session?.participants;
   if (!rows) {
-    const seen = new Set();
+    const seen = new Set<string | number>();
     rows = (session?.messages || []).flatMap((m, i, all) => {
       if (m.role !== "user" || m.trigger || confirmationCaption(m, all[i - 1]))
         return [];
@@ -57,27 +106,32 @@ export function peopleFor(session, users = []) {
     authorFor({ authorId: p.id, authorName: p.name }, session, users),
   );
 }
-export default function Participants({ session, users, compact = false }) {
-  const popover = useRef(null);
+
+export default function Participants({
+  session,
+  users,
+  compact = false,
+}: ParticipantsProps): React.JSX.Element | null {
+  const popover = useRef<HTMLDetailsElement | null>(null);
   const people = peopleFor(session, users);
   const unknown = session?.unknownParticipants;
   const hasPeople = !!(people.length || unknown);
   useEffect(() => {
     const details = popover.current;
-    if (compact || !details) return;
+    if (compact || !details) return undefined;
 
-    const close = () => { details.open = false; };
-    const outside = (event) => {
-      if (!details.contains(event.target)) close();
+    const close = (): void => { details.open = false; };
+    const outside = (event: Event): void => {
+      if (!(event.target instanceof Node) || !details.contains(event.target)) close();
     };
-    const keydown = (event) => {
+    const keydown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || !details.open) return;
       event.preventDefault();
       event.stopPropagation();
       close();
       details.querySelector("summary")?.focus();
     };
-    const documents = [document];
+    const documents: Document[] = [document];
     try {
       if (window.parent !== window) documents.push(window.parent.document);
     } catch {}
@@ -104,7 +158,7 @@ export default function Participants({ session, users, compact = false }) {
     `${people.length} 人发过言${unknown ? "，部分历史发言人未记录" : ""}`,
     `${people.length} ${people.length === 1 ? "participant" : "participants"}${unknown ? ", some earlier speakers unrecorded" : ""}`,
   );
-  const shown = people.length
+  const shown: ParticipantPerson[] = people.length
     ? people.slice(0, MAX_FACES)
     : [{ id: 0, name: "?" }];
   const hidden = Math.max(0, people.length - shown.length);
