@@ -88,6 +88,8 @@ web/native-chat/
 /web/app/issue-drawer.js
 /web/app/issues.js
 /web/evolution.js
+/web/app/knowledge.js
+/web/app/observability.js
 __pycache__/
 *.pyc
 .venv/

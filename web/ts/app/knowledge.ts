@@ -1,4 +1,173 @@
 (function () {
+  interface KbVendorSpec {
+    key: string;
+    name: string;
+    badge: string;
+    desc: string;
+    type: string;
+    defaultEndpoint: string;
+    defaultHeaders: Record<string, string>;
+    defaultExtra: Record<string, string>;
+    defaultAllowedTools: string[];
+    guide: string;
+    brandTone: string;
+    iconHTML: string;
+  }
+
+  interface KbFieldSpec {
+    key: string;
+    label: string;
+    kind: string;
+    placeholder?: string;
+    required?: boolean;
+    secret?: boolean;
+    help?: string;
+  }
+
+  interface KbConnectorTypeMeta {
+    type: string;
+    name: string;
+    description?: string;
+    supportsSubSources?: boolean;
+    defaultAuthType?: string;
+    fields?: KbFieldSpec[];
+  }
+
+  interface KbConnectorConfig {
+    timeoutSec?: number;
+    headers?: Record<string, string>;
+    defaultSources?: string[];
+    allowedTools?: string[];
+    extra?: Record<string, string>;
+  }
+
+  interface KbConnectorRecord {
+    id?: string;
+    name: string;
+    type: string;
+    endpoint: string;
+    enabled?: boolean;
+    secretConfigured?: boolean;
+    draftHeaders?: Record<string, string>;
+    config?: KbConnectorConfig;
+  }
+
+  interface KbSourceItem {
+    id: string;
+    name?: string;
+    docCount?: number | null;
+  }
+
+  interface KbCheckResult {
+    ok?: boolean;
+    error?: string;
+    latencyMs?: number;
+    tools?: string[];
+    sources?: KbSourceItem[];
+  }
+
+  interface KbUsageCaller {
+    kind?: string;
+    label?: string;
+    subLabel?: string;
+    callCount?: number;
+    runId?: string;
+    nodeId?: string;
+    nodeName?: string;
+    sessionId?: string;
+    sessionTitle?: string;
+    issueId?: string;
+    issueTitle?: string;
+    projectId?: string;
+    agentId?: string;
+    agentName?: string;
+    workflowId?: string;
+    workflowName?: string;
+    spaceId?: string;
+    spaceTitle?: string;
+  }
+
+  interface KbUsageConnectorStat {
+    connectorId: string;
+    callCount?: number;
+  }
+
+  interface KbUsageDocumentStat {
+    documentId: string;
+    title?: string;
+    fileName?: string;
+    sourceId?: string;
+    sourceName?: string;
+    connectorId: string;
+    connectorName?: string;
+    topCallers?: KbUsageCaller[];
+    searchHitCount?: number;
+    readCount?: number;
+    citedCount?: number;
+    callCount?: number;
+  }
+
+  interface KbUsageSummary {
+    totalCalls?: number;
+    totalDocumentCalls?: number;
+    totalCitedCount?: number;
+    connectors?: KbUsageConnectorStat[];
+    documents?: KbUsageDocumentStat[];
+  }
+
+  interface KbUsageEventItem {
+    id?: string | number;
+    documentId: string;
+    title?: string;
+    fileName?: string;
+    connectorId: string;
+    connectorName?: string;
+    sourceId?: string;
+    sourceName?: string;
+    caller?: KbUsageCaller;
+    action?: string;
+    cited?: boolean;
+    query?: string;
+    calledAt?: string | number;
+  }
+
+  interface KbUsageEventsPage {
+    items: KbUsageEventItem[];
+    total: number;
+    hasMore: boolean;
+  }
+
+  interface KbUsageFilters {
+    connectorId: string;
+    documentId: string;
+    documentLabel: string;
+    callerKind: string;
+    query: string;
+  }
+
+  interface KbBrandVisual {
+    brandTone: string;
+    iconHTML: string;
+  }
+
+  interface KbSecretPayload {
+    authType: string;
+    token?: string;
+    headers?: Record<string, string>;
+  }
+
+  interface KbConnectorPayload {
+    name: string;
+    type: string;
+    endpoint: string;
+    enabled: boolean;
+    config: KbConnectorConfig;
+    clearSecret?: boolean;
+    secret?: KbSecretPayload;
+  }
+
+  type KbHttpError = Error & { httpStatus?: number };
+
   const HIDDEN_EXTRA_KEYS = new Set([
     'vendorKey',
     'oauthMode',
@@ -12,7 +181,7 @@
     'oauthResource',
   ]);
 
-  const KB_VENDORS = [
+  const KB_VENDORS: KbVendorSpec[] = [
     {
       key: 'obsidian',
       name: 'Obsidian 知识库',
@@ -71,7 +240,7 @@
     },
   ];
 
-  const EXTRA_TYPE_BRANDS = {
+  const EXTRA_TYPE_BRANDS: Record<string, KbBrandVisual> = {
     siyuan: {
       brandTone: 'siyuan',
       iconHTML: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5 12 3l8 4.5-8 4.5-8-4.5Z"/><path d="M4 12.5 12 17l8-4.5"/><path d="M4 17.5 12 22l8-4.5"/></svg>',
@@ -82,7 +251,7 @@
     },
   };
 
-  function connectorBrandVisual(typeName, vendorKey) {
+  function connectorBrandVisual(typeName: unknown, vendorKey?: unknown): KbBrandVisual {
     const vKey = String(vendorKey || '').trim().toLowerCase();
     const tKey = String(typeName || '').trim().toLowerCase();
     const vendor = (vKey && KB_VENDORS.find(v => v.key === vKey)) || KB_VENDORS.find(v => v.type === tKey);
@@ -95,13 +264,30 @@
     };
   }
 
-  function connectorBrandIconHTML(typeName, vendorKey, sizeClass) {
+  function connectorBrandIconHTML(typeName: unknown, vendorKey?: unknown, sizeClass?: string): string {
     const vis = connectorBrandVisual(typeName, vendorKey);
     const cls = sizeClass ? `kb-vendor-icon ${sizeClass}` : 'kb-vendor-icon';
     return `<div class="${cls}" data-brand="${kbEsc(vis.brandTone)}" aria-hidden="true">${vis.iconHTML}</div>`;
   }
 
-  const kbState = {
+  const kbState: {
+    connectorTypes: KbConnectorTypeMeta[];
+    connectors: KbConnectorRecord[];
+    usage: KbUsageSummary | null;
+    usageTab: 'docs' | 'events';
+    usageEvents: KbUsageEventsPage;
+    usageEventsLoading: boolean;
+    usageEventsLoaded: boolean;
+    usageFilters: KbUsageFilters;
+    sourcesByConn: Record<string, KbSourceItem[]>;
+    checksByConn: Record<string, KbCheckResult>;
+    loading: boolean;
+    error: string;
+    confirmDeleteId: string;
+    drawerTriggerEl: HTMLElement | null;
+    drawerEditingConn: KbConnectorRecord | null;
+    drawerSessionSeq: number;
+  } = {
     connectorTypes: [],
     connectors: [],
     usage: null,
@@ -128,7 +314,7 @@
 
   let kbConnDrawerA11yBound = false;
 
-  function defaultConnectorTypes() {
+  function defaultConnectorTypes(): KbConnectorTypeMeta[] {
     return [
       {
         type: 'obsidian',
@@ -323,11 +509,11 @@
   }
 
   // English count phrase: "1 doc" / "2 docs".
-  function kbPlural(n, one, many) {
+  function kbPlural(n: number | string, one: string, many: string): string {
     return `${n} ${Number(n) === 1 ? one : many}`;
   }
 
-  function kbEsc(s) {
+  function kbEsc(s: unknown): string {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -335,36 +521,37 @@
       .replace(/"/g, '&quot;');
   }
 
-  function kbToast(msg, isError) {
+  function kbToast(msg: string, isError?: boolean): void {
     if (typeof toast === 'function') {
       toast(msg, isError ? 'err' : 'ok');
     }
   }
 
-  async function kbAPI(path, opts) {
+  async function kbAPI<T = unknown>(path: string, opts?: RequestInit): Promise<T> {
     const res = await fetch(path, opts);
     const text = await res.text();
-    let data = null;
+    let data: unknown = null;
     try { data = text ? JSON.parse(text) : null; } catch {}
     if (!res.ok) {
-      const err = new Error((data && (data.error || data.message)) || text || ('HTTP ' + res.status));
+      const errObj = data && typeof data === 'object' ? (data as { error?: string; message?: string }) : null;
+      const err: KbHttpError = new Error((errObj && (errObj.error || errObj.message)) || text || ('HTTP ' + res.status));
       err.httpStatus = res.status;
       throw err;
     }
-    return data;
+    return data as T;
   }
 
-  function typeMetaFor(typeName) {
+  function typeMetaFor(typeName: unknown): KbConnectorTypeMeta | null {
     const key = String(typeName || '').trim().toLowerCase();
     return (kbState.connectorTypes || []).find(t => String(t.type || '').toLowerCase() === key) || null;
   }
 
-  function vendorMetaFor(vendorKey) {
+  function vendorMetaFor(vendorKey: unknown): KbVendorSpec | null {
     const key = String(vendorKey || '').trim().toLowerCase();
     return KB_VENDORS.find(v => v.key === key) || null;
   }
 
-  function formatKV(map) {
+  function formatKV(map: Record<string, string> | null | undefined): string {
     if (!map || typeof map !== 'object') return '';
     return Object.entries(map)
       .filter(([k, v]) => String(k || '').trim() && String(v || '').trim())
@@ -372,8 +559,8 @@
       .join('\n');
   }
 
-  function parseKVLines(raw) {
-    const out = {};
+  function parseKVLines(raw: unknown): Record<string, string> {
+    const out: Record<string, string> = {};
     for (const line of String(raw || '').split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -386,9 +573,9 @@
     return out;
   }
 
-  function parseListInput(raw) {
-    const seen = new Set();
-    const out = [];
+  function parseListInput(raw: unknown): string[] {
+    const seen = new Set<string>();
+    const out: string[] = [];
     for (const part of String(raw || '').split(/[,\r\n]+/)) {
       const item = part.trim();
       if (!item || seen.has(item)) continue;
@@ -398,11 +585,11 @@
     return out;
   }
 
-  function kbConnDrawerFocusables(drawer) {
+  function kbConnDrawerFocusables(drawer: Element): NodeListOf<HTMLElement> {
     return drawer.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
   }
 
-  function closeKBDrawer() {
+  function closeKBDrawer(): void {
     kbState.drawerSessionSeq += 1;
     kbState.drawerEditingConn = null;
     const drawer = document.getElementById('kbConnDrawer');
@@ -425,13 +612,13 @@
     }
   }
 
-  function openKBDrawer(title, bodyHTML, footHTML) {
+  function openKBDrawer(title: string, bodyHTML: string, footHTML: string): void {
     const drawer = document.getElementById('kbConnDrawer');
     const scrim = document.getElementById('kbConnDrawerScrim');
     if (!drawer) return;
     const active = document.activeElement;
     if (active && active !== document.body && !drawer.contains(active)) {
-      kbState.drawerTriggerEl = active;
+      kbState.drawerTriggerEl = active as HTMLElement;
     }
     drawer.innerHTML = `
       <div class="kb-drawer-head">
@@ -458,7 +645,7 @@
     if (first && typeof first.focus === 'function') first.focus();
   }
 
-  function initKBDrawerA11y() {
+  function initKBDrawerA11y(): void {
     if (kbConnDrawerA11yBound) return;
     kbConnDrawerA11yBound = true;
     document.addEventListener('keydown', e => {
@@ -473,7 +660,7 @@
     if (scrim) scrim.addEventListener('click', closeKBDrawer);
   }
 
-  function hydrateFieldValue(field, formConn) {
+  function hydrateFieldValue(field: KbFieldSpec | null | undefined, formConn: KbConnectorRecord | null | undefined): string {
     if (!formConn || !field) return '';
     if (field.key === 'allowedTools') {
       return Array.isArray(formConn.config?.allowedTools) ? formConn.config.allowedTools.join(', ') : '';
@@ -493,7 +680,7 @@
     return (extra && extra[field.key] != null) ? String(extra[field.key]) : '';
   }
 
-  function renderDynamicFieldsHTML(meta, formConn) {
+  function renderDynamicFieldsHTML(meta: KbConnectorTypeMeta | null | undefined, formConn: KbConnectorRecord | null | undefined): string {
     const fields = Array.isArray(meta?.fields) ? meta.fields : [];
     const visibleFields = fields.filter(f => String(f?.kind || 'text') !== 'oauth');
     if (!visibleFields.length) {
@@ -530,7 +717,7 @@
     }).join('');
   }
 
-  function renderCheckBannerHTML(res) {
+  function renderCheckBannerHTML(res: KbCheckResult | null | undefined): string {
     if (!res) return '';
     if (res.ok === false) {
       return `<div class="kb-check-banner err"><strong>连接失败</strong>：${kbEsc(res.error || '未知错误')}</div>`;
@@ -550,7 +737,7 @@
     `;
   }
 
-  function renderSourcesListHTML(sources) {
+  function renderSourcesListHTML(sources: KbSourceItem[] | undefined): string {
     if (!Array.isArray(sources)) return '';
     if (!sources.length) {
       return '<div class="kb-sources-box"><span class="kb-muted">当前连接器未返回可细分列表（默认按全局范围只读检索）。</span></div>';
@@ -570,16 +757,16 @@
     `;
   }
 
-  function collectDrawerPayload(drawer, editingConn, vendorKey) {
-    const typeSelect = drawer.querySelector('#kbConnType');
+  function collectDrawerPayload(drawer: Element, editingConn: KbConnectorRecord | null, vendorKey: string): KbConnectorPayload {
+    const typeSelect = drawer.querySelector('#kbConnType') as HTMLSelectElement | null;
     const type = editingConn ? editingConn.type : String(typeSelect?.value || '').trim();
     const meta = typeMetaFor(type);
-    const name = String(drawer.querySelector('#kbConnName')?.value || '').trim();
-    const enabled = Boolean(drawer.querySelector('#kbConnEnabled')?.checked);
-    const timeoutRaw = String(drawer.querySelector('#kbConnTimeout')?.value || '').trim();
+    const name = String((drawer.querySelector('#kbConnName') as HTMLInputElement | null)?.value || '').trim();
+    const enabled = Boolean((drawer.querySelector('#kbConnEnabled') as HTMLInputElement | null)?.checked);
+    const timeoutRaw = String((drawer.querySelector('#kbConnTimeout') as HTMLInputElement | null)?.value || '').trim();
     const timeoutSec = timeoutRaw ? Math.max(0, Math.min(300, Math.trunc(Number(timeoutRaw) || 0))) : 0;
 
-    const baseExtra = Object.assign({}, editingConn?.config?.extra || {});
+    const baseExtra: Record<string, string> = Object.assign({}, editingConn?.config?.extra || {});
     if (vendorKey && !baseExtra.vendorKey) {
       baseExtra.vendorKey = vendorKey;
     }
@@ -587,20 +774,21 @@
     delete baseExtra.oauthMode;
     delete baseExtra.oauthPreset;
 
-    const config = {
+    const config: KbConnectorConfig = {
       timeoutSec,
       headers: Object.assign({}, editingConn?.config?.headers || {}),
       defaultSources: Array.isArray(editingConn?.config?.defaultSources) ? [...editingConn.config.defaultSources] : [],
       allowedTools: Array.isArray(editingConn?.config?.allowedTools) ? [...editingConn.config.allowedTools] : [],
       extra: baseExtra,
     };
-    const secret = {
+    const secret: KbSecretPayload = {
       authType: meta?.defaultAuthType || '',
     };
     let hasSecretInput = false;
     let endpoint = editingConn ? editingConn.endpoint : '';
 
-    drawer.querySelectorAll('#kbDynamicFields [data-field-key]').forEach(el => {
+    drawer.querySelectorAll('#kbDynamicFields [data-field-key]').forEach(node => {
+      const el = node as HTMLInputElement | HTMLTextAreaElement;
       const key = el.dataset.fieldKey || '';
       const kind = el.dataset.fieldKind || 'text';
       const isSecret = el.dataset.fieldSecret === '1';
@@ -642,6 +830,7 @@
         config.headers = parseKVLines(raw);
         return;
       }
+      if (!config.extra) config.extra = {};
       if (trimmed) {
         config.extra[key] = trimmed;
       } else {
@@ -649,12 +838,12 @@
       }
     });
 
-    if (!config.allowedTools.length) {
+    if (!config.allowedTools?.length) {
       delete config.allowedTools;
     }
 
-    const clearSecret = Boolean(drawer.querySelector('#kbConnClearSecret')?.checked);
-    const payload = {
+    const clearSecret = Boolean((drawer.querySelector('#kbConnClearSecret') as HTMLInputElement | null)?.checked);
+    const payload: KbConnectorPayload = {
       name,
       type,
       endpoint,
@@ -669,7 +858,7 @@
     return payload;
   }
 
-  function buildVendorDraftConnector(vendorKey) {
+  function buildVendorDraftConnector(vendorKey: string): KbConnectorRecord | null {
     const v = vendorMetaFor(vendorKey);
     if (!v) return null;
     return {
@@ -690,7 +879,7 @@
     };
   }
 
-  function findConnectorForVendor(vendorKey) {
+  function findConnectorForVendor(vendorKey: string): KbConnectorRecord | null {
     const v = vendorMetaFor(vendorKey);
     if (!v) return null;
     return (kbState.connectors || []).find(conn => {
@@ -702,7 +891,7 @@
     }) || null;
   }
 
-  function openConnectorDrawer(editingConn, preselectedType, preselectedVendorKey) {
+  function openConnectorDrawer(editingConn: KbConnectorRecord | null, preselectedType?: string, preselectedVendorKey?: string): void {
     kbState.drawerSessionSeq += 1;
     const drawerSeq = kbState.drawerSessionSeq;
     const activeEditingConn = editingConn || null;
@@ -778,9 +967,9 @@
     const dynHost = drawer.querySelector('#kbDynamicFields');
     if (dynHost) {
       dynHost.addEventListener('click', e => {
-        const btn = e.target.closest('[data-kb-fill-tools]');
+        const btn = (e.target as Element | null)?.closest?.('[data-kb-fill-tools]');
         if (!btn) return;
-        const input = dynHost.querySelector('[data-field-key="allowedTools"]');
+        const input = dynHost.querySelector('[data-field-key="allowedTools"]') as HTMLInputElement | null;
         if (input) {
           input.value = btn.getAttribute('data-kb-fill-tools') || '';
           input.focus();
@@ -788,7 +977,7 @@
       });
     }
 
-    const typeSel = drawer.querySelector('#kbConnType');
+    const typeSel = drawer.querySelector('#kbConnType') as HTMLSelectElement | null;
     if (typeSel && !activeEditingConn) {
       typeSel.addEventListener('change', () => {
         const nextMeta = typeMetaFor(typeSel.value);
@@ -804,8 +993,8 @@
     }
 
     const feedbackEl = drawer.querySelector('#kbConnDrawerFeedback');
-    const checkBtn = drawer.querySelector('#kbConnDrawerCheckBtn');
-    const saveBtn = drawer.querySelector('#kbConnDrawerSaveBtn');
+    const checkBtn = drawer.querySelector('#kbConnDrawerCheckBtn') as HTMLButtonElement | null;
+    const saveBtn = drawer.querySelector('#kbConnDrawerSaveBtn') as HTMLButtonElement | null;
 
     if (checkBtn) {
       checkBtn.addEventListener('click', async () => {
@@ -813,22 +1002,23 @@
         if (feedbackEl) feedbackEl.innerHTML = '<div class="kb-muted">正在探测连接器…</div>';
         try {
           const payload = collectDrawerPayload(drawer, activeEditingConn, vendorMeta?.key || '');
-          const path = activeEditingConn
-            ? `/api/knowledge/connectors/${encodeURIComponent(activeEditingConn.id)}/check`
+          const connId = activeEditingConn?.id;
+          const path = connId
+            ? `/api/knowledge/connectors/${encodeURIComponent(connId)}/check`
             : '/api/knowledge/connectors/check';
-          const res = await kbAPI(path, {
+          const res = await kbAPI<KbCheckResult>(path, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
           });
           if (isStaleDrawer()) return;
           if (feedbackEl) feedbackEl.innerHTML = renderCheckBannerHTML(res);
-          if (activeEditingConn) {
-            kbState.checksByConn[activeEditingConn.id] = res;
-            if (Array.isArray(res?.sources)) kbState.sourcesByConn[activeEditingConn.id] = res.sources;
+          if (connId) {
+            kbState.checksByConn[connId] = res;
+            if (Array.isArray(res?.sources)) kbState.sourcesByConn[connId] = res.sources;
           }
         } catch (err) {
-          if (!isStaleDrawer() && feedbackEl) feedbackEl.innerHTML = renderCheckBannerHTML({ ok: false, error: err.message });
+          if (!isStaleDrawer() && feedbackEl) feedbackEl.innerHTML = renderCheckBannerHTML({ ok: false, error: (err as Error).message });
         } finally {
           if (!isStaleDrawer()) checkBtn.disabled = false;
         }
@@ -840,13 +1030,14 @@
         const payload = collectDrawerPayload(drawer, activeEditingConn, vendorMeta?.key || '');
         if (!payload.name) {
           if (feedbackEl) feedbackEl.innerHTML = renderCheckBannerHTML({ ok: false, error: '请填写连接器名称' });
-          drawer.querySelector('#kbConnName')?.focus();
+          (drawer.querySelector('#kbConnName') as HTMLElement | null)?.focus();
           return;
         }
         saveBtn.disabled = true;
         try {
-          const path = activeEditingConn
-            ? `/api/knowledge/connectors/${encodeURIComponent(activeEditingConn.id)}`
+          const connId = activeEditingConn?.id;
+          const path = connId
+            ? `/api/knowledge/connectors/${encodeURIComponent(connId)}`
             : '/api/knowledge/connectors';
           const method = activeEditingConn ? 'PUT' : 'POST';
           await kbAPI(path, {
@@ -859,7 +1050,7 @@
           kbToast(activeEditingConn ? '连接器已更新' : '连接器已添加');
           await loadKnowledgeView();
         } catch (err) {
-          if (!isStaleDrawer() && feedbackEl) feedbackEl.innerHTML = renderCheckBannerHTML({ ok: false, error: err.message });
+          if (!isStaleDrawer() && feedbackEl) feedbackEl.innerHTML = renderCheckBannerHTML({ ok: false, error: (err as Error).message });
         } finally {
           if (!isStaleDrawer()) saveBtn.disabled = false;
         }
@@ -867,19 +1058,19 @@
     }
   }
 
-  function renderConnectorAuthBadgeHTML(conn) {
+  function renderConnectorAuthBadgeHTML(conn: KbConnectorRecord): string {
     return `<span class="hui-badge" data-size="sm" data-tone="${conn.secretConfigured ? 'info' : 'neutral'}">${conn.secretConfigured ? '密钥已加密保存' : '免鉴权 / 无密钥'}</span>`;
   }
 
-  function renderConnectorExtraHTML(conn, meta) {
-    const items = [];
+  function renderConnectorExtraHTML(conn: KbConnectorRecord, meta: KbConnectorTypeMeta | null): string {
+    const items: string[] = [];
     const allowedTools = Array.isArray(conn.config?.allowedTools) ? conn.config.allowedTools.filter(Boolean) : [];
     if (allowedTools.length) {
       items.push(`<span class="kb-extra-item"><span>工具白名单：</span><code>${kbEsc(allowedTools.join(', '))}</code></span>`);
     }
     const extra = conn.config?.extra;
     if (extra && typeof extra === 'object') {
-      const fieldsByKey = {};
+      const fieldsByKey: Record<string, KbFieldSpec> = {};
       (meta?.fields || []).forEach(f => { fieldsByKey[f.key] = f; });
       Object.entries(extra)
         .filter(([k, v]) => String(v || '').trim() && !HIDDEN_EXTRA_KEYS.has(k))
@@ -892,25 +1083,26 @@
     return `<div class="kb-extra-row">${items.join('')}</div>`;
   }
 
-  function usageForConnector(connectorId) {
+  function usageForConnector(connectorId: string): KbUsageConnectorStat | null {
     const list = kbState.usage?.connectors;
     if (!Array.isArray(list)) return null;
     return list.find(item => item.connectorId === connectorId) || null;
   }
 
-  function renderConnectorCardHTML(conn) {
+  function renderConnectorCardHTML(conn: KbConnectorRecord): string {
+    const connId = conn.id || '';
     const meta = typeMetaFor(conn.type);
-    const checkRes = kbState.checksByConn[conn.id];
-    const sources = kbState.sourcesByConn[conn.id];
-    const usage = usageForConnector(conn.id);
+    const checkRes = kbState.checksByConn[connId];
+    const sources = kbState.sourcesByConn[connId];
+    const usage = usageForConnector(connId);
     const supportsSources = !meta || meta.supportsSubSources !== false;
-    const confirmingDelete = kbState.confirmDeleteId === conn.id;
+    const confirmingDelete = kbState.confirmDeleteId === connId;
     const callCount = Number(usage?.callCount || 0);
 
     const iconHTML = connectorBrandIconHTML(conn.type, conn.config?.extra?.vendorKey);
 
     return `
-      <article class="kb-panel kb-card" data-kb-card="${kbEsc(conn.id)}" data-connector-id="${kbEsc(conn.id)}">
+      <article class="kb-panel kb-card" data-kb-card="${kbEsc(connId)}" data-connector-id="${kbEsc(connId)}">
         <div class="kb-card-top">
           <div class="kb-card-head-main">
             ${iconHTML}
@@ -920,23 +1112,23 @@
                 <span class="hui-badge" data-size="sm" data-tone="neutral">${kbEsc(meta?.name || conn.type)}</span>
                 <span class="hui-badge" data-size="sm" data-tone="${conn.enabled ? 'success' : 'neutral'}">${conn.enabled ? '已启用' : '已停用'}</span>
                 ${renderConnectorAuthBadgeHTML(conn)}
-                ${kbState.usage ? `<button type="button" class="hui-badge kb-usage-badge-btn" data-size="sm" data-tone="neutral" data-kb-conn-calls="${kbEsc(conn.id)}" title="查看该连接器的调用明细">${lfT(`调用 ${callCount} 次`, kbPlural(callCount, 'call', 'calls'))}</button>` : ''}
+                ${kbState.usage ? `<button type="button" class="hui-badge kb-usage-badge-btn" data-size="sm" data-tone="neutral" data-kb-conn-calls="${kbEsc(connId)}" title="查看该连接器的调用明细">${lfT(`调用 ${callCount} 次`, kbPlural(callCount, 'call', 'calls'))}</button>` : ''}
               </div>
             </div>
           </div>
           <div class="kb-row-actions">
-            <button type="button" class="kb-btn xs" data-kb-check="${kbEsc(conn.id)}">测试连接</button>
-            ${supportsSources ? `<button type="button" class="kb-btn xs" data-kb-sources="${kbEsc(conn.id)}">查看子库</button>` : ''}
-            <button type="button" class="kb-btn xs" data-kb-toggle="${kbEsc(conn.id)}">${conn.enabled ? '停用' : '启用'}</button>
-            <button type="button" class="kb-btn xs" data-kb-edit="${kbEsc(conn.id)}">编辑</button>
+            <button type="button" class="kb-btn xs" data-kb-check="${kbEsc(connId)}">测试连接</button>
+            ${supportsSources ? `<button type="button" class="kb-btn xs" data-kb-sources="${kbEsc(connId)}">查看子库</button>` : ''}
+            <button type="button" class="kb-btn xs" data-kb-toggle="${kbEsc(connId)}">${conn.enabled ? '停用' : '启用'}</button>
+            <button type="button" class="kb-btn xs" data-kb-edit="${kbEsc(connId)}">编辑</button>
             ${confirmingDelete
-              ? `<button type="button" class="kb-btn xs danger-outline" data-kb-confirm-delete="${kbEsc(conn.id)}">确认删除</button><button type="button" class="kb-btn xs" data-kb-cancel-delete>取消</button>`
-              : `<button type="button" class="kb-btn xs danger-outline" data-kb-delete="${kbEsc(conn.id)}">删除</button>`}
+              ? `<button type="button" class="kb-btn xs danger-outline" data-kb-confirm-delete="${kbEsc(connId)}">确认删除</button><button type="button" class="kb-btn xs" data-kb-cancel-delete>取消</button>`
+              : `<button type="button" class="kb-btn xs danger-outline" data-kb-delete="${kbEsc(connId)}">删除</button>`}
           </div>
         </div>
         <div class="kb-card-meta">
           <div class="kb-endpoint-line"><span>服务地址：</span><code>${kbEsc(conn.endpoint)}</code></div>
-          <span class="kb-muted">ID: <code>${kbEsc(conn.id)}</code></span>
+          <span class="kb-muted">ID: <code>${kbEsc(connId)}</code></span>
           ${conn.config?.timeoutSec ? `<span class="kb-muted">${lfT('超时', 'Timeout')}: ${Number(conn.config.timeoutSec)}s</span>` : ''}
         </div>
         ${renderConnectorExtraHTML(conn, meta)}
@@ -946,20 +1138,21 @@
     `;
   }
 
-  function renderVendorGalleryHTML() {
+  function renderVendorGalleryHTML(): string {
     const cardsHTML = KB_VENDORS.map(v => {
       const conn = findConnectorForVendor(v.key);
       const isConfigured = Boolean(conn);
+      const connId = conn?.id || '';
       const stateClass = isConfigured ? 'is-authorized' : 'is-unauthorized';
       const statusBadgeHTML = isConfigured
         ? `<span class="hui-badge" data-size="sm" data-tone="success">已接入</span>`
         : `<span class="hui-badge" data-size="sm" data-tone="muted">未配置</span>`;
 
-      const actionsHTML = isConfigured
+      const actionsHTML = conn
         ? `
-          <button type="button" class="kb-btn xs" data-kb-check="${kbEsc(conn.id)}">测试连接</button>
-          <button type="button" class="kb-btn xs" data-kb-sources="${kbEsc(conn.id)}">查看子库</button>
-          <button type="button" class="kb-btn xs" data-kb-edit="${kbEsc(conn.id)}">编辑配置</button>
+          <button type="button" class="kb-btn xs" data-kb-check="${kbEsc(connId)}">测试连接</button>
+          <button type="button" class="kb-btn xs" data-kb-sources="${kbEsc(connId)}">查看子库</button>
+          <button type="button" class="kb-btn xs" data-kb-edit="${kbEsc(connId)}">编辑配置</button>
         `
         : `
           <button type="button" class="kb-btn xs soft" data-kb-vendor-setup="${kbEsc(v.key)}">快速配置</button>
@@ -977,7 +1170,7 @@
           </div>
           <p class="kb-vendor-desc">${kbEsc(v.desc)}</p>
           <div class="kb-vendor-foot">
-            <div class="kb-vendor-meta">${isConfigured ? `${lfT('已绑定连接器：', 'Connector: ')}<span data-i18n-data>${kbEsc(conn.name)}</span>` : `<span class="kb-vendor-hint">原生直连</span>`}</div>
+            <div class="kb-vendor-meta">${conn ? `${lfT('已绑定连接器：', 'Connector: ')}<span data-i18n-data>${kbEsc(conn.name)}</span>` : `<span class="kb-vendor-hint">原生直连</span>`}</div>
             <div class="kb-vendor-actions">
               ${actionsHTML}
             </div>
@@ -1001,7 +1194,7 @@
     `;
   }
 
-  function renderEmptyStateHTML() {
+  function renderEmptyStateHTML(): string {
     const types = kbState.connectorTypes.length ? kbState.connectorTypes : defaultConnectorTypes();
     return `
       <section class="kb-panel kb-empty-panel" aria-label="可用连接器类型">
@@ -1036,7 +1229,7 @@
     `;
   }
 
-  function formatUsageCallerKindLabel(kind) {
+  function formatUsageCallerKindLabel(kind: unknown): string {
     switch (String(kind || '').toLowerCase()) {
       case 'sop': return 'SOP';
       case 'space': return lfT('协作空间', 'Workspace');
@@ -1047,23 +1240,23 @@
     }
   }
 
-  function formatUsageTime(raw) {
+  function formatUsageTime(raw: unknown): string {
     if (!raw) return '—';
-    const d = new Date(raw);
+    const d = new Date(raw as string | number);
     if (Number.isNaN(d.getTime())) return String(raw);
-    const pad = n => String(n).padStart(2, '0');
+    const pad = (n: number): string => String(n).padStart(2, '0');
     return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
 
-  function usageCallerDisplay(caller) {
+  function usageCallerDisplay(caller: KbUsageCaller | null | undefined): { kind: string; kindLabel: string; label: string; subLabel: string } {
     const c = caller || {};
     const kind = String(c.kind || 'chat').toLowerCase();
     const kindLabel = formatUsageCallerKindLabel(kind);
     if (kind === 'sop') {
       const label = c.workflowName || c.workflowId || lfT('SOP 运行', 'SOP run');
-      const subParts = [];
-      if (c.agentName || c.agentId) subParts.push(c.agentName || c.agentId);
-      if (c.nodeName || c.nodeId) subParts.push(c.nodeName || c.nodeId);
+      const subParts: string[] = [];
+      if (c.agentName || c.agentId) subParts.push(c.agentName || c.agentId || '');
+      if (c.nodeName || c.nodeId) subParts.push(c.nodeName || c.nodeId || '');
       return { kind, kindLabel, label, subLabel: callerSubLabel(subParts.join(' · '), kind) };
     }
     if (kind === 'space') {
@@ -1084,10 +1277,10 @@
   // The caller badge already names the kind, and built-in LOOPs often give the
   // role and the node the same name, so drop parts that would only repeat
   // ("开发实现 · 开发实现", or the server's "个人对话" next to the 个人对话 badge).
-  const CALLER_KIND_ZH = { space: '协作空间', clarify: '需求澄清', scheduled: '定时任务', report: '分析报告', chat: '个人对话' };
-  function callerSubLabel(subLabel, kind) {
+  const CALLER_KIND_ZH: Record<string, string> = { space: '协作空间', clarify: '需求澄清', scheduled: '定时任务', report: '分析报告', chat: '个人对话' };
+  function callerSubLabel(subLabel: unknown, kind: string): string {
     const kindNames = [formatUsageCallerKindLabel(kind), kind === 'sop' ? '' : (CALLER_KIND_ZH[kind] || CALLER_KIND_ZH.chat)];
-    const parts = [];
+    const parts: string[] = [];
     for (const part of String(subLabel || '').split(' · ').map(p => p.trim())) {
       if (!part || parts.includes(part) || kindNames.includes(part)) continue;
       parts.push(part);
@@ -1097,14 +1290,14 @@
 
   // Top callers come from the server, which falls back to the Chinese kind name
   // (or "SOP 运行") when a caller has no title; show the localized name instead.
-  function callerPillLabel(label, kind) {
+  function callerPillLabel(label: unknown, kind: string): string {
     const text = String(label || '').trim();
     if (!text || (kind !== 'sop' && text === (CALLER_KIND_ZH[kind] || CALLER_KIND_ZH.chat))) return formatUsageCallerKindLabel(kind);
     if (kind === 'sop' && text === 'SOP 运行') return lfT('SOP 运行', 'SOP run');
     return text;
   }
 
-  function callerJumpAttrs(target) {
+  function callerJumpAttrs(target: KbUsageCaller | null | undefined): string {
     const c = target || {};
     const kind = String(c.kind || 'chat').toLowerCase();
     const runId = c.runId || '';
@@ -1118,7 +1311,7 @@
     return `data-kb-jump-caller="1" data-jump-kind="${kbEsc(kind)}" data-jump-run="${kbEsc(runId)}" data-jump-node="${kbEsc(nodeId)}" data-jump-session="${kbEsc(sessionId)}" data-jump-issue="${kbEsc(issueId)}" data-jump-project="${kbEsc(projectId)}" data-jump-agent="${kbEsc(agentId)}"`;
   }
 
-  function jumpToUsageCaller(el) {
+  function jumpToUsageCaller(el: HTMLElement | null): void {
     if (!el) return;
     const kind = el.dataset.jumpKind || '';
     const runId = el.dataset.jumpRun || '';
@@ -1140,7 +1333,7 @@
       }
       if (nodeId && typeof window.selectRunNode === 'function') {
         setTimeout(() => {
-          try { window.selectRunNode(nodeId); } catch (_) {}
+          try { window.selectRunNode?.(nodeId); } catch (_) {}
         }, 250);
       }
       return;
@@ -1152,7 +1345,7 @@
     }
 
     if (sessionId) {
-      const frame = document.getElementById('chatNextFrame');
+      const frame = document.getElementById('chatNextFrame') as HTMLIFrameElement | null;
       const pid = projectId || (typeof window.currentProject === 'function' ? window.currentProject()?.id || '' : '');
       if (frame) {
         frame.dataset.src = 'native';
@@ -1174,7 +1367,7 @@
     }
   }
 
-  function renderTopCallersHTML(callers) {
+  function renderTopCallersHTML(callers: KbUsageCaller[] | undefined): string {
     if (!Array.isArray(callers) || !callers.length) {
       return '<span class="kb-muted">—</span>';
     }
@@ -1197,7 +1390,7 @@
     `;
   }
 
-  function renderUsageDocsTabHTML(docs) {
+  function renderUsageDocsTabHTML(docs: KbUsageDocumentStat[]): string {
     if (!docs.length) {
       return '<p class="kb-muted">暂无文档级调用记录。</p>';
     }
@@ -1243,7 +1436,7 @@
     `;
   }
 
-  function renderUsageEventsTabHTML() {
+  function renderUsageEventsTabHTML(): string {
     const f = kbState.usageFilters;
     const events = kbState.usageEvents || { items: [], total: 0, hasMore: false };
     const items = Array.isArray(events.items) ? events.items : [];
@@ -1336,7 +1529,7 @@
     return filterBarHTML + bodyHTML;
   }
 
-  function renderUsageSummaryHTML() {
+  function renderUsageSummaryHTML(): string {
     const usage = kbState.usage;
     if (!usage) return '';
     const totalCalls = Number(usage.totalCalls || 0);
@@ -1369,10 +1562,10 @@
     `;
   }
 
-  let usageSearchTimer = null;
+  let usageSearchTimer: ReturnType<typeof setTimeout> | undefined = undefined;
   let usageEventsReqSeq = 0;
 
-  async function loadUsageEvents(append = false) {
+  async function loadUsageEvents(append = false): Promise<void> {
     const reqSeq = ++usageEventsReqSeq;
     const f = kbState.usageFilters;
     const offset = append ? (kbState.usageEvents?.items?.length || 0) : 0;
@@ -1387,7 +1580,7 @@
     kbState.usageEventsLoading = true;
     renderKnowledgeView();
     try {
-      const page = await kbAPI(`/api/knowledge/usage/events?${params.toString()}`);
+      const page = await kbAPI<KbUsageEventsPage | null>(`/api/knowledge/usage/events?${params.toString()}`);
       if (reqSeq !== usageEventsReqSeq) return;
       const nextItems = Array.isArray(page?.items) ? page.items : [];
       kbState.usageEvents = {
@@ -1398,7 +1591,7 @@
       kbState.usageEventsLoaded = true;
     } catch (err) {
       if (reqSeq !== usageEventsReqSeq) return;
-      kbToast(err.message || '加载调用明细失败', true);
+      kbToast((err as Error).message || '加载调用明细失败', true);
     } finally {
       if (reqSeq === usageEventsReqSeq) {
         kbState.usageEventsLoading = false;
@@ -1407,7 +1600,7 @@
     }
   }
 
-  function renderKnowledgeView() {
+  function renderKnowledgeView(): void {
     const root = document.getElementById('knowledgeRoot');
     if (!root) return;
 
@@ -1446,17 +1639,17 @@
       body = configuredSection + renderVendorGalleryHTML() + renderUsageSummaryHTML();
     }
 
-    const activeEl = document.activeElement;
-    const restoreSearchFocus = activeEl && activeEl.dataset && activeEl.dataset.kbUsageFilter === 'query';
-    const selStart = restoreSearchFocus ? activeEl.selectionStart : null;
-    const selEnd = restoreSearchFocus ? activeEl.selectionEnd : null;
+    const activeEl = document.activeElement as HTMLInputElement | null;
+    const restoreSearchFocus = Boolean(activeEl && activeEl.dataset && activeEl.dataset.kbUsageFilter === 'query');
+    const selStart = restoreSearchFocus ? activeEl!.selectionStart : null;
+    const selEnd = restoreSearchFocus ? activeEl!.selectionEnd : null;
 
     root.innerHTML = notice + body;
     bindKnowledgeRootEvents(root);
     window.AgentFlowHarnessIcons?.hydrate?.(root);
 
     if (restoreSearchFocus) {
-      const nextInput = root.querySelector('[data-kb-usage-filter="query"]');
+      const nextInput = root.querySelector('[data-kb-usage-filter="query"]') as HTMLInputElement | null;
       if (nextInput) {
         nextInput.focus();
         if (typeof selStart === 'number' && typeof nextInput.setSelectionRange === 'function') {
@@ -1466,31 +1659,32 @@
     }
   }
 
-  function bindKnowledgeRootEvents(root) {
-    root.querySelectorAll('[data-kb-add-type]').forEach(btn => {
+  function bindKnowledgeRootEvents(root: Element): void {
+    root.querySelectorAll<HTMLElement>('[data-kb-add-type]').forEach(btn => {
       btn.addEventListener('click', () => openConnectorDrawer(null, btn.dataset.kbAddType));
     });
-    root.querySelectorAll('[data-kb-vendor-setup]').forEach(btn => {
+    root.querySelectorAll<HTMLElement>('[data-kb-vendor-setup]').forEach(btn => {
       btn.addEventListener('click', () => {
         const vendorKey = btn.dataset.kbVendorSetup;
-        const existing = findConnectorForVendor(vendorKey);
+        const existing = vendorKey ? findConnectorForVendor(vendorKey) : null;
         const v = vendorMetaFor(vendorKey);
         openConnectorDrawer(existing, v?.type || 'mcp', vendorKey);
       });
     });
-    root.querySelectorAll('[data-kb-edit]').forEach(btn => {
+    root.querySelectorAll<HTMLElement>('[data-kb-edit]').forEach(btn => {
       btn.addEventListener('click', () => {
         const conn = kbState.connectors.find(c => c.id === btn.dataset.kbEdit);
         if (conn) openConnectorDrawer(conn);
       });
     });
-    root.querySelectorAll('[data-kb-toggle]').forEach(btn => {
+    root.querySelectorAll<HTMLButtonElement>('[data-kb-toggle]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const conn = kbState.connectors.find(c => c.id === btn.dataset.kbToggle);
-        if (!conn) return;
+        const connId = conn?.id;
+        if (!conn || !connId) return;
         btn.disabled = true;
         try {
-          const updated = await kbAPI(`/api/knowledge/connectors/${encodeURIComponent(conn.id)}`, {
+          const updated = await kbAPI<KbConnectorRecord>(`/api/knowledge/connectors/${encodeURIComponent(connId)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1501,21 +1695,21 @@
               enabled: !conn.enabled,
             }),
           });
-          kbState.connectors = kbState.connectors.map(c => (c.id === conn.id ? updated : c));
+          kbState.connectors = kbState.connectors.map(c => (c.id === connId ? updated : c));
           kbToast(updated.enabled ? '已启用连接器' : '已停用连接器');
           renderKnowledgeView();
         } catch (err) {
-          kbToast(err.message, true);
+          kbToast((err as Error).message, true);
           btn.disabled = false;
         }
       });
     });
-    root.querySelectorAll('[data-kb-check]').forEach(btn => {
+    root.querySelectorAll<HTMLButtonElement>('[data-kb-check]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const id = btn.dataset.kbCheck;
+        const id = btn.dataset.kbCheck || '';
         btn.disabled = true;
         try {
-          const res = await kbAPI(`/api/knowledge/connectors/${encodeURIComponent(id)}/check`, {
+          const res = await kbAPI<KbCheckResult>(`/api/knowledge/connectors/${encodeURIComponent(id)}/check`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: '{}',
@@ -1525,27 +1719,27 @@
           kbToast(res.ok ? lfT(`连接正常（${res.latencyMs || 0} ms）`, `Connection OK (${res.latencyMs || 0} ms)`) : (res.error || '连接失败'), !res.ok);
           renderKnowledgeView();
         } catch (err) {
-          kbState.checksByConn[id] = { ok: false, error: err.message };
-          kbToast(err.message, true);
+          kbState.checksByConn[id] = { ok: false, error: (err as Error).message };
+          kbToast((err as Error).message, true);
           renderKnowledgeView();
         }
       });
     });
-    root.querySelectorAll('[data-kb-sources]').forEach(btn => {
+    root.querySelectorAll<HTMLButtonElement>('[data-kb-sources]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const id = btn.dataset.kbSources;
+        const id = btn.dataset.kbSources || '';
         btn.disabled = true;
         try {
-          const sources = await kbAPI(`/api/knowledge/connectors/${encodeURIComponent(id)}/sources`);
+          const sources = await kbAPI<KbSourceItem[]>(`/api/knowledge/connectors/${encodeURIComponent(id)}/sources`);
           kbState.sourcesByConn[id] = Array.isArray(sources) ? sources : [];
           renderKnowledgeView();
         } catch (err) {
-          kbToast(err.message, true);
+          kbToast((err as Error).message, true);
           btn.disabled = false;
         }
       });
     });
-    root.querySelectorAll('[data-kb-delete]').forEach(btn => {
+    root.querySelectorAll<HTMLElement>('[data-kb-delete]').forEach(btn => {
       btn.addEventListener('click', () => {
         kbState.confirmDeleteId = btn.dataset.kbDelete || '';
         renderKnowledgeView();
@@ -1557,9 +1751,9 @@
         renderKnowledgeView();
       });
     });
-    root.querySelectorAll('[data-kb-confirm-delete]').forEach(btn => {
+    root.querySelectorAll<HTMLButtonElement>('[data-kb-confirm-delete]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const id = btn.dataset.kbConfirmDelete;
+        const id = btn.dataset.kbConfirmDelete || '';
         btn.disabled = true;
         try {
           await kbAPI(`/api/knowledge/connectors/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -1569,12 +1763,12 @@
           kbToast('连接器已删除');
           await loadKnowledgeView();
         } catch (err) {
-          kbToast(err.message, true);
+          kbToast((err as Error).message, true);
           btn.disabled = false;
         }
       });
     });
-    root.querySelectorAll('[data-kb-reset-usage]').forEach(btn => {
+    root.querySelectorAll<HTMLButtonElement>('[data-kb-reset-usage]').forEach(btn => {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
@@ -1586,12 +1780,12 @@
           kbToast('调用统计已清空');
           renderKnowledgeView();
         } catch (err) {
-          kbToast(err.message, true);
+          kbToast((err as Error).message, true);
           btn.disabled = false;
         }
       });
     });
-    root.querySelectorAll('[data-kb-conn-calls]').forEach(btn => {
+    root.querySelectorAll<HTMLElement>('[data-kb-conn-calls]').forEach(btn => {
       btn.addEventListener('click', () => {
         const connId = btn.dataset.kbConnCalls || '';
         kbState.usageTab = 'events';
@@ -1602,7 +1796,7 @@
         });
       });
     });
-    root.querySelectorAll('[data-kb-usage-tab]').forEach(btn => {
+    root.querySelectorAll<HTMLElement>('[data-kb-usage-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const tab = btn.dataset.kbUsageTab === 'events' ? 'events' : 'docs';
         if (kbState.usageTab === tab) return;
@@ -1614,7 +1808,7 @@
         }
       });
     });
-    root.querySelectorAll('[data-kb-filter-doc]').forEach(btn => {
+    root.querySelectorAll<HTMLElement>('[data-kb-filter-doc]').forEach(btn => {
       btn.addEventListener('click', () => {
         kbState.usageTab = 'events';
         kbState.usageFilters = {
@@ -1627,8 +1821,9 @@
         loadUsageEvents(false);
       });
     });
-    root.querySelectorAll('[data-kb-usage-filter]').forEach(el => {
-      const key = el.dataset.kbUsageFilter;
+    root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-kb-usage-filter]').forEach(el => {
+      const key = el.dataset.kbUsageFilter as keyof KbUsageFilters | undefined;
+      if (!key) return;
       if (el.tagName === 'INPUT') {
         el.addEventListener('input', () => {
           kbState.usageFilters[key] = el.value.trim();
@@ -1658,7 +1853,7 @@
     root.querySelectorAll('[data-kb-usage-load-more]').forEach(btn => {
       btn.addEventListener('click', () => loadUsageEvents(true));
     });
-    root.querySelectorAll('[data-kb-jump-caller]').forEach(btn => {
+    root.querySelectorAll<HTMLElement>('[data-kb-jump-caller]').forEach(btn => {
       btn.addEventListener('click', ev => {
         ev.stopPropagation();
         jumpToUsageCaller(btn);
@@ -1666,7 +1861,7 @@
     });
   }
 
-  function bindHeaderActions() {
+  function bindHeaderActions(): void {
     const actions = document.getElementById('kbHeadActions');
     if (actions) window.AgentFlowHarnessIcons?.hydrate?.(actions);
     const refreshBtn = document.getElementById('kbRefreshBtn');
@@ -1681,7 +1876,7 @@
     }
   }
 
-  async function loadKnowledgeView() {
+  async function loadKnowledgeView(): Promise<void> {
     initKBDrawerA11y();
     bindHeaderActions();
     kbState.loading = true;
@@ -1689,16 +1884,16 @@
     renderKnowledgeView();
     try {
       const [types, connectors, usage] = await Promise.all([
-        kbAPI('/api/knowledge/connector-types').catch(() => defaultConnectorTypes()),
-        kbAPI('/api/knowledge/connectors'),
-        kbAPI('/api/knowledge/usage').catch(() => null),
+        kbAPI<KbConnectorTypeMeta[]>('/api/knowledge/connector-types').catch(() => defaultConnectorTypes()),
+        kbAPI<KbConnectorRecord[]>('/api/knowledge/connectors'),
+        kbAPI<KbUsageSummary | null>('/api/knowledge/usage').catch(() => null),
       ]);
       kbState.connectorTypes = Array.isArray(types) && types.length ? types : defaultConnectorTypes();
       kbState.connectors = Array.isArray(connectors) ? connectors : [];
       kbState.usage = usage && typeof usage === 'object' ? usage : null;
       kbState.usageEventsLoaded = false;
     } catch (err) {
-      kbState.error = err.message || '加载个人知识库连接器失败';
+      kbState.error = (err as Error).message || '加载个人知识库连接器失败';
       kbToast(kbState.error, true);
     } finally {
       kbState.loading = false;

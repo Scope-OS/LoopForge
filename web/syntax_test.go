@@ -1317,11 +1317,11 @@ func TestObsDeliveryBadgeShowsWithoutFullScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := string(src)
-	start := strings.Index(code, "const badge=$('#obsDeliveryCount');")
+	start := strings.Index(code, "const badge = $('#obsDeliveryCount');")
 	if start < 0 {
 		t.Fatal("delivery badge render missing")
 	}
-	end := strings.Index(code[start:], "\n  const reopen=")
+	end := strings.Index(code[start:], "\n    const reopen =")
 	if end < 0 {
 		t.Fatal("delivery badge render block not found")
 	}
@@ -1329,7 +1329,7 @@ func TestObsDeliveryBadgeShowsWithoutFullScan(t *testing.T) {
 	if strings.Contains(block, "obsAnalyticsFull") {
 		t.Fatalf("delivery badge must not wait for the full delivery scan: %s", block)
 	}
-	if !strings.Contains(block, "state.analytics?.delivery?.issues") || !strings.Contains(block, "badge.hidden=!n") {
+	if !strings.Contains(block, "state.analytics?.delivery?.issues") || !strings.Contains(block, "badge.hidden = !n") {
 		t.Fatalf("delivery badge should read overview delivery count and hide at zero: %s", block)
 	}
 }
@@ -1380,8 +1380,8 @@ global.state = {
 };
 function userById(id){return (state.data.users||[]).find(u=>Number(u.id)===Number(id))}
 function userDisplay(user){return user?(user.chineseName&&user.loginName?user.loginName+'('+user.chineseName+')':user.loginName||user.chineseName||('用户 '+user.id)):''}
-eval(code.slice(code.indexOf('function ensureObsUserFilter(){'), code.indexOf('async function switchObsTab')));
-eval(code.slice(code.indexOf('function obsUserName(id){'), code.indexOf('function obsUserChoices(){')));
+eval(code.slice(code.indexOf('function ensureObsUserFilter() {'), code.indexOf('async function switchObsTab')));
+eval(code.slice(code.indexOf('function obsUserName(id) {'), code.indexOf('function obsUserChoices() {')));
 assert.equal(obsUserName(7), 'alice(爱丽丝)');
 assert.equal(obsRunMatchesUser({executionContext:{responsibleUserId:7}}, 7), true);
 assert.equal(obsRunMatchesUser({id:'run-assignee', executionContext:{}}, 7), true);
@@ -1391,12 +1391,12 @@ assert.equal(state.obsUserFilter, '7');
 state.obsUserFilterReady=false;state.obsUserFilter='';state.obsScope='project';
 ensureObsUserFilter();
 assert.equal(state.obsUserFilter, '', 'project dimension must not default to current user');
-assert.ok(code.includes("api('/api/analytics'+analyticsQuery"));
-assert.ok(code.includes("obsScope()==='user'&&state.obsUserFilter"));
+assert.ok(code.includes("api('/api/analytics' + analyticsQuery"));
+assert.ok(code.includes("obsScope() === 'user' && state.obsUserFilter"));
 assert.ok(code.includes('grain='));
 assert.ok(code.includes('crossProject'));
 assert.ok(!code.includes('function obsQuality('));
-eval(code.slice(code.indexOf('function obsTrendGrain(){'), code.indexOf('function ensureObsUserFilter')));
+eval(code.slice(code.indexOf('function obsTrendGrain() {'), code.indexOf('function ensureObsUserFilter')));
 function formatTokens(n){return String(n)}
 function escapeHTML(s){return String(s)}
 function lfT(zh){return zh}
@@ -1426,7 +1426,7 @@ const scoped=obsScopedView();
 assert.equal(scoped.total, 1);
 assert.equal(scoped.tokens, 100);
 assert.equal(scoped.demo.humanInterventions, 0);
-assert.ok(!code.slice(code.indexOf('async function refreshObs(){'), code.indexOf('function runCost(')).includes("api('/api/runs"));
+assert.ok(!code.slice(code.indexOf('async function refreshObs() {'), code.indexOf('function runCost(')).includes("api('/api/runs"));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {

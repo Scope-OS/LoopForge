@@ -800,7 +800,27 @@ interface AppState {
   obsTrendGrain: string;
   obsPeriodKey: string;
   obsTrendMetric: string;
-  obsCrossProject: unknown;
+  obsCrossProject: ObsAnalyticsSnapshot | null;
+  obsUserSaved?: string;
+  obsOriginFilter?: string;
+  obsAnalyticsFull?: boolean;
+  obsAnalyticsLoading?: boolean;
+  obsAnalyticsError?: string;
+  obsAnalyticsDataContext?: string | null;
+  obsDetailsOpen?: boolean;
+  obsSelects?: HuiSelectInstance[];
+  obsBdDim?: string;
+  obsBdMetric?: string;
+  obsHeatMetric?: string;
+  obsDetailKeys?: Record<string, string>;
+  obsDetailQuery?: string;
+  obsDetailHighlight?: string;
+  obsVibeView?: string;
+  obsTokenView?: string;
+  obsSOPView?: string;
+  obsDashboardNode?: string;
+  obsDashboardMetric?: string;
+  obsTokenSelectedUser?: string;
   drawerOpen: boolean;
   issueDetailTab: string;
   issueProtoIndex?: number;
@@ -910,8 +930,6 @@ interface IssueLaneRecord {
 }
 
 // Functions/values provided by unconverted web/app/*.js scripts (pruned per batch).
-declare function obsRefreshPaged(key: string): void;
-declare function renderObservability(): void;
 declare function renderRuns(): void;
 declare var renderCanvas: (() => void) & { aiWrapped?: boolean };
 declare function renderEdges(): void;
@@ -948,22 +966,15 @@ declare function openSOPWizard(): void;
 declare function bindArtifactPreview(): void;
 declare function flowDesignerEscape(e: KeyboardEvent): boolean;
 declare function closeNodeDrawer(): boolean;
-declare function refreshObs(): void;
-declare function exportObsReport(): void;
-declare function switchObsTab(tab: string | undefined): void;
 declare function copyText(text: string, label: string): void;
 declare function renderWorkflowMeta(): void;
 declare function reloadMissingWorkflowRoles(): void;
 declare function renderUserBadge(): void;
-declare function renderObsTabs(): void;
 declare function renderPlatformNav(): void;
 declare function renderPersonalSettings(): void;
 declare function renderPlatformAdminPanel(): void;
 declare function loadKnowledgeView(): void;
-declare function showDirectRunButton(visible: boolean): void;
 declare function stopQueuedRunRefresh(): void;
-declare var obsCollapse: ((opts?: { silent?: boolean }) => void) | undefined;
-declare var obsDisposeSelects: (() => void) | undefined;
 declare function closeCredentialWizard(silent?: boolean): void;
 declare function storeCredentialUser(user: UserRecord): void;
 declare function notifyCredentialsChanged(): void;
@@ -1074,6 +1085,9 @@ declare function runHtmlPrototypePreviewHTML(
   opts?: { selectAttr?: string; showNodeName?: boolean; className?: string }
 ): string;
 declare function statusText(s?: string): string;
+declare function openRunDetailFresh(id: string): void;
+declare function selectRunNode(nodeId: string): void;
+declare function openRunEvalTarget(target: string, id: string): void;
 declare function roleGates(agent: AgentRecord | null | undefined): AgentGateRecord[];
 
 interface EvoAssetRef {
@@ -1482,6 +1496,8 @@ interface ObsTrendPoint {
   outputTokens?: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
+  costUnknownRuns?: number;
+  conversationCostUnknownWorkspaces?: number;
   sopDelivered?: number;
   vibeDelivered?: number;
   sessions?: number;
@@ -1509,12 +1525,271 @@ interface ObsHumanTrendRow {
   [key: string]: unknown;
 }
 
-interface ObsScopedViewStats {
+interface ObsActivityUsageInfo {
   tokens?: number;
-  costKnown?: boolean;
-  conversationIssues?: number;
-  conversationWorkspaces?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reportedReplies?: number;
+  missingReplies?: number;
+  undatedReplies?: number;
+}
+
+interface ObsActivityStats {
+  sessions?: number;
+  collaborativeSessions?: number;
+  requirements?: number;
+  sopRuns?: number;
+  sessionUsage?: ObsActivityUsageInfo;
+  collaborativeUsage?: ObsActivityUsageInfo;
   [key: string]: unknown;
+}
+
+interface ObsDemoStats {
+  coveredRuns?: number;
+  coveredSucceededRuns?: number;
+  averageTokensPerRun?: number;
+  toolCallsObserved?: number;
+  toolCallsSucceeded?: number;
+  toolCallsFailed?: number;
+  toolSuccessRate?: number;
+  humanInterventions?: number;
+  averageHumanInterventions?: number;
+  automatedSucceededRuns?: number;
+  automationRate?: number;
+}
+
+interface ObsSummaryStats {
+  totalRuns?: number;
+  activeRuns?: number;
+  waitingRuns?: number;
+  succeededRuns?: number;
+  failedRuns?: number;
+  cancelledRuns?: number;
+  reworkedRuns?: number;
+  uniqueIssues?: number;
+  totalTokens?: number;
+  conversationTokens?: number;
+  conversationCostCny?: number;
+  conversationCostUnknownWorkspaces?: number;
+  conversationIssues?: number;
+  conversationIssuesWithMr?: number;
+  conversationIssuesDelivered?: number;
+  conversationWorkspaces?: number;
+  conversationLinkedWorkspaces?: number | null;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  cacheHitRate?: number;
+  totalCostCny?: number;
+  costUnknownRuns?: number;
+  executionP95DurationMs?: number;
+  executionAverageDurationMs?: number;
+  waitAverageDurationMs?: number;
+  runsPerIssue?: number | null;
+  failuresPerIssue?: number | null;
+  inProgressIssues?: number;
+  qualityRuns?: number;
+  firstPassRate?: number;
+  successRate?: number;
+  weeklyActiveContributors?: number;
+  weeklyThroughputPerUser?: number;
+  weeklyDeliveredIssues?: number;
+  [key: string]: unknown;
+}
+
+interface ObsRunTrace {
+  runId?: string;
+  traceId?: string;
+  workflowTaskId?: string;
+  workflowName?: string;
+  issueId?: string;
+  externalId?: string;
+  externalUrl?: string;
+  issueSource?: string;
+  origin?: string;
+  status?: string;
+  paused?: boolean;
+  awaitingApproval?: boolean;
+  approvalSteps?: string[];
+  createdAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  executionDurationMs?: number;
+  tokens?: number;
+  costCny?: number;
+  costKnown?: boolean;
+  humanInterventions?: number;
+  toolCalls?: number;
+  toolCallsSucceeded?: number;
+  toolCallsFailed?: number;
+  errorMessage?: string;
+  errorNodeId?: string;
+  [key: string]: unknown;
+}
+
+interface ObsDeliveryMR {
+  url?: string;
+  project?: string;
+  iid?: number | string;
+  state?: string;
+}
+
+interface ObsDeliveryLane {
+  label?: string;
+  status?: string;
+  started?: boolean;
+}
+
+interface ObsDeliveryRecord {
+  issueId?: string;
+  externalIid?: number | string;
+  externalId?: string;
+  issueNumber?: number | string;
+  projectId?: string;
+  title?: string;
+  source?: string;
+  workflowId?: string;
+  workflowName?: string;
+  runStatus?: string;
+  paused?: boolean;
+  awaitingApproval?: boolean;
+  delivered?: boolean;
+  directDelivery?: boolean;
+  sopSucceeded?: boolean;
+  userId?: number | string;
+  runCount?: number;
+  durationMs?: number;
+  executionDurationMs?: number;
+  cycleDurationMs?: number;
+  tokens?: number;
+  costCny?: number;
+  costKnown?: boolean;
+  lanes?: ObsDeliveryLane[];
+  mrs?: ObsDeliveryMR[];
+  mrUrl?: string;
+  mrProject?: string;
+  mrIid?: number | string;
+  mrState?: string;
+  [key: string]: unknown;
+}
+
+interface ObsDeliverySummary {
+  issues?: number;
+  delivered?: number;
+  directIssues?: number;
+  sopSucceeded?: number;
+  directWithMr?: number;
+  withMr?: number;
+  issuesWithMergedMr?: number;
+  mrMerged?: number;
+  totalMrs?: number;
+  mrIntegrated?: number;
+  requirementCount?: number;
+  bugFixCount?: number;
+  averageDurationMs?: number;
+  averageExecutionDurationMs?: number;
+  p50ExecutionDurationMs?: number;
+  p95ExecutionDurationMs?: number;
+  totalTokens?: number;
+  [key: string]: unknown;
+}
+
+interface ObsKeyStat {
+  key: string;
+  name?: string;
+  workflowId?: string;
+  version?: number | string;
+  runs: number;
+  succeeded?: number;
+  failed?: number;
+  completedIssues?: number;
+  tokens: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costCny: number;
+  costUnknownRuns?: number;
+  tokenSharePct?: number | null;
+  costSharePct?: number | null;
+  successRate?: number;
+  reworkRate?: number;
+  cancelRate?: number;
+  qualityUnknownRuns?: number;
+  averageExecutionDurationMs?: number;
+  p95ExecutionDurationMs?: number;
+  nodeCount?: number;
+  nodeTypes?: Record<string, number>;
+  category?: string;
+  insufficientSample?: boolean;
+  nodeStatuses?: Record<string, number>;
+  startedNodes?: number;
+  failedNodes?: number;
+  reworkNodes?: number;
+  retriedNodes?: number;
+  toolCalls?: number;
+  [key: string]: unknown;
+}
+
+interface ObsUserUsageRow {
+  date: string;
+  userId?: string;
+  runs: number;
+  success?: number;
+  failed?: number;
+  tokens: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costCny: number;
+  costKnown?: boolean;
+  executionDurationMs?: number;
+}
+
+interface ObsProjectUsageRow {
+  projectId?: string;
+  runs?: number;
+  uniqueIssues?: number;
+  tokens?: number;
+  costCny?: number;
+  costKnown?: boolean;
+}
+
+interface ObsFailureRecord {
+  code?: string;
+  nodeId?: string;
+  count?: number;
+}
+
+interface ObsScopedViewStats {
+  period: boolean;
+  traces: ObsRunTrace[];
+  total: number;
+  succeeded: number;
+  failed: number;
+  cancelled: number;
+  reworked: number | null;
+  uniqueIssues: number;
+  tokens: number;
+  sopTokens: number;
+  conversationTokens: number;
+  conversationCost: number;
+  conversationCostKnown: boolean;
+  conversationIssues: number;
+  conversationWorkspaces: number;
+  conversationLinked: number | null | undefined;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cost: number;
+  costKnown: boolean;
+  active: number;
+  p95: number;
+  avgExec: number;
+  wait: number;
+  runsPerIssue: number | null | undefined;
+  firstPass: number | null | undefined;
+  successRate: number | undefined;
+  demo: ObsDemoStats;
 }
 
 interface ObsAnalyticsSnapshot {
@@ -1533,18 +1808,27 @@ interface ObsAnalyticsSnapshot {
     humanTrend?: ObsHumanTrendRow[];
     humanNodes?: Array<{ key: string; name: string }>;
   };
-  summary?: {
-    totalTokens?: number;
-    conversationIssues?: number;
-    conversationIssuesWithMr?: number;
-    conversationIssuesDelivered?: number;
-    [key: string]: unknown;
-  };
+  summary?: ObsSummaryStats;
+  activity?: ObsActivityStats | null;
+  demo?: ObsDemoStats;
+  delivery?: ObsDeliverySummary;
+  deliveries?: ObsDeliveryRecord[];
+  runTraces?: ObsRunTrace[];
+  workflows?: ObsKeyStat[];
+  workflowVersions?: ObsKeyStat[];
+  nodes?: ObsKeyStat[];
+  executors?: ObsKeyStat[];
+  issueSources?: ObsKeyStat[];
+  categories?: ObsKeyStat[];
+  failures?: ObsFailureRecord[];
+  weekHour?: Array<{ weekday?: number; hour?: number; runs?: number; tokens?: number; costCny?: number }>;
+  projectUsage?: ObsProjectUsageRow[];
   trend?: ObsTrendPoint[];
   activityTrend?: ObsTrendPoint[];
   tokenUsage?: Array<{ date: string; userId?: string; model?: string; tokens?: number }>;
-  userUsage?: Array<{ date: string; userId?: string; tokens?: number }>;
-  models?: Array<{ key?: string; name?: string; tokens?: number }>;
+  userUsage?: ObsUserUsageRow[];
+  models?: ObsKeyStat[];
+  dataErrors?: unknown[];
   [key: string]: unknown;
 }
 
@@ -1613,28 +1897,18 @@ interface ObsChartEntry {
 
 interface Window {
   echarts?: EChartsGlobal;
+  state?: AppState;
+  loadKnowledgeView?: () => Promise<void>;
+  openRunFromId?: (id: string, opts?: { forceRuns?: boolean }) => void;
+  openRunDetailFresh?: (id: string) => void;
+  selectRunNode?: (nodeId: string) => void;
+  openIssueDetail?: (id: string, tab?: string, opts?: Record<string, unknown>) => Promise<void> | void;
+  currentProject?: () => ProjectRecord | null | undefined;
+  openRunEvalTarget?: (target: string, id: string) => void;
 }
 
-declare function obsTrendGrain(): string;
-declare function obsPeriodKey(): string;
-declare function obsPeriodRange(key: string, grain: string): { from: Date; to: Date } | null | undefined;
-declare function obsTrendWindow<T>(points: T[]): T[];
-declare function obsTrendLabel(p: ObsTrendPoint): string;
-declare function obsRangeCaption(): string;
-declare function obsScopedView(): ObsScopedViewStats;
-declare function obsScope(): string;
-declare function obsActivityView(): Record<string, number> | null | undefined;
-declare function obsActivityUsageCard(a: Record<string, number> | null | undefined, collaborative: boolean): { value: string };
-declare function obsNoCostSamples(view: ObsScopedViewStats): boolean;
-declare function obsDashboardCostText(view: ObsScopedViewStats): string;
-declare function obsCard(key: string, title: string, sub: string, tools: string, body: string, opts?: { klass?: string; expand?: boolean; headExtra?: string }): string;
-declare function obsSeg(attr: string, items: Array<[string, string]>, active: string, small?: boolean): string;
-declare function obsIcon(name: string, size?: number): string;
 declare function formatTokens(v: unknown): string;
 declare function duration(v: unknown): string;
-declare function obsUserName(id: string): string;
-declare function obsSelectTrendPeriod(key: string): void;
-declare function obsCountUp(el: Element): void;
 
 interface CredentialKindSpec {
   key: string;
