@@ -93,6 +93,7 @@ web/native-chat/
 /web/app/flows.js
 /web/app/evolution-sop.js
 /web/app/workbench.js
+/web/app/runs.js
 __pycache__/
 *.pyc
 .venv/

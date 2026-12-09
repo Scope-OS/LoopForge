@@ -45,7 +45,7 @@ func TestRunQueueAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"取消排队", "host.dataset.controlSignature=runControlSignature(r)", "r.status!=='queued'", "if(r.status==='queued')", "自动分配 · 等待可用机器", "空闲 1 小时后归档并释放名额"} {
+	for _, want := range []string{"取消排队", "host.dataset.controlSignature = runControlSignature(r)", "r.status !== 'queued'", "if (r.status === 'queued')", "自动分配 · 等待可用机器", "空闲 1 小时后归档并释放名额"} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("queued run controls missing %q", want)
 		}

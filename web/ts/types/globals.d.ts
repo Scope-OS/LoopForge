@@ -248,6 +248,8 @@ interface ExecutorModelCatalogEntry {
 
 interface Window {
   __roomsVisibilityBound?: boolean;
+  __lfPreviewMsgBound?: boolean;
+  __agentflowVscodeBound?: boolean;
   LoopForgeWorkbench?: { mount: (el: HTMLElement) => void };
   AgentFlowAssistant?: {
     draftLabel?: (tool: string) => string;

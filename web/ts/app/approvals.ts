@@ -872,7 +872,7 @@ function failedNodeRecoveryCalloutHTML(
   return `<div class="approval-callout failed" data-human-context-root><div class="callout-head"><div class="callout-title-row"><span class="callout-badge failed">${lfT('执行异常', 'Execution problem')}</span><b class="callout-title" data-i18n-data>${waiting ? lfT('需要恢复执行', 'Execution recovery needed') : lfT('节点已失败', 'Step failed')}</b><span class="callout-node-name">${lfT('步骤：', 'Step: ')}<b data-i18n-data>${nodeTitle}</b></span></div></div><div class="callout-content">${sections.join('')}</div>${actions}${failureDiagnosticsHTML(nr?.error)}</div>`;
 }
 
-async function passFailedNode(runId?: string, nodeId?: string, fromEl?: HTMLButtonElement | null): Promise<void> {
+async function passFailedNode(runId?: string, nodeId?: string, fromEl?: (HTMLElement & { disabled?: boolean }) | null): Promise<void> {
   if (!runId || !nodeId || fromEl?.disabled) return;
   if (queuedRunActionBlocked(runId)) return;
   const matchedId = issueIdForRun(runId);

@@ -983,7 +983,7 @@ global.state = {
     ]
   }
 };
-eval(code.slice(code.indexOf('function runContext(r){'), code.indexOf('function taskTriggerInfo(')));
+eval(code.slice(code.indexOf('function runContext(r) {'), code.indexOf('function taskTriggerInfo(')));
 eval(code.slice(code.indexOf('function runProjectId('), code.indexOf('function preferredWorkflow(')));
 eval(code.slice(code.indexOf('function approvalItems() {'), code.indexOf('async function cancelRunFlow(')));
 assert.deepEqual(approvalItems().map(r => r.id), ['run-gslb']);
@@ -1135,7 +1135,7 @@ func TestRequirementDirectCreateUI(t *testing.T) {
 	if !strings.Contains(code, "await syncRunControlState(runId)") || strings.Contains(code, "patchCachedRun(runId,{pauseRequested:false,status:'running'})") {
 		t.Fatal("resume must refresh authoritative state instead of forcing running")
 	}
-	if !strings.Contains(code, "pauseRequested:Boolean(incoming.pauseRequested)") {
+	if !strings.Contains(code, "pauseRequested: Boolean(incoming.pauseRequested)") {
 		t.Fatal("live run merge must treat omitted pauseRequested as false")
 	}
 	if !strings.Contains(code, "function runRetryNeedsContext(run)") {
@@ -2236,7 +2236,7 @@ assert.equal(runRetryNeedsContext(scriptFail), false);
 assert.equal(runRetryNeedsContext(agentFail), true);
 assert.equal(runRetryNeedsContext(cancelled), false);
 assert.ok(code.includes("if (!context && !fromEl?.closest?.('[data-human-context-root]') && runRetryNeedsContext(run))"));
-assert.ok(code.includes("r.status==='failed'&&!runRecoveryKind(r.nodes?.[failedNodeId(r)])&&!gongfengIssueClosed(ctx.issue)"));
+assert.ok(code.includes("r.status === 'failed' && !runRecoveryKind(r.nodes?.[failedNodeId(r)]) && !gongfengIssueClosed(ctx.issue)"));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {
@@ -2254,7 +2254,7 @@ const assert = require('node:assert/strict');
 const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8');
 assert.ok(code.includes('function previewCandidateHttpsURL('), 'must declare previewCandidateHttpsURL');
 assert.ok(code.includes('async function resolvePreviewSessionURL('), 'must declare resolvePreviewSessionURL');
-assert.ok(code.includes('session.url=await resolvePreviewSessionURL(session.url)'), 'loadRunPreview must resolve session url');
+assert.ok(code.includes('session.url = await resolvePreviewSessionURL(session.url)'), 'loadRunPreview must resolve session url');
 
 // Test previewCandidateHttpsURL logic
 const start = code.indexOf('function previewCandidateHttpsURL(');

@@ -97,6 +97,8 @@ interface WorkflowDefinition {
   publishedRevision?: number;
   revision?: number;
   version?: number;
+  sopCheckpoint?: { workflow?: WorkflowDefinition };
+  groupCompletion?: boolean;
   sandboxProfileId?: string;
   autoSelectSandbox?: boolean;
   requirements?: Array<{ key: string; label?: string; hint?: string; nodeId?: string }>;
@@ -233,6 +235,11 @@ interface ArtifactRecord {
   nodeId?: string;
   name?: string;
   path?: string;
+  repositoryDir?: string;
+  createdAt?: string | number;
+  size?: number;
+  mediaType?: string;
+  sha256?: string;
   stale?: boolean;
   attempt?: number;
   content?: string;
@@ -271,6 +278,223 @@ interface RunnerRecord {
   [key: string]: unknown;
 }
 
+interface KnowledgeReadEvidence {
+  id?: string;
+  title?: string;
+  fileName?: string;
+  documentId?: string;
+  sourceId?: string;
+  sourceName?: string;
+  locator?: string;
+  cited?: boolean;
+  citedIn?: string[];
+}
+
+interface KnowledgeReadRecord {
+  id?: string;
+  tool?: string;
+  query?: string;
+  serverId?: string;
+  status?: string;
+  warning?: string;
+  attempt?: number;
+  cited?: boolean;
+  citedIn?: string[];
+  targets?: string[];
+  evidences?: KnowledgeReadEvidence[];
+}
+
+interface RunTelemetryEvent {
+  id?: string;
+  sequence: number;
+  runId?: string;
+  nodeId?: string;
+  category: string;
+  name: string;
+  phase?: string;
+  level?: string;
+  message?: string;
+  timestamp: string | number;
+  model?: string;
+  toolCallId?: string;
+  source?: { adapter?: string; provider?: string };
+  attributes?: {
+    artifactId?: string;
+    path?: string;
+    attempt?: number;
+    knowledgeReadId?: string;
+    query?: string;
+    targets?: string[];
+    hits?: number;
+    repositoryName?: string;
+    repositoryDir?: string;
+    repositoryId?: string;
+    hookId?: string;
+    hook?: string;
+    executionPhase?: string;
+    language?: string;
+    matcher?: string;
+    durationMs?: number;
+    exitCode?: number;
+    stdout?: string;
+    stderr?: string;
+    [key: string]: unknown;
+  };
+}
+
+interface WorkerLogRecord {
+  sequence: number;
+  timestamp: string | number;
+  level?: string;
+  stream?: string;
+  body?: string;
+  context?: { nodeId?: string; runId?: string };
+  attributes?: {
+    input?: unknown;
+    repositoryName?: string;
+    repositoryDir?: string;
+    repositoryId?: string;
+  };
+}
+
+interface RunLogsPageState {
+  runId: string;
+  nodeId: string;
+  items: WorkerLogRecord[];
+  loaded: boolean;
+  loading: boolean;
+  hasMore: boolean;
+  nextBefore: number;
+  maxSeq: number;
+}
+
+interface RunTelemetryPageState {
+  runId: string;
+  nodeId: string;
+  adapter: string;
+  items: RunTelemetryEvent[];
+  loaded: boolean;
+  loading: boolean;
+  hasMore: boolean;
+  nextBefore: number;
+  maxSeq: number;
+}
+
+interface RunPreviewSite {
+  id: string;
+  name: string;
+  dir?: string;
+  href: string;
+}
+
+interface RunPreviewSession {
+  url?: string;
+  previewId?: string;
+  backendUrl?: string;
+}
+
+interface RunPreviewInfo {
+  id?: string;
+  status?: string;
+  sourcePath?: string;
+  entryFile?: string;
+  fileCount?: number;
+  expandedSize?: number;
+  error?: string;
+  repositorySites?: boolean;
+  siteSearchMin?: number;
+  backendUrl?: string;
+  siteBackends?: Record<string, string>;
+}
+
+interface RunPreviewState {
+  runId: string;
+  loading: boolean;
+  error: string;
+  info: RunPreviewInfo | null;
+  session: RunPreviewSession | null;
+  backendUrl: string;
+  sites: RunPreviewSite[];
+  activeSiteHref: string;
+  activeSiteName: string;
+}
+
+interface RunEvalDimension {
+  id: string;
+  name: string;
+  question: string;
+  weight: number;
+}
+
+interface RunEvalFinding {
+  dimension?: string;
+  nodeId?: string;
+  severity: string;
+  message?: string;
+  evidence?: string;
+}
+
+interface RunEvalRecommendation {
+  id?: string;
+  target?: string;
+  action?: string;
+  targetId?: string;
+  appliedTargetId?: string;
+  nodeId?: string;
+  title?: string;
+  rationale?: string;
+  status?: string;
+  applyError?: string;
+  text?: string;
+  set?: {
+    gateId?: string;
+    text?: string;
+    instructionsDelta?: string;
+    maxAttempts?: number;
+    maxReworks?: number;
+    onFailure?: string;
+    retryStrategy?: string;
+  };
+  gate?: {
+    id?: string;
+    name?: string;
+    mode?: string;
+    stage?: string;
+    executionScope?: string;
+    required?: boolean;
+    onFailure?: string;
+    commands?: string[];
+  };
+}
+
+interface RunEvalRecord {
+  id?: string;
+  runId?: string;
+  status?: string;
+  model?: string;
+  score?: number;
+  passed?: boolean;
+  error?: string;
+  createdAt?: string | number;
+  finishedAt?: string | number;
+  sopDetection?: boolean;
+  policy?: { version?: number; threshold?: number; dimensions?: RunEvalDimension[] };
+  facts?: {
+    projectId?: string;
+    workflowId?: string;
+    workflowName?: string;
+    nodes?: Array<{ nodeId?: string; name?: string }>;
+    editableCatalog?: { agents?: AgentRecord[] };
+  };
+  result?: {
+    score?: number;
+    summary?: string;
+    dimensions?: Record<string, number>;
+    findings?: RunEvalFinding[];
+    recommendations?: RunEvalRecommendation[];
+  };
+}
+
 interface RunNodeState {
   status?: string;
   attempt?: number;
@@ -282,6 +506,17 @@ interface RunNodeState {
   startedAt?: string | number;
   recoveryState?: string;
   failureKind?: string;
+  childRunId?: string;
+  sandboxId?: string;
+  sessionId?: string;
+  provider?: string;
+  model?: string;
+  toolCalls?: number;
+  defaultTarget?: string;
+  skipReason?: string;
+  outputTail?: string;
+  usage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; costUsd?: number };
+  knowledgeReads?: KnowledgeReadRecord[];
   routeDecision?: { edgeKeyVersion?: number | string; selectedEdges?: Record<string, boolean>; [key: string]: unknown } | null;
   output?: string;
   approvers?: { userIds?: Array<number | string>; roles?: string[] };
@@ -310,16 +545,41 @@ interface RunRecord {
   id: string;
   kind?: string;
   status?: string;
+  admissionState?: string;
+  concurrencyExempt?: boolean;
   input?: string;
   workflowId?: string;
-  workflowSnapshot?: { name?: string; id?: string; nodes?: WorkflowNode[]; edges?: WorkflowEdge[]; collaborationMode?: string; version?: number; revision?: number; [key: string]: unknown };
-  usage?: { totalTokens?: number };
+  sandboxId?: string;
+  toolCalls?: number;
+  revision?: number | string;
+  telemetrySequence?: number;
+  workflowSnapshot?: {
+    name?: string;
+    id?: string;
+    generic?: boolean;
+    sopCheckpoint?: { workflow?: WorkflowDefinition };
+  groupCompletion?: boolean;
+  sandboxProfileId?: string;
+    preview?: WorkflowPreviewContract;
+    sopCheckpoint?: { workflow?: WorkflowDefinition };
+    groupCompletion?: boolean;
+    nodes?: WorkflowNode[];
+    edges?: WorkflowEdge[];
+    collaborationMode?: string;
+    version?: number;
+    revision?: number;
+    [key: string]: unknown;
+  };
+  usage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; costUsd?: number };
+  timing?: { executionMs?: number; wallMs?: number; executing?: boolean; asOf?: string | number };
   updatedAt?: string | number;
   createdAt?: string | number;
   pauseRequested?: boolean;
   cancelRequested?: boolean;
   artifactCount?: number;
   artifacts?: ArtifactRecord[];
+  telemetry?: RunTelemetryEvent[];
+  logs?: WorkerLogRecord[];
   events?: Array<{ type: string; nodeId?: string; timestamp?: string; message?: string }>;
   durationMs?: number;
   workspaceCleanedAt?: string;
@@ -328,6 +588,9 @@ interface RunRecord {
     issueId?: string;
     parentRunId?: string;
     responsibleUserId?: number | string;
+    executionPool?: string;
+    executionMode?: string;
+    executionRunnerId?: string;
     traceId?: string;
     purpose?: string;
     evolutionCanaryIds?: string[];
@@ -342,7 +605,20 @@ interface RunRecord {
 
 interface RunWorkspaceState {
   runId?: string;
+  cleaned?: boolean;
+  loading?: boolean;
   restoring?: boolean;
+  restoreRequested?: boolean;
+  maximized?: boolean;
+  error?: string;
+  restoreError?: string;
+  info?: {
+    available?: boolean;
+    restorable?: boolean;
+    reason?: string;
+    restore?: { status?: string; error?: string };
+    [key: string]: unknown;
+  } | null;
   [key: string]: unknown;
 }
 
@@ -842,8 +1118,8 @@ interface AppState {
   mcpMarket: McpServerRecord[];
   mcpQuery: string;
   editingMCPId: string;
-  poll: unknown;
-  runStream: unknown;
+  poll: ReturnType<typeof setInterval> | number | null | undefined;
+  runStream: EventSource | null;
   obsTab: string;
   obsDeliveryFilter: string;
   obsTraceRunId: string | null;
@@ -888,12 +1164,29 @@ interface AppState {
     graphLeft: number;
     feedTop: number;
     telTop: number;
+    mainTop?: number;
     feedStick: boolean;
     telStick: boolean;
   };
-  runLogs: unknown;
-  runTelemetry: unknown;
+  runLogs: RunLogsPageState | null;
+  runTelemetry: RunTelemetryPageState | null;
   runTelemetryAdapter: string;
+  runTelemetryDetails?: boolean;
+  runLogDetails?: boolean;
+  runDetailRequest?: number;
+  runNodeProtoIndex?: number;
+  runPreview?: RunPreviewState | null;
+  previewPoll?: ReturnType<typeof setTimeout> | number | null;
+  previewPollRunId?: string | null;
+  previewPollAttempt?: number;
+  childRuns?: Record<string, { run?: RunRecord; at?: number; loading?: boolean; parentNodeSig?: string }>;
+  childParentLoad?: { id: string } | null;
+  childRunTimer?: ReturnType<typeof setInterval> | number | null;
+  childRunWatch?: string;
+  childRunWatchMode?: string;
+  runEval?: RunEvalRecord | null;
+  runMachineMetadata?: { runId: string; runners: RunnerRecord[] } | null;
+  _scrollToDrill?: boolean;
   runWorkspace: RunWorkspaceState | null;
   accessTokens: unknown[];
   accessTokensStatus: string;
@@ -948,6 +1241,7 @@ interface ApiRequestOptions {
   headers?: Record<string, string>;
   body?: BodyInit | null;
   silent?: boolean;
+  signal?: AbortSignal;
 }
 
 interface ConfirmDialogOptions {
@@ -988,73 +1282,6 @@ interface IssueLaneRecord {
   latestRunId?: string;
   orphan?: boolean;
 }
-
-// Functions/values provided by unconverted web/app/*.js scripts (pruned per batch).
-declare function renderRuns(): void;
-declare function runContext(run: RunRecord | null | undefined): { issue?: IssueRecord | null };
-declare function showRunDetail(id: string): void;
-declare function showRunList(): void;
-declare function startRun(): void;
-declare function bindArtifactPreview(): void;
-declare function copyText(text: string, label: string): void;
-declare function loadKnowledgeView(): void;
-declare function stopQueuedRunRefresh(): void;
-declare function refreshRuns(silent?: boolean, fromSwitch?: boolean): Promise<unknown> | void;
-declare function deleteIssueById(id: string): void;
-declare function closeIssueById(id: string): void;
-declare function passFailedNode(runId?: string, nodeId?: string, button?: HTMLElement): void;
-declare function normalizeRunStatus(status?: string): string;
-declare function runNodeForDisplay(run: RunRecord, node: RunNodeState): RunNodeState;
-declare function loadProjectRunnerOptions(select: HTMLSelectElement | null, projectId: string, selected: string, emptyLabel: string): Promise<void>;
-declare function openScopedRunList(scope: string, workflowId?: string): void;
-declare function runLiveState(run: RunRecord): string;
-declare function openGenericTemplateEditor(id: string): void;
-declare function openNativeChatSearch(): void;
-declare function defaultRunEval(): Record<string, unknown>;
-declare function openArtifactPreview(opts: {
-  title: string;
-  icon: string;
-  details: string[];
-  url: string;
-  action: string;
-  download?: boolean;
-  loading: string;
-  opener?: Element | null;
-}): AbortSignal;
-declare function startLiveRun(id: string): void;
-declare function syncRunControlState(runId: string): Promise<RunRecord | null>;
-declare function runControlToast(run: RunRecord | null | undefined, message: string): string;
-declare function artifactDeliveryName(artifact: ArtifactRecord | null | undefined): string;
-declare function renderRunDetail(r: RunRecord | null | undefined): void;
-declare function previewReviewDiff(runId?: string, opener?: Element | null): Promise<void>;
-declare function previewArtifact(run: RunRecord, artifactId?: string, opener?: Element | null): Promise<void>;
-declare function isRunRetrospectiveArtifact(artifact: ArtifactRecord | null | undefined): boolean;
-declare function renderRequirementMarkdown(text: unknown): string;
-declare function runnableWorkflowOptions(): WorkflowDefinition[];
-declare function clarifyOptionLabel(opt: unknown): string;
-declare function clarifyQuestionOptions(q: Record<string, unknown>): string[];
-declare function openIssueInChat(issue: IssueRecord, opts?: { intent?: string }): void;
-declare function selectProject(projectId: string): Promise<boolean>;
-declare function sopRuns(runs: RunRecord[] | null | undefined): RunRecord[];
-declare function runProjectId(r: RunRecord): string;
-declare function runIssueTitle(r: RunRecord): string;
-declare function runDisplayStatus(r: RunRecord): string;
-declare function runProgress(r: RunRecord): { done: number; total: number; pct: number };
-declare function sopSandboxPendingText(workflowID?: string): string;
-declare function sortRunsDescending(runs: RunRecord[]): RunRecord[];
-declare function taskTriggerInfo(task: TaskRecord | null | undefined): { label: string; kind?: string; title?: string };
-declare function runDisplayStatusClass(r: RunRecord): string;
-declare function nodeArtifactsHTML(artifacts: ArtifactRecord[], node: RunNodeState | Record<string, unknown>): string;
-declare function downloadRunLogs(runId?: string): Promise<void>;
-declare function runHtmlPrototypePreviewHTML(
-  run: RunRecord,
-  artifacts: ArtifactRecord[],
-  activeIdx: number,
-  opts?: { selectAttr?: string; showNodeName?: boolean; className?: string }
-): string;
-declare function openRunDetailFresh(id: string): void;
-declare function selectRunNode(nodeId: string): void;
-declare function openRunEvalTarget(target: string, id: string): void;
 
 interface EvoAssetRef {
   id?: string;
@@ -1584,8 +1811,6 @@ interface EvoSOPViewState {
   seq: number;
 }
 
-declare function relativeTime(value: string | number | Date): string;
-
 interface ObsPerformanceMetrics {
   finishedRuns?: number;
   measuredRuns?: number;
@@ -2029,9 +2254,6 @@ interface Window {
   __avatarErrBound?: boolean;
 }
 
-declare function formatTokens(v: unknown): string;
-declare function duration(v: unknown): string;
-
 interface GitTokenVerifyResult {
   valid?: boolean;
   error?: string;
@@ -2132,4 +2354,4 @@ interface CredentialKindSpec {
   [key: string]: unknown;
 }
 
-declare function workflowStages(workflow: WorkflowDefinition): WorkflowNode[][];
+declare var loadKnowledgeView: (() => Promise<void>) | undefined;

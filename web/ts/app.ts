@@ -723,7 +723,7 @@ function isHTMLArtifact(artifact: ArtifactMetaLike | null | undefined, content?:
   return false;
 }
 
-function isMarkdownArtifact(artifact: ArtifactMetaLike | null | undefined, content: unknown): boolean {
+function isMarkdownArtifact(artifact: ArtifactMetaLike | null | undefined, content?: unknown): boolean {
   if (isHTMLArtifact(artifact, content)) {
     return false;
   }
