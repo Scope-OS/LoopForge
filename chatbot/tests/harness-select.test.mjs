@@ -80,7 +80,7 @@ test("panel opens below, flips above near the bottom and stays in the viewport",
 });
 
 test("the workbench has no native select, and its checkboxes use the shared Harness styles", () => {
-  for (const name of ["App.jsx", "SidePanel.tsx", "SopRunPanel.jsx"]) {
+  for (const name of ["App.jsx", "SidePanel.tsx", "SopRunPanel.tsx"]) {
     assert.doesNotMatch(src(name), /<select[\s>]/, `${name} still renders a native <select>`);
     assert.match(src(name), /<HarnessSelect\b/, `${name} should render HarnessSelect`);
   }

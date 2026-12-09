@@ -20,6 +20,7 @@ import { IconButton } from "./ui";
 import { definitionTarget, actionName, isWorkflowDocument, type PlatformSavedResultData } from "./platform.js";
 import { displayCopy, uiText } from "./display-copy.js";
 import type { KnowledgeRead } from "./knowledge-citations.js";
+import type { ElementReference } from "./element-context.js";
 import { useArtifactPanelLayout } from "./useArtifactPanelLayout";
 import "./artifact-panel.css";
 
@@ -28,7 +29,7 @@ export interface BrowserRequest {
   url?: string;
 }
 
-export type BrowserElementReference = unknown;
+export type BrowserElementReference = ElementReference;
 
 type ArtifactIconProps = Omit<HarnessIconProps, "name">;
 

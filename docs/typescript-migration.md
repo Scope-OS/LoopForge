@@ -223,3 +223,6 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/ArtifactPanel.jsx` | `chatbot/src/ArtifactPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 18 Wave 5 artifact & preview panel |
 | `chatbot/src/RichContent.jsx` | `chatbot/src/RichContent.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 18 Wave 5 rich content & attachment renderer |
 | `chatbot/src/SidePanel.jsx` | `chatbot/src/SidePanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 18 Wave 5 side panel & draft card; updated `harness-select.test.mjs`, `webtest/tests/i18n-english-surface.test.mjs` |
+| `chatbot/src/AgentBrowser.jsx` | `chatbot/src/AgentBrowser.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 19 Wave 5 agent browser & screencast view |
+| `chatbot/src/SopDesigner.jsx` | `chatbot/src/SopDesigner.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 19 Wave 5 LOOP designer panel |
+| `chatbot/src/SopRunPanel.jsx` | `chatbot/src/SopRunPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 19 Wave 5 LOOP run panel; updated `harness-select.test.mjs` |

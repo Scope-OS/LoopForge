@@ -1,42 +1,114 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import HarnessIcon from "./HarnessIcon";
+import HarnessIcon, { type HarnessIconProps } from "./HarnessIcon";
 import SlidingTabs from "./SlidingTabs";
 import HarnessSelect from "./HarnessSelect";
-import { api } from "./api";
+import { api, type CollectedArtifact } from "./api";
 import { RichContent, ArtifactPreview, ImageLightbox } from "./RichContent";
 import KnowledgeSources from "./KnowledgeSources";
 import {
   buildKnowledgeSummary,
   filterKnowledgeReadsForAttempt,
+  type KnowledgeRead,
 } from "./knowledge-citations.js";
 import { IconButton, CredentialAction } from "./ui";
 import ActivityTrace from "./ActivityTrace";
 import {
   groupNodeActivity,
   nodeConversationItems,
+  type NodeArtifact,
+  type NodeConversationEvent,
+  type NodeConversationNode,
 } from "./node-conversation.js";
-import { approvalWaitReason, loopRunStatusLabel, openLoopRun, runFailureGuidance } from "./runs.js";
+import {
+  approvalWaitReason,
+  loopRunStatusLabel,
+  openLoopRun,
+  runFailureGuidance,
+  type RunLike,
+  type RunNodeLike,
+} from "./runs.js";
 import { displayCopy, uiText } from "./display-copy.js";
 export { loopRunStatus as runStatus } from "./runs.js";
 
-const GitBranch = (props) => <HarnessIcon name="workflow" {...props} />;
-const X = (props) => <HarnessIcon name="close" {...props} />;
-const Check = (props) => <HarnessIcon name="check" {...props} />;
-const Circle = (props) => <HarnessIcon name="circle" {...props} />;
-const LoaderCircle = (props) => (
+type SopRunIconProps = Omit<HarnessIconProps, "name">;
+
+const GitBranch = (props: SopRunIconProps) => <HarnessIcon name="workflow" {...props} />;
+const X = (props: SopRunIconProps) => <HarnessIcon name="close" {...props} />;
+const Check = (props: SopRunIconProps) => <HarnessIcon name="check" {...props} />;
+const Circle = (props: SopRunIconProps) => <HarnessIcon name="circle" {...props} />;
+const LoaderCircle = (props: SopRunIconProps) => (
   <HarnessIcon name="spinner" motion="busy" {...props} />
 );
-const AlertCircle = (props) => <HarnessIcon name="alert" {...props} />;
-const Clock3 = (props) => <HarnessIcon name="clock" {...props} />;
-const ChevronLeft = (props) => <HarnessIcon name="chevron-left" {...props} />;
-const ChevronRight = (props) => <HarnessIcon name="chevron-right" {...props} />;
-const FileText = (props) => <HarnessIcon name="doc" {...props} />;
-const Globe = (props) => <HarnessIcon name="globe" {...props} />;
-const MessageSquare = (props) => <HarnessIcon name="chat" {...props} />;
-const FileImage = (props) => <HarnessIcon name="image" {...props} />;
-const Download = (props) => <HarnessIcon name="download" {...props} />;
+const AlertCircle = (props: SopRunIconProps) => <HarnessIcon name="alert" {...props} />;
+const Clock3 = (props: SopRunIconProps) => <HarnessIcon name="clock" {...props} />;
+const ChevronLeft = (props: SopRunIconProps) => <HarnessIcon name="chevron-left" {...props} />;
+const ChevronRight = (props: SopRunIconProps) => <HarnessIcon name="chevron-right" {...props} />;
+const FileText = (props: SopRunIconProps) => <HarnessIcon name="doc" {...props} />;
+const Globe = (props: SopRunIconProps) => <HarnessIcon name="globe" {...props} />;
+const MessageSquare = (props: SopRunIconProps) => <HarnessIcon name="chat" {...props} />;
+const FileImage = (props: SopRunIconProps) => <HarnessIcon name="image" {...props} />;
+const Download = (props: SopRunIconProps) => <HarnessIcon name="download" {...props} />;
 
-function runArtifact(run, artifact) {
+export interface SopRunArtifact extends NodeArtifact {
+  mediaType?: string;
+  size?: number;
+  repositoryDir?: string;
+  createdAt?: string;
+  stale?: boolean;
+}
+
+export interface SopRunNodeDefinition {
+  id: string;
+  name?: string;
+  type?: string;
+  taskPrompt?: string;
+}
+
+export interface SopRunEdge {
+  source: string;
+  target: string;
+}
+
+export interface SopRunNodeState extends RunNodeLike, NodeConversationNode {
+  status?: string;
+  output?: string;
+  error?: string;
+  model?: string;
+  activity?: string;
+  knowledgeReads?: KnowledgeRead[];
+}
+
+export interface SopRunRecord extends RunLike {
+  id: string;
+  status?: string;
+  input?: string;
+  pauseRequested?: boolean;
+  workflowSnapshot?: {
+    name?: string;
+    nodes?: SopRunNodeDefinition[];
+    edges?: SopRunEdge[];
+  };
+  nodes?: Record<string, SopRunNodeState>;
+  artifacts?: SopRunArtifact[];
+}
+
+export interface SopRunPanelProps {
+  runs: SopRunRecord[];
+  onClose: () => void;
+  embedded?: boolean;
+  selectedNodeId?: string | null;
+  onSelectNode?: ((nodeId: string | null) => void) | null;
+}
+
+type RunPreviewArtifact = CollectedArtifact & SopRunArtifact & { url: string };
+
+interface TelemetryPage {
+  events: NodeConversationEvent[];
+  hasMore: boolean;
+  nextAfter?: number;
+}
+
+function runArtifact(run: SopRunRecord, artifact: SopRunArtifact): RunPreviewArtifact {
   const path = artifact.path || artifact.name || "";
   const name = String(artifact.name || "").trim();
   const title = name && !/[\\/]/.test(name) && !/^[a-f0-9]{12,}(?:\.[a-z]+)?$/i.test(name)
@@ -61,10 +133,20 @@ function runArtifact(run, artifact) {
   };
 }
 
-function NodeDeliverables({ run, node, artifacts, onPreview }) {
-  const current = new Map();
-  const history = [];
-  const retrospectives = [];
+function NodeDeliverables({
+  run,
+  node,
+  artifacts,
+  onPreview,
+}: {
+  run: SopRunRecord;
+  node: SopRunNodeState;
+  artifacts: SopRunArtifact[];
+  onPreview: (artifact: RunPreviewArtifact) => void;
+}): React.JSX.Element {
+  const current = new Map<string, SopRunArtifact>();
+  const history: SopRunArtifact[] = [];
+  const retrospectives: SopRunArtifact[] = [];
   for (const artifact of artifacts) {
     if (artifact.name === "loop-retro" || /^\.agentflow\/loop-retro-[^/]+\.md$/.test(String(artifact.path || "").replaceAll("\\", "/"))) {
       retrospectives.push(artifact);
@@ -76,14 +158,14 @@ function NodeDeliverables({ run, node, artifacts, onPreview }) {
     }
     const key = JSON.stringify([artifact.repositoryDir || "", artifact.path || artifact.name]);
     const previous = current.get(key);
-    if (previous && Date.parse(previous.createdAt) > Date.parse(artifact.createdAt)) {
+    if (previous && Date.parse(previous.createdAt || "") > Date.parse(artifact.createdAt || "")) {
       history.push(artifact);
       continue;
     }
     if (previous) history.push(previous);
     current.set(key, artifact);
   }
-  function row(artifact, final = false) {
+  function row(artifact: SopRunArtifact, final = false): React.JSX.Element {
     const file = runArtifact(run, artifact);
     const isHtml = file.kind === "html";
     const details = [
@@ -113,7 +195,7 @@ function NodeDeliverables({ run, node, artifacts, onPreview }) {
   return (
     <div className="node-artifacts">
       {[...current.values()].map((artifact) => row(artifact, node.status === "succeeded"))}
-      {[[history, "历史快照"], [retrospectives, "执行复盘"]].map(([items, label]) => items.length ? (
+      {([[history, "历史快照"], [retrospectives, "执行复盘"]] as const).map(([items, label]) => items.length ? (
         <details className="node-artifact-history" key={label}>
           <summary>{label} · {items.length}</summary>
           {items.map((artifact) => row(artifact))}
@@ -124,11 +206,19 @@ function NodeDeliverables({ run, node, artifacts, onPreview }) {
   );
 }
 
-function NodeArtifact({ run, artifact, onPreview }) {
+function NodeArtifact({
+  run,
+  artifact,
+  onPreview,
+}: {
+  run: SopRunRecord;
+  artifact: SopRunArtifact;
+  onPreview: (artifact: RunPreviewArtifact) => void;
+}): React.JSX.Element {
   const file = runArtifact(run, artifact);
   const image = file.mimeType?.startsWith("image/");
   const isHtml = file.kind === "html";
-  const [zoom, setZoom] = useState(false);
+  const [zoom, setZoom] = useState<boolean>(false);
   return (
     <div className="node-inline-artifact" data-artifact-id={artifact.id}>
       {zoom ? (
@@ -181,25 +271,35 @@ function NodeArtifact({ run, artifact, onPreview }) {
   );
 }
 
-const statusIcon = (status) =>
+const statusIcon = (status?: string): React.ComponentType<SopRunIconProps> =>
   status === "succeeded"
     ? Check
     : status === "running"
       ? LoaderCircle
       : status === "failed"
         ? AlertCircle
-        : ["waiting", "waiting_approval"].includes(status)
+        : status && ["waiting", "waiting_approval"].includes(status)
           ? Clock3
           : Circle;
 
-function NodeConversation({ run, node, definition, onPreview }) {
+function NodeConversation({
+  run,
+  node,
+  definition,
+  onPreview,
+}: {
+  run: SopRunRecord;
+  node: SopRunNodeState;
+  definition?: SopRunNodeDefinition;
+  onPreview: (artifact: RunPreviewArtifact) => void;
+}): React.JSX.Element {
   const recovery = run.pauseRequested ? null : runFailureGuidance(node);
-  const [events, setEvents] = useState([]),
-    [more, setMore] = useState(false),
-    [loading, setLoading] = useState(false),
-    [error, setError] = useState("");
-  const loadRef = useRef(null),
-    statusRef = useRef(node.status);
+  const [events, setEvents] = useState<NodeConversationEvent[]>([]),
+    [more, setMore] = useState<boolean>(false),
+    [loading, setLoading] = useState<boolean>(false),
+    [error, setError] = useState<string>("");
+  const loadRef = useRef<(() => Promise<void>) | null>(null),
+    statusRef = useRef<string | undefined>(node.status);
   statusRef.current = node.status;
   useEffect(() => {
     let cancelled = false,
@@ -207,7 +307,7 @@ function NodeConversation({ run, node, definition, onPreview }) {
       cursor = 0;
     setEvents([]);
     setMore(false);
-    async function load() {
+    async function load(): Promise<void> {
       if (busy || cancelled) return;
       busy = true;
       setLoading(true);
@@ -215,8 +315,8 @@ function NodeConversation({ run, node, definition, onPreview }) {
         // Token telemetry can fill the first page before publication. Drain a
         // bounded batch automatically, preserving the real publication order.
         for (let batch = 0; batch < 10; batch++) {
-          const page = await api(
-            `/api/runs/${encodeURIComponent(run.id)}/telemetry?nodeId=${encodeURIComponent(node.nodeId)}&after=${cursor}&limit=500&expanded=true`,
+          const page = await api<TelemetryPage>(
+            `/api/runs/${encodeURIComponent(run.id)}/telemetry?nodeId=${encodeURIComponent(node.nodeId || "")}&after=${cursor}&limit=500&expanded=true`,
           );
           if (cancelled) return;
           setEvents((old) => {
@@ -235,8 +335,8 @@ function NodeConversation({ run, node, definition, onPreview }) {
           }
           cursor = next;
         }
-      } catch (e) {
-        if (!cancelled) setError(e.message);
+      } catch (e: unknown) {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       } finally {
         busy = false;
         if (!cancelled) setLoading(false);
@@ -246,6 +346,7 @@ function NodeConversation({ run, node, definition, onPreview }) {
     void load();
     const timer = setInterval(() => {
       if (
+        !statusRef.current ||
         !["succeeded", "failed", "skipped", "canceled", "cancelled"].includes(
           statusRef.current,
         )
@@ -265,7 +366,7 @@ function NodeConversation({ run, node, definition, onPreview }) {
     nodeConversationItems(events, run.artifacts || [], node, {
       hasMore: more,
     }),
-    { live: ["running", "queued"].includes(node.status) },
+    { live: Boolean(node.status && ["running", "queued"].includes(node.status)) },
   );
   const sourceIDs = new Set(
     (run.workflowSnapshot?.edges || [])
@@ -278,17 +379,17 @@ function NodeConversation({ run, node, definition, onPreview }) {
     )
     .map((source) => ({
       ...source,
-      output: run.nodes[source.id].output,
+      output: run.nodes?.[source.id]?.output,
       knowledgeReads: filterKnowledgeReadsForAttempt(
         run.nodes?.[source.id]?.knowledgeReads,
         run.nodes?.[source.id]?.attempt,
       ),
     }));
-  const [highlightedCite, setHighlightedCite] = useState(null);
-  const sourcesRef = useRef(null);
-  const highlightTimer = useRef(null);
+  const [highlightedCite, setHighlightedCite] = useState<number | null>(null);
+  const sourcesRef = useRef<HTMLElement | null>(null);
+  const highlightTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
-  const handleCitationClick = (citeIndex) => {
+  const handleCitationClick = (citeIndex: number): void => {
     setHighlightedCite(citeIndex);
     window.clearTimeout(highlightTimer.current);
     highlightTimer.current = window.setTimeout(() => setHighlightedCite(null), 2000);
@@ -299,17 +400,21 @@ function NodeConversation({ run, node, definition, onPreview }) {
     () => filterKnowledgeReadsForAttempt(node.knowledgeReads, node.attempt),
     [node.knowledgeReads, node.attempt],
   );
-  const nodeLive = ["running", "queued"].includes(node.status);
+  const nodeLive = Boolean(node.status && ["running", "queued"].includes(node.status));
   const nodeTexts = useMemo(() => {
     const narrationTexts = items.flatMap((item) =>
-      Array.isArray(item.steps)
-        ? item.steps.filter((s) => s.kind === "text" && s.text).map((s) => s.text)
+      "steps" in item && Array.isArray(item.steps)
+        ? item.steps
+            .map((s) => (s.kind === "thinking" ? s.text : undefined))
+            .filter((t): t is string => Boolean(t))
         : [],
     );
     return [
       node.output || "",
       ...narrationTexts,
-      ...items.filter((i) => i.type === "reply").map((i) => i.message || ""),
+      ...items
+        .filter((i): i is Extract<(typeof items)[number], { type: "reply" }> => i.type === "reply")
+        .map((i) => i.message || ""),
     ];
   }, [node.output, items]);
   const nodeSummary = useMemo(
@@ -450,11 +555,11 @@ export default function SopRunPanel({
   embedded = false,
   selectedNodeId,
   onSelectNode,
-}) {
-  const [runId, setRunId] = useState(runs[0]?.id),
-    [localNodeId, setLocalNodeId] = useState(null),
-    [tab, setTab] = useState("conversation"),
-    [artifact, setArtifact] = useState(null);
+}: SopRunPanelProps): React.JSX.Element | null {
+  const [runId, setRunId] = useState<string | undefined>(runs[0]?.id),
+    [localNodeId, setLocalNodeId] = useState<string | null>(null),
+    [tab, setTab] = useState<"conversation" | "artifacts">("conversation"),
+    [artifact, setArtifact] = useState<RunPreviewArtifact | null>(null);
   const nodeId = onSelectNode ? selectedNodeId : localNodeId;
   const setNodeId = onSelectNode || setLocalNodeId;
   const run = runs.find((r) => r.id === runId) || runs[0];
@@ -469,11 +574,13 @@ export default function SopRunPanel({
   if (!run) return null;
   const nodes = run.workflowSnapshot?.nodes || [];
   const definition = nodes.find((n) => n.id === nodeId);
-  const node =
-    run.nodes?.[nodeId] || (definition ? { nodeId, status: "pending" } : null);
-  const completed = nodes.filter((n) =>
-    ["succeeded", "skipped"].includes(run.nodes?.[n.id]?.status),
-  ).length;
+  const node: SopRunNodeState | null =
+    (nodeId ? run.nodes?.[nodeId] : undefined) ||
+    (definition && nodeId ? { nodeId, status: "pending" } : null);
+  const completed = nodes.filter((n) => {
+    const status = run.nodes?.[n.id]?.status;
+    return status ? ["succeeded", "skipped"].includes(status) : false;
+  }).length;
   const artifacts = (run.artifacts || []).filter(
     (a) => !nodeId || a.nodeId === nodeId,
   );
@@ -529,7 +636,7 @@ export default function SopRunPanel({
             <ArtifactPreview
               artifact={artifact}
               attempt={artifact.attempt}
-              knowledgeReads={run.nodes?.[artifact.nodeId]?.knowledgeReads || []}
+              knowledgeReads={(artifact.nodeId ? run.nodes?.[artifact.nodeId]?.knowledgeReads : undefined) || []}
             />
           </>
         ) : nodeId && node ? (

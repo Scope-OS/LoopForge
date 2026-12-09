@@ -2,16 +2,128 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import HarnessIcon from "./HarnessIcon";
 import { api } from "./api";
 import { uiText } from "./display-copy.js";
-import { devServerAddress, devServerLabel, devServerOrigin, devServerTarget, devServerURL } from "./agent-browser-links.js";
-import { elementLabel, elementReference, inspectionReference } from "./element-context.js";
+import {
+  devServerAddress,
+  devServerLabel,
+  devServerOrigin,
+  devServerTarget,
+  devServerURL,
+  type DevServerPort,
+  type DevServerTarget,
+} from "./agent-browser-links.js";
+import {
+  elementLabel,
+  elementReference,
+  inspectionReference,
+  type ElementInspection,
+  type ElementReference,
+} from "./element-context.js";
 import "./agent-browser.css";
 
-const modifiers = (e) =>
+export interface BrowserRequest {
+  id?: string | number;
+  url?: string;
+}
+
+export interface AgentBrowserProps {
+  runId: string;
+  request?: BrowserRequest | null;
+  onRequestHandled?: (id?: string | number) => void;
+  onAddElement?: ((ref: ElementReference) => void) | null;
+}
+
+interface NativeBrowserTarget extends DevServerTarget {
+  key?: string | number;
+}
+
+interface OutlineBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  label: string;
+}
+
+interface ElementPickerHookResult {
+  picking: boolean;
+  hover: { el: Element } | null;
+  picked: { el: Element } | null;
+  error: string;
+  toggle: () => void;
+  repick: () => void;
+  clear: () => void;
+}
+
+interface ScreencastInspectionResult extends ElementInspection {
+  rect?: { x?: number; y?: number; width: number; height: number } | null;
+  viewport?: { width: number; height?: number } | null;
+  label?: string;
+}
+
+interface ScreencastPickerResult {
+  picking: boolean;
+  active: boolean;
+  hover: OutlineBox | null;
+  picked: OutlineBox | null;
+  inspection: ScreencastInspectionResult | null;
+  busy: boolean;
+  error: string;
+  clear: () => void;
+  repick: () => void;
+  toggle: () => void;
+  scrolled: () => void;
+  leave: () => void;
+  move: (e: React.PointerEvent<HTMLElement>) => void;
+  select: (e: React.MouseEvent<HTMLElement>) => Promise<void>;
+}
+
+interface ScreencastTab {
+  id: string;
+  title?: string;
+  url?: string;
+  active?: boolean;
+}
+
+interface ScreencastBrowserState {
+  available?: boolean;
+  reason?: string;
+  frame?: string;
+  seq?: number;
+  url?: string;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  tabs?: ScreencastTab[];
+  kind?: string;
+  width?: number;
+  height?: number;
+  inspect?: ScreencastInspectionResult | null;
+}
+
+interface ScreencastController {
+  command: (body: Record<string, unknown>) => Promise<void>;
+  navigate: (url: string) => void;
+  start: () => Promise<void>;
+}
+
+interface ScreencastPageState {
+  available: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  tabs: ScreencastTab[];
+}
+
+interface ScreencastOverlayState {
+  text: string;
+  tone: string;
+  start?: boolean;
+}
+
+const modifiers = (e: { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }): number =>
   (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
-const keyText = { Enter: "\r", Tab: "\t" };
-const buttonName = (b) => (b === 1 ? "middle" : b === 2 ? "right" : "left");
+const keyText: Record<string, string> = { Enter: "\r", Tab: "\t" };
+const buttonName = (b: number): string => (b === 1 ? "middle" : b === 2 ? "right" : "left");
 const deniedError = "无权操作";
-const startingLabel = () => uiText("正在启动 Agent 浏览器…", "Starting Agent Browser…");
+const startingLabel = (): string => uiText("正在启动 Agent 浏览器…", "Starting Agent Browser…");
 
 // AgentBrowser is the side panel's 浏览器 tab. Dev server addresses
 // (http://localhost:PORT) and workspace files (file:///workspace/…) open
@@ -20,14 +132,18 @@ const startingLabel = () => uiText("正在启动 Agent 浏览器…", "Starting 
 // browser on the execution machine as a live screencast.
 // onAddElement, when given, lets the user pick an element of a native page
 // and add it to the composer as context for the Agent.
-/** @param {{ runId: string; request?: { id?: string | number; url?: string } | null; onRequestHandled?: (id?: string | number) => void; onAddElement?: ((ref: unknown) => void) | null }} props */
-export default function AgentBrowser({ runId, request = null, onRequestHandled = () => {}, onAddElement = null }) {
+export default function AgentBrowser({
+  runId,
+  request = null,
+  onRequestHandled = () => {},
+  onAddElement = null,
+}: AgentBrowserProps): React.JSX.Element {
   // Decided before the first render, so a native page never starts a screencast.
-  const [native, setNative] = useState(() => {
+  const [native, setNative] = useState<NativeBrowserTarget | null>(() => {
     const target = request?.url ? devServerTarget(request.url) : null;
-    return target ? { ...target, key: request.id } : null;
+    return target ? { ...target, key: request?.id } : null;
   });
-  const [forward, setForward] = useState(null);
+  const [forward, setForward] = useState<BrowserRequest | null>(null);
   useEffect(() => {
     if (!request?.url) return;
     const target = devServerTarget(request.url);
@@ -40,7 +156,7 @@ export default function AgentBrowser({ runId, request = null, onRequestHandled =
     setForward(request);
   }, [request?.id, request?.url]);
   const forwarded = useCallback(
-    (id) => {
+    (id?: string | number) => {
       setForward((current) => (current?.id === id ? null : current));
       onRequestHandled(id);
     },
@@ -79,16 +195,30 @@ export default function AgentBrowser({ runId, request = null, onRequestHandled =
 // DevServerFrame renders a dev server or a file of the workspace in an iframe
 // served by the platform under /devpreview/: native input, scrolling and
 // devtools.
-function DevServerFrame({ runId, port, path, onOpen, onScreencast, onAddElement = null }) {
-  const frameRef = useRef(null);
-  const addressRef = useRef(null);
-  const [address, setAddress] = useState(`${devServerOrigin(port)}${path}`);
-  const [src] = useState(() => devServerURL(runId, port, path));
-  const [loading, setLoading] = useState(true);
-  const [loads, setLoads] = useState(0);
+function DevServerFrame({
+  runId,
+  port,
+  path,
+  onOpen,
+  onScreencast,
+  onAddElement = null,
+}: {
+  runId: string;
+  port: DevServerPort;
+  path: string;
+  onOpen: (url: string) => void;
+  onScreencast: () => void;
+  onAddElement?: ((ref: ElementReference) => void) | null;
+}): React.JSX.Element {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const addressRef = useRef<HTMLInputElement | null>(null);
+  const [address, setAddress] = useState<string>(`${devServerOrigin(port)}${path}`);
+  const [src] = useState<string>(() => devServerURL(runId, port, path));
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loads, setLoads] = useState<number>(0);
   const pick = useElementPicker(frameRef, loads);
   const targetLabel = port === "file" ? uiText("工作区文件", "Workspace file") : devServerLabel(port);
-  const current = () => {
+  const current = (): Location | null => {
     try {
       return frameRef.current?.contentWindow?.location || null;
     } catch {
@@ -104,27 +234,32 @@ function DevServerFrame({ runId, port, path, onOpen, onScreencast, onAddElement 
     }, 800);
     return () => clearInterval(timer);
   }, [runId, port]);
-  const history = (step) => {
+  const history = (step: number): void => {
     try {
       frameRef.current?.contentWindow?.history.go(step);
     } catch {
       /* cross-origin page: ignore */
     }
   };
-  const reload = () => {
+  const reload = (): void => {
     setLoading(true);
     try {
-      frameRef.current.contentWindow.location.reload();
+      frameRef.current?.contentWindow?.location.reload();
     } catch {
-      frameRef.current.src = src;
+      if (frameRef.current) frameRef.current.src = src;
     }
   };
-  const openWindow = () => {
+  const openWindow = (): void => {
     const location = current();
     const href = location && location.href !== "about:blank" ? location.href : src;
     window.open(href, "_blank", "noopener");
   };
-  const button = (icon, label, onClick, extra = "") => (
+  const button = (
+    icon: string,
+    label: string,
+    onClick: () => void,
+    extra = "",
+  ): React.JSX.Element => (
     <button type="button" className={`agent-browser-btn${extra}`} title={label} aria-label={label} onClick={onClick}>
       <HarnessIcon name={icon} size={15} />
     </button>
@@ -144,7 +279,7 @@ function DevServerFrame({ runId, port, path, onOpen, onScreencast, onAddElement 
             const next = devServerTarget(/^[a-z][a-z0-9+.-]*:/i.test(target) ? target : `http://${target}`);
             if (next && next.port === port) {
               setLoading(true);
-              frameRef.current.src = devServerURL(runId, port, next.path);
+              if (frameRef.current) frameRef.current.src = devServerURL(runId, port, next.path);
               addressRef.current?.blur();
             } else onOpen(target);
           }}
@@ -208,14 +343,17 @@ function DevServerFrame({ runId, port, path, onOpen, onScreencast, onAddElement 
 // frame: hovering outlines the element under the pointer, a click selects
 // it without reaching the page. The page's own DOM is left alone apart from a
 // temporary crosshair cursor; outlines are drawn above the frame.
-function useElementPicker(frameRef, loads) {
-  const [picking, setPicking] = useState(false);
-  const [hover, setHover] = useState(null);
-  const [picked, setPicked] = useState(null);
-  const [error, setError] = useState("");
-  const [, setTick] = useState(0);
-  const hovered = useRef(null);
-  const frameDocument = () => {
+function useElementPicker(
+  frameRef: React.RefObject<HTMLIFrameElement | null>,
+  loads: number,
+): ElementPickerHookResult {
+  const [picking, setPicking] = useState<boolean>(false);
+  const [hover, setHover] = useState<{ el: Element } | null>(null);
+  const [picked, setPicked] = useState<{ el: Element } | null>(null);
+  const [error, setError] = useState<string>("");
+  const [, setTick] = useState<number>(0);
+  const hovered = useRef<Element | null>(null);
+  const frameDocument = (): Document | null => {
     try {
       return frameRef.current?.contentDocument || null;
     } catch {
@@ -249,34 +387,34 @@ function useElementPicker(frameRef, loads) {
     cursor.setAttribute("data-af-pick", "");
     cursor.textContent = "*{cursor:crosshair!important}";
     (doc.head || doc.documentElement).appendChild(cursor);
-    const target = (event) => {
-      const el = event.target;
+    const target = (event: Event): Element | null => {
+      const el = event.target as Element | null;
       return el && el.nodeType === 1 && el !== doc.documentElement ? el : null;
     };
-    const move = (event) => {
+    const move = (event: Event): void => {
       const el = target(event);
       if (el === hovered.current) return;
       hovered.current = el;
       setHover(el ? { el } : null);
     };
-    const block = (event) => {
+    const block = (event: Event): void => {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation?.();
     };
-    const click = (event) => {
+    const click = (event: Event): void => {
       block(event);
       const el = target(event);
       if (!el) return;
       setPicked({ el });
       setPicking(false);
     };
-    const key = (event) => {
+    const key = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
       block(event);
       setPicking(false);
     };
-    const leave = () => {
+    const leave = (): void => {
       hovered.current = null;
       setHover(null);
     };
@@ -301,7 +439,7 @@ function useElementPicker(frameRef, loads) {
   useEffect(() => setPicked(null), [loads]);
   useEffect(() => {
     if (!picking && !picked) return undefined;
-    const key = (event) => {
+    const key = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
       setPicking(false);
       setPicked(null);
@@ -326,7 +464,7 @@ function useElementPicker(frameRef, loads) {
   };
 }
 
-const outlineOf = (el, frame) => {
+const outlineOf = (el: Element, frame: HTMLIFrameElement): Omit<OutlineBox, "label"> => {
   const rect = el.getBoundingClientRect();
   return {
     left: frame.offsetLeft + rect.left,
@@ -338,7 +476,15 @@ const outlineOf = (el, frame) => {
 
 // AnnotateButton sits at the end of the address bar and turns element
 // marking on and off.
-function AnnotateButton({ picking, disabled = false, onClick }) {
+function AnnotateButton({
+  picking,
+  disabled = false,
+  onClick,
+}: {
+  picking: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}): React.JSX.Element {
   return (
     <button
       type="button"
@@ -355,13 +501,22 @@ function AnnotateButton({ picking, disabled = false, onClick }) {
 }
 
 // ElementPickLayer outlines elements of the native preview frame.
-function ElementPickLayer({ pick, frameRef, onAdd }) {
+function ElementPickLayer({
+  pick,
+  frameRef,
+  onAdd,
+}: {
+  pick: ElementPickerHookResult;
+  frameRef: React.RefObject<HTMLIFrameElement | null>;
+  onAdd: (el: Element) => void;
+}): React.JSX.Element | null {
   const frame = frameRef.current;
   const stage = frame?.parentElement;
   if (!frame || !stage) return null;
   const hover = pick.picking && pick.hover?.el?.isConnected ? pick.hover.el : null;
   const picked = pick.picked?.el || null;
-  const box = (el) => (el ? { ...outlineOf(el, frame), label: elementLabel(el) } : null);
+  const box = (el: Element | null): OutlineBox | null =>
+    el ? { ...outlineOf(el, frame), label: elementLabel(el) } : null;
   return (
     <PickOverlay
       stage={stage}
@@ -369,7 +524,7 @@ function ElementPickLayer({ pick, frameRef, onAdd }) {
       picked={box(picked)}
       picking={pick.picking}
       error={pick.error}
-      onAdd={() => onAdd(picked)}
+      onAdd={() => picked && onAdd(picked)}
       onRepick={pick.repick}
       onCancel={pick.clear}
     />
@@ -378,9 +533,29 @@ function ElementPickLayer({ pick, frameRef, onAdd }) {
 
 // PickOverlay draws the hover outline and, once an element is picked, a
 // popover that adds it to the composer. Boxes are in stage pixels.
-function PickOverlay({ stage, hover, picked, picking, error, busy = false, onAdd, onRepick, onCancel }) {
+function PickOverlay({
+  stage,
+  hover,
+  picked,
+  picking,
+  error,
+  busy = false,
+  onAdd,
+  onRepick,
+  onCancel,
+}: {
+  stage: HTMLElement | null;
+  hover: OutlineBox | null;
+  picked: OutlineBox | null;
+  picking: boolean;
+  error: string;
+  busy?: boolean;
+  onAdd: () => void;
+  onRepick: () => void;
+  onCancel: () => void;
+}): React.JSX.Element | null {
   if (!stage) return null;
-  const box = (o, className) => (
+  const box = (o: OutlineBox, className: string): React.JSX.Element => (
     <div className={className} style={{ left: o.left, top: o.top, width: o.width, height: o.height }} aria-hidden="true">
       <span
         className={`agent-browser-pick-tag${o.top < 22 ? " is-inside" : ""}${
@@ -394,7 +569,7 @@ function PickOverlay({ stage, hover, picked, picking, error, busy = false, onAdd
       </span>
     </div>
   );
-  let popover = null;
+  let popover: React.JSX.Element | null = null;
   if (picked) {
     const width = Math.min(280, stage.clientWidth - 16);
     const below = picked.top + picked.height + 8;
@@ -441,20 +616,24 @@ function PickOverlay({ stage, hover, picked, picking, error, busy = false, onAdd
 // page is inspected over CDP (operation "inspect"): hovering asks for the
 // element under the pointer, one request at a time with only the latest point
 // kept; a click asks again with the full description the composer sends.
-function useScreencastPicker(runId, stageRef, screenRef) {
-  const [picking, setPicking] = useState(false);
-  const [hover, setHover] = useState(null);
-  const [picked, setPicked] = useState(null);
-  const [inspection, setInspection] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const generation = useRef(0);
-  const inflight = useRef(false);
-  const pending = useRef(null);
+function useScreencastPicker(
+  runId: string,
+  stageRef: React.RefObject<HTMLDivElement | null>,
+  screenRef: React.RefObject<HTMLImageElement | null>,
+): ScreencastPickerResult {
+  const [picking, setPicking] = useState<boolean>(false);
+  const [hover, setHover] = useState<OutlineBox | null>(null);
+  const [picked, setPicked] = useState<OutlineBox | null>(null);
+  const [inspection, setInspection] = useState<ScreencastInspectionResult | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+  const generation = useRef<number>(0);
+  const inflight = useRef<boolean>(false);
+  const pending = useRef<{ point: { x: number; y: number }; gen: number } | null>(null);
 
   const inspect = useCallback(
-    async (point, detail) => {
-      const state = await api(`/api/runs/${encodeURIComponent(runId)}/browser`, {
+    async (point: { x: number; y: number }, detail: boolean): Promise<ScreencastInspectionResult | null> => {
+      const state = await api<ScreencastBrowserState>(`/api/runs/${encodeURIComponent(runId)}/browser`, {
         method: "POST",
         body: JSON.stringify({ operation: "inspect", point, detail }),
       });
@@ -464,7 +643,7 @@ function useScreencastPicker(runId, stageRef, screenRef) {
   );
   // box maps an inspection (page CSS px) onto the stage.
   const box = useCallback(
-    (found) => {
+    (found: ScreencastInspectionResult | null): OutlineBox | null => {
       const stage = stageRef.current, screen = screenRef.current;
       if (!found?.rect || !found.viewport?.width || !stage || !screen) return null;
       const s = stage.getBoundingClientRect(), img = screen.getBoundingClientRect();
@@ -479,13 +658,13 @@ function useScreencastPicker(runId, stageRef, screenRef) {
     },
     [stageRef, screenRef],
   );
-  const pointOf = (e) => {
+  const pointOf = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
     const rect = screenRef.current?.getBoundingClientRect();
     if (!rect?.width || !rect.height) return null;
     const x = (e.clientX - rect.left) / rect.width, y = (e.clientY - rect.top) / rect.height;
     return x < 0 || y < 0 || x > 1 || y > 1 ? null : { x, y };
   };
-  const pump = useCallback(async () => {
+  const pump = useCallback(async (): Promise<void> => {
     if (inflight.current || !pending.current) return;
     const { point, gen } = pending.current;
     pending.current = null;
@@ -493,15 +672,16 @@ function useScreencastPicker(runId, stageRef, screenRef) {
     try {
       const found = await inspect(point, false);
       if (gen === generation.current) setHover(box(found));
-    } catch (err) {
-      if (gen === generation.current) setError(err.message || "无法检查页面元素");
+    } catch (err: unknown) {
+      if (gen === generation.current)
+        setError((err instanceof Error ? err.message : "") || "无法检查页面元素");
     } finally {
       inflight.current = false;
-      pump();
+      void pump();
     }
   }, [inspect, box]);
 
-  const clear = useCallback(() => {
+  const clear = useCallback((): void => {
     generation.current += 1;
     pending.current = null;
     setPicking(false);
@@ -511,7 +691,7 @@ function useScreencastPicker(runId, stageRef, screenRef) {
     setBusy(false);
     setError("");
   }, []);
-  const repick = useCallback(() => {
+  const repick = useCallback((): void => {
     clear();
     setPicking(true);
   }, [clear]);
@@ -519,7 +699,7 @@ function useScreencastPicker(runId, stageRef, screenRef) {
   useEffect(() => {
     if (!active) return undefined;
     // Capture phase: Escape leaves picking before the screencast forwards it.
-    const onKey = (e) => {
+    const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
@@ -556,7 +736,7 @@ function useScreencastPicker(runId, stageRef, screenRef) {
       if (!point) return;
       setError("");
       pending.current = { point, gen: generation.current };
-      pump();
+      void pump();
     },
     select: async (e) => {
       const point = pointOf(e);
@@ -579,11 +759,11 @@ function useScreencastPicker(runId, stageRef, screenRef) {
           setInspection(found);
           setPicked(box(found));
         }
-      } catch (err) {
+      } catch (err: unknown) {
         if (gen !== generation.current) return;
         setPicked(null);
         setPicking(true);
-        setError(err.message || "无法检查页面元素");
+        setError((err instanceof Error ? err.message : "") || "无法检查页面元素");
       } finally {
         if (gen === generation.current) setBusy(false);
       }
@@ -603,38 +783,53 @@ function ScreencastBrowser({
   onRequestHandled = () => {},
   onNative = () => {},
   onAddElement = null,
-}) {
-  const stageRef = useRef(null);
-  const screenRef = useRef(null);
-  const imeRef = useRef(null);
-  const addressRef = useRef(null);
-  const controller = useRef(null);
-  const [page, setPage] = useState({ available: false, canGoBack: false, canGoForward: false, tabs: [] });
-  const [overlay, setOverlay] = useState({ text: "正在连接 Agent 浏览器…", tone: "idle" });
-  const [status, setStatus] = useState("连接中");
-  const [notice, setNotice] = useState("");
-  const [address, setAddress] = useState("");
-  const [denied, setDenied] = useState(false);
+}: {
+  runId: string;
+  request?: BrowserRequest | null;
+  onRequestHandled?: (id?: string | number) => void;
+  onNative?: (target: DevServerTarget) => void;
+  onAddElement?: ((ref: ElementReference) => void) | null;
+}): React.JSX.Element {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const screenRef = useRef<HTMLImageElement | null>(null);
+  const imeRef = useRef<HTMLTextAreaElement | null>(null);
+  const addressRef = useRef<HTMLInputElement | null>(null);
+  const controller = useRef<ScreencastController | null>(null);
+  const [page, setPage] = useState<ScreencastPageState>({ available: false, canGoBack: false, canGoForward: false, tabs: [] });
+  const [overlay, setOverlay] = useState<ScreencastOverlayState | null>({ text: "正在连接 Agent 浏览器…", tone: "idle" });
+  const [status, setStatus] = useState<string>("连接中");
+  const [notice, setNotice] = useState<string>("");
+  const [address, setAddress] = useState<string>("");
+  const [denied, setDenied] = useState<boolean>(false);
   const pick = useScreencastPicker(runId, stageRef, screenRef);
-  const picking = useRef(false);
+  const picking = useRef<boolean>(false);
   picking.current = pick.active;
 
   useEffect(() => {
-    if (!runId) return undefined;
     const stage = stageRef.current;
     const screen = screenRef.current;
     const ime = imeRef.current;
+    if (!runId || !stage || !screen || !ime) return undefined;
     const endpoint = `/api/runs/${encodeURIComponent(runId)}/browser`;
-    const call = (body) => api(endpoint, { method: "POST", body: JSON.stringify(body) });
+    const call = (body: Record<string, unknown>): Promise<ScreencastBrowserState> =>
+      api<ScreencastBrowserState>(endpoint, { method: "POST", body: JSON.stringify(body) });
     let alive = true;
-    let seq = 0, state = null, queue = [], sending = false, lastInput = 0;
-    let moveTimer = 0, pendingMove = null, ws = null, wsFails = 0, frameURL = "";
+    let seq = 0, state: ScreencastBrowserState | null = null, queue: Array<Record<string, unknown>> = [], sending = false, lastInput = 0;
+    let moveTimer: ReturnType<typeof setTimeout> | undefined,
+      pendingMove: Record<string, unknown> | null = null,
+      ws: WebSocket | null = null,
+      wsFails = 0,
+      frameURL = "";
     let starting = 0, ready = false, readOnly = false, polling = false;
-    let pendingNavigate = "", noticeTimer = 0, reconnectTimer = 0, sizeTimer = 0, sentSize = "";
+    let pendingNavigate = "",
+      noticeTimer: ReturnType<typeof setTimeout> | undefined,
+      reconnectTimer: ReturnType<typeof setTimeout> | undefined,
+      sizeTimer: ReturnType<typeof setTimeout> | undefined,
+      sentSize = "";
     // A hidden page stops streaming; the browser keeps running on the executor.
-    const live = () => alive && !document.hidden;
+    const live = (): boolean => alive && !document.hidden;
 
-    function notify(message) {
+    function notify(message?: string): void {
       if (!alive || !message) return;
       if (message.includes(deniedError) || /permission denied/i.test(message)) {
         // Viewers of the project see the browser but cannot drive it.
@@ -649,7 +844,7 @@ function ScreencastBrowser({
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => alive && setNotice(""), 6000);
     }
-    function paint(next) {
+    function paint(next: ScreencastBrowserState | null | undefined): void {
       if (!alive || !next) return;
       state = next;
       if (!next.available) {
@@ -667,11 +862,11 @@ function ScreencastBrowser({
         ready = true;
         fit();
       }
-      if (next.frame) {
+      if (next.frame && screen) {
         screen.src = `data:image/jpeg;base64,${next.frame}`;
-        seq = next.seq;
+        seq = next.seq ?? seq;
       }
-      setOverlay(screen.getAttribute("src") ? null : { text: "正在等待第一帧画面…", tone: "idle" });
+      setOverlay(screen?.getAttribute("src") ? null : { text: "正在等待第一帧画面…", tone: "idle" });
       if (document.activeElement !== addressRef.current)
         setAddress(next.url && next.url !== "about:blank" ? next.url : "");
       setPage({
@@ -689,25 +884,25 @@ function ScreencastBrowser({
       if (pendingNavigate) {
         const url = pendingNavigate;
         pendingNavigate = "";
-        command({ operation: "navigate", url });
+        void command({ operation: "navigate", url });
       }
     }
-    function send(body) {
+    function send(body: Record<string, unknown>): boolean {
       if (ws?.readyState !== WebSocket.OPEN) return false;
       ws.send(JSON.stringify(body));
       return true;
     }
-    async function command(body) {
+    async function command(body: Record<string, unknown>): Promise<void> {
       if (readOnly) return;
       if (send(body)) return;
       try {
         paint(await call({ ...body, after: seq }));
-      } catch (err) {
-        notify(err.message);
+      } catch (err: unknown) {
+        notify(err instanceof Error ? err.message : String(err));
       }
     }
     // Starting can take minutes when the workspace has to be restored first.
-    async function startBrowser(body = { operation: "start" }) {
+    async function startBrowser(body: Record<string, unknown> = { operation: "start" }): Promise<void> {
       if (readOnly || starting) return;
       starting = Date.now();
       setOverlay({ text: startingLabel(), tone: "idle" });
@@ -717,35 +912,36 @@ function ScreencastBrowser({
         starting = 0;
         paint(next);
         if (!next.available) notify(next.reason || "Agent 浏览器未能启动");
-      } catch (err) {
+      } catch (err: unknown) {
         starting = 0;
-        notify(err.message);
+        const msg = err instanceof Error ? err.message : String(err);
+        notify(msg);
         if (state) paint(state);
-        else if (alive) setOverlay({ text: err.message, tone: "error", start: !readOnly });
+        else if (alive) setOverlay({ text: msg, tone: "error", start: !readOnly });
       }
     }
-    function navigate(url) {
+    function navigate(url: string): void {
       if (readOnly) {
         notify(uiText("无权操作", "Permission denied"));
         return;
       }
-      if (state?.available) command({ operation: "navigate", url });
+      if (state?.available) void command({ operation: "navigate", url });
       else if (starting) pendingNavigate = url;
-      else startBrowser({ operation: "navigate", url });
-      stage.focus({ preventScroll: true });
+      else void startBrowser({ operation: "navigate", url });
+      stage?.focus({ preventScroll: true });
     }
 
     // Frames that arrive while one is decoding are dropped; only the newest is shown next.
-    let nextFrame = null, decoding = false;
-    function showFrame(blob) {
+    let nextFrame: Blob | null = null, decoding = false;
+    function showFrame(blob: Blob): void {
       nextFrame = blob;
       if (!decoding) drawFrame();
     }
-    function drawFrame() {
+    function drawFrame(): void {
       const blob = nextFrame;
       nextFrame = null;
       decoding = !!blob && alive;
-      if (!decoding) return;
+      if (!decoding || !blob || !screen) return;
       const url = URL.createObjectURL(blob);
       screen.onload = screen.onerror = () => {
         if (frameURL && frameURL !== url) URL.revokeObjectURL(frameURL);
@@ -755,7 +951,7 @@ function ScreencastBrowser({
       };
       screen.src = url;
     }
-    function connect() {
+    function connect(): void {
       if (!live() || ws) return;
       let opened = false;
       const socket = new WebSocket(
@@ -769,18 +965,18 @@ function ScreencastBrowser({
         sentSize = "";
         fit();
       };
-      socket.onmessage = (e) => {
+      socket.onmessage = (e: MessageEvent) => {
         if (!live()) {
           socket.close();
           return;
         }
         if (typeof e.data !== "string") {
-          showFrame(e.data);
+          showFrame(e.data as Blob);
           return;
         }
-        let msg;
+        let msg: { type?: string; state?: ScreencastBrowserState; error?: string };
         try {
-          msg = JSON.parse(e.data);
+          msg = JSON.parse(e.data) as { type?: string; state?: ScreencastBrowserState; error?: string };
         } catch {
           return;
         }
@@ -797,13 +993,13 @@ function ScreencastBrowser({
         if (ws === socket) ws = null;
         if (!live()) return;
         if (!opened && ++wsFails >= 2) {
-          loop();
+          void loop();
           return;
         }
         reconnectTimer = setTimeout(connect, opened ? 1000 : 2000);
       };
     }
-    async function loop() {
+    async function loop(): Promise<void> {
       if (polling) return;
       polling = true;
       let delay = 0;
@@ -816,9 +1012,9 @@ function ScreencastBrowser({
             if (!live()) return;
             paint(next);
             delay = next.available ? 0 : 4000;
-          } catch (err) {
+          } catch (err: unknown) {
             if (!live()) return;
-            setOverlay({ text: err.message, tone: "error" });
+            setOverlay({ text: err instanceof Error ? err.message : String(err), tone: "error" });
             delay = 4000;
           }
         }
@@ -826,16 +1022,16 @@ function ScreencastBrowser({
         polling = false;
       }
     }
-    const resume = () => {
+    const resume = (): void => {
       if (document.hidden) {
         ws?.close();
         return;
       }
-      if (typeof WebSocket !== "function" || wsFails >= 2) loop();
+      if (typeof WebSocket !== "function" || wsFails >= 2) void loop();
       else connect();
     };
 
-    function flush() {
+    function flush(): void {
       if (readOnly) {
         queue = [];
         return;
@@ -850,13 +1046,13 @@ function ScreencastBrowser({
       queue = [];
       sending = true;
       call({ operation: "input", events, after: seq })
-        .then(paint, (err) => notify(err.message))
+        .then(paint, (err: unknown) => notify(err instanceof Error ? err.message : String(err)))
         .finally(() => {
           sending = false;
           flush();
         });
     }
-    function push(ev) {
+    function push(ev: Record<string, unknown>): void {
       if (readOnly) return;
       queue.push(ev);
       flush();
@@ -864,22 +1060,23 @@ function ScreencastBrowser({
     // Scrolls are not previewed by sliding the current frame: that moved the
     // page's fixed parts and scrollbar with it and bared the stage below. The
     // stream delivers the scrolled frame in well under 100ms instead.
-    let wheel = null, wheelTimer = 0;
-    function point(e) {
-      const rect = screen.getBoundingClientRect();
+    let wheel: { type: string; x: number; y: number; deltaX: number; deltaY: number; modifiers: number } | null = null,
+      wheelTimer: ReturnType<typeof setTimeout> | undefined;
+    function point(e: { clientX: number; clientY: number }): { x: number; y: number } {
+      const rect = screen!.getBoundingClientRect();
       return {
         x: (e.clientX - rect.left) / (rect.width || 1),
         y: (e.clientY - rect.top) / (rect.height || 1),
       };
     }
-    function flushWheel() {
-      wheelTimer = 0;
+    function flushWheel(): void {
+      wheelTimer = undefined;
       if (!wheel) return;
       const ev = wheel;
       wheel = null;
       push(ev);
     }
-    const mouse = (e, action) => ({
+    const mouse = (e: PointerEvent, action: string): Record<string, unknown> => ({
       type: "mouse",
       action,
       ...point(e),
@@ -889,19 +1086,19 @@ function ScreencastBrowser({
       modifiers: modifiers(e),
     });
     // While picking, the capture layer owns the pointer: nothing reaches the page.
-    const onScreen = (e) => !picking.current && (e.target === screen || e.target === stage);
-    const onPointerDown = (e) => {
+    const onScreen = (e: Event): boolean => !picking.current && (e.target === screen || e.target === stage);
+    const onPointerDown = (e: PointerEvent): void => {
       if (!state?.available || !onScreen(e)) return;
       e.preventDefault();
-      stage.setPointerCapture?.(e.pointerId);
-      ime.focus({ preventScroll: true });
+      stage!.setPointerCapture?.(e.pointerId);
+      ime!.focus({ preventScroll: true });
       claim();
       push(mouse(e, "down"));
     };
-    const onPointerUp = (e) => {
+    const onPointerUp = (e: PointerEvent): void => {
       if (state?.available && onScreen(e)) push(mouse(e, "up"));
     };
-    const onPointerMove = (e) => {
+    const onPointerMove = (e: PointerEvent): void => {
       if (!state?.available || readOnly || !onScreen(e)) return;
       pendingMove = {
         type: "mouse",
@@ -913,14 +1110,14 @@ function ScreencastBrowser({
       };
       if (moveTimer) return;
       moveTimer = setTimeout(() => {
-        moveTimer = 0;
+        moveTimer = undefined;
         if (pendingMove) {
           push(pendingMove);
           pendingMove = null;
         }
       }, 60);
     };
-    const onWheel = (e) => {
+    const onWheel = (e: WheelEvent): void => {
       if (!state?.available || readOnly) return;
       pick.scrolled();
       e.preventDefault();
@@ -935,9 +1132,9 @@ function ScreencastBrowser({
       claim();
       if (!wheelTimer) wheelTimer = setTimeout(flushWheel, 40);
     };
-    const onContextMenu = (e) => e.preventDefault();
-    const onStageFocus = () => ime.focus({ preventScroll: true });
-    const onKeyDown = (e) => {
+    const onContextMenu = (e: Event): void => e.preventDefault();
+    const onStageFocus = (): void => ime!.focus({ preventScroll: true });
+    const onKeyDown = (e: KeyboardEvent): void => {
       if (e.isComposing || e.keyCode === 229) return;
       if (picking.current && e.key === "Escape") return;
       if ((e.metaKey || e.ctrlKey) && ["v", "c", "x"].includes(e.key.toLowerCase())) return;
@@ -946,31 +1143,32 @@ function ScreencastBrowser({
       const text = keyText[e.key] || (e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : "");
       push({ type: "key", action: "down", key: e.key, code: e.code, keyCode: e.keyCode, text, modifiers: modifiers(e) });
     };
-    const onKeyUp = (e) => {
+    const onKeyUp = (e: KeyboardEvent): void => {
       if (e.isComposing || e.keyCode === 229) return;
       push({ type: "key", action: "up", key: e.key, code: e.code, keyCode: e.keyCode, modifiers: modifiers(e) });
     };
-    const onCompositionStart = () => {
-      ime.dataset.composing = "1";
+    const onCompositionStart = (): void => {
+      ime!.dataset.composing = "1";
     };
-    const onCompositionEnd = (e) => {
-      delete ime.dataset.composing;
+    const onCompositionEnd = (e: CompositionEvent): void => {
+      delete ime!.dataset.composing;
       if (e.data) push({ type: "text", text: e.data });
-      ime.value = "";
+      ime!.value = "";
     };
-    const onPaste = (e) => {
+    const onPaste = (e: ClipboardEvent): void => {
       e.preventDefault();
       const text = e.clipboardData?.getData("text/plain");
       if (text) push({ type: "text", text });
     };
-    const onInput = (e) => {
-      if (ime.dataset.composing || e.isComposing || e.inputType === "insertCompositionText") return;
-      if (ime.value) push({ type: "text", text: ime.value });
-      ime.value = "";
+    const onInput = (e: Event): void => {
+      const inputEvent = e as InputEvent;
+      if (ime!.dataset.composing || inputEvent.isComposing || inputEvent.inputType === "insertCompositionText") return;
+      if (ime!.value) push({ type: "text", text: ime!.value });
+      ime!.value = "";
     };
     // wantedSize is the Agent browser viewport that fills this panel.
-    function wantedSize() {
-      const rect = stage.getBoundingClientRect();
+    function wantedSize(): { width: number; height: number; frameWidth: number } | null {
+      const rect = stage!.getBoundingClientRect();
       if (!state?.available || rect.width < 120 || rect.height < 120) return null;
       const width = Math.round(Math.min(1600, Math.max(1024, rect.width)));
       const height = Math.round(Math.min(2000, Math.max(500, (width * rect.height) / rect.width)));
@@ -979,16 +1177,16 @@ function ScreencastBrowser({
       const frameWidth = Math.round(rect.width * Math.min(window.devicePixelRatio || 1, 2));
       return { width, height, frameWidth };
     }
-    function sendSize(force = false) {
+    function sendSize(force = false): void {
       if (!alive || readOnly) return;
       const size = wantedSize();
       if (!size) return;
       const key = `${size.width}x${size.height}@${size.frameWidth}`;
       if (key === sentSize && !force) return;
       sentSize = key;
-      command({ operation: "resize", ...size });
+      void command({ operation: "resize", ...size });
     }
-    function fit() {
+    function fit(): void {
       clearTimeout(sizeTimer);
       sizeTimer = setTimeout(sendSize, 400);
     }
@@ -996,29 +1194,29 @@ function ScreencastBrowser({
     // to resize it wins. The panel being used takes the size back when it no
     // longer fits, but only on input, so two open panels never take turns.
     let claimedAt = 0;
-    function claim() {
+    function claim(): void {
       const size = wantedSize();
-      if (!size || readOnly || Date.now() - claimedAt < 1000) return;
+      if (!size || readOnly || !state || Date.now() - claimedAt < 1000) return;
       // Frames report the viewport with the page's scrollbar (about 15px)
       // while resize sets it without, so only a clearly different size counts.
-      const off = (a, b) => !(a > 0) || Math.abs(a - b) > 24;
+      const off = (a: number | undefined, b: number): boolean => !(a && a > 0) || Math.abs(a - b) > 24;
       if (!off(state.width, size.width) && !off(state.height, size.height)) return;
       claimedAt = Date.now();
       sendSize(true);
     }
 
-    const listeners = [
-      [stage, "pointerdown", onPointerDown],
-      [stage, "pointerup", onPointerUp],
-      [stage, "pointermove", onPointerMove],
-      [stage, "wheel", onWheel, { passive: false }],
+    const listeners: Array<[EventTarget, string, EventListener, AddEventListenerOptions?]> = [
+      [stage, "pointerdown", onPointerDown as EventListener],
+      [stage, "pointerup", onPointerUp as EventListener],
+      [stage, "pointermove", onPointerMove as EventListener],
+      [stage, "wheel", onWheel as EventListener, { passive: false }],
       [stage, "contextmenu", onContextMenu],
       [stage, "focus", onStageFocus],
-      [ime, "keydown", onKeyDown],
-      [ime, "keyup", onKeyUp],
+      [ime, "keydown", onKeyDown as EventListener],
+      [ime, "keyup", onKeyUp as EventListener],
       [ime, "compositionstart", onCompositionStart],
-      [ime, "compositionend", onCompositionEnd],
-      [ime, "paste", onPaste],
+      [ime, "compositionend", onCompositionEnd as EventListener],
+      [ime, "paste", onPaste as EventListener],
       [ime, "input", onInput],
       [document, "visibilitychange", resume],
     ];
@@ -1027,7 +1225,7 @@ function ScreencastBrowser({
     observer?.observe(stage);
     controller.current = { command, navigate, start: () => startBrowser() };
     if (typeof WebSocket === "function") connect();
-    else loop();
+    else void loop();
     return () => {
       alive = false;
       controller.current = null;
@@ -1050,14 +1248,20 @@ function ScreencastBrowser({
   }, [request?.id, request?.url, runId]);
 
   const disabled = !page.available || denied;
-  const navButton = (icon, label, operation, off = disabled) => (
+  const navTarget = devServerTarget(address);
+  const navButton = (
+    icon: string,
+    label: string,
+    operation: string,
+    off = disabled,
+  ): React.JSX.Element => (
     <button
       type="button"
       className="agent-browser-btn"
       title={label}
       aria-label={label}
       disabled={off}
-      onClick={() => controller.current?.command({ operation })}
+      onClick={() => void controller.current?.command({ operation })}
     >
       <HarnessIcon name={icon} size={15} />
     </button>
@@ -1092,13 +1296,13 @@ function ScreencastBrowser({
           ) : null}
         </form>
         {navButton("plus", uiText("新标签页", "New tab"), "newTab")}
-        {devServerTarget(address) ? (
+        {navTarget ? (
           <button
             type="button"
             className="agent-browser-btn"
             title="在原生预览中打开（你的浏览器直接渲染，操作更流畅）"
             aria-label="在原生预览中打开"
-            onClick={() => onNative(devServerTarget(address))}
+            onClick={() => onNative(navTarget)}
           >
             <HarnessIcon name="preview-expand" size={15} />
           </button>

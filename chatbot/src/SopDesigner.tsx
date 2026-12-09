@@ -1,26 +1,120 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, write, sessionPath, newId, mergeEvents, restoreStream, parseReply } from "./api.js";
+import { api, write, sessionPath, newId, mergeEvents, restoreStream, parseReply, type ApiMessageLike } from "./api.js";
 import { RichContent } from "./RichContent";
 import { ReplyTimeline } from "./ActivityTrace";
-import ModelPicker from "./ModelPicker";
+import ModelPicker, { type ModelPickerModel } from "./ModelPicker";
 import PermissionPicker from "./PermissionPicker";
 import ModelProviderIcon, { hasProviderLogo } from "./ModelProviderIcon";
 import HarnessIcon from "./HarnessIcon";
 import { readThemePreference, resolveTheme } from "./theme.js";
-import { conversationEngine, defaultEngine, engineBrand, engineModels, engineOfModel } from "./engines.js";
+import {
+  conversationEngine,
+  defaultEngine,
+  engineBrand,
+  engineModels,
+  engineOfModel,
+} from "./engines.js";
 import { credentialHint } from "./credentials.js";
 import { displayCopy } from "./display-copy.js";
+import type { ActivityEventData, ActivityEventEnvelope, ActivityStep } from "./activity.js";
 import {
   CONFIGURE_ROLE, CONTEXT, DRAFT, END, MODEL_KEY, NEW_CONVERSATION, PLACE, READY, REPLY, RESET, SURFACE,
   beginOnCanvas, designerParams, draftSummary, latestSession, postToCanvas, replyDraft, scenarioPage,
+  type DesignerDraft,
 } from "./sop-designer.js";
 import "./sop-designer.css";
 
-const empty = { answer: "", thinking: "", tools: [], activity: [] };
-const sopText = (zh, en) =>
+interface DesignerContext {
+  projectId: string;
+  workflowId: string;
+}
+
+interface DesignerExecutionTarget {
+  pool?: string;
+  runnerId?: string;
+}
+
+interface DesignerEngineEntry {
+  id: string;
+  name: string;
+  configured?: boolean;
+  executionMachine?: string;
+  unavailableReason?: string;
+  executionTarget?: DesignerExecutionTarget;
+}
+
+interface DesignerCatalog {
+  models?: ModelPickerModel[];
+  engines?: DesignerEngineEntry[];
+  default?: string;
+  preferences?: {
+    executor?: string;
+    model?: string;
+  };
+}
+
+interface DesignerMessage extends ApiMessageLike {
+  role: string;
+  content: unknown;
+  createdAt?: string;
+  startedAt?: string;
+  activity?: ActivityStep[];
+}
+
+interface DesignerSession {
+  id: string;
+  projectId?: string;
+  workflowId?: string;
+  updatedAt?: string;
+  executor?: string;
+  executionTarget?: DesignerExecutionTarget | null;
+  messages?: DesignerMessage[];
+}
+
+interface DesignerGeneration {
+  id: string;
+  status: string;
+  startedAt?: string;
+  error?: string;
+  cancelRequested?: boolean;
+  stream?: {
+    sequence: number;
+    answer?: string;
+    plainAnswer?: string;
+    thinking?: string;
+    tools?: unknown[];
+    activity?: ActivityEventData[];
+  };
+  events?: Array<ActivityEventEnvelope & { sequence: number }>;
+}
+
+interface DesignerLiveState {
+  answer: string;
+  plainAnswer?: string;
+  draftBuffer?: string;
+  draftMessage?: string;
+  thinking: string;
+  tools: unknown[];
+  activity: ActivityStep[];
+}
+
+export interface SopDesignerProps {
+  search?: string;
+  canvas?: Window | null;
+}
+
+const empty: DesignerLiveState = { answer: "", thinking: "", tools: [], activity: [] };
+const sopText = (zh: string, en: string): string =>
   globalThis.document?.documentElement?.dataset?.lang === "en" ? en : zh;
 
-function readModel() {
+const errorStatus = (e: unknown): number | undefined =>
+  e && typeof e === "object" && "status" in e && typeof (e as { status?: unknown }).status === "number"
+    ? (e as { status: number }).status
+    : undefined;
+
+const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+function readModel(): string {
   try {
     return localStorage.getItem(MODEL_KEY) || localStorage.getItem("agentflow.assistantModel") || "";
   } catch {
@@ -28,14 +122,14 @@ function readModel() {
   }
 }
 
-function rememberModel(id, engine) {
+function rememberModel(id: string, engine: string): void {
   try {
     localStorage.setItem(MODEL_KEY, id);
     localStorage.setItem(`${MODEL_KEY}.${engine}`, id);
   } catch {}
 }
 
-function rememberedModel(engine) {
+function rememberedModel(engine: string): string {
   try {
     return localStorage.getItem(`${MODEL_KEY}.${engine}`) || "";
   } catch {
@@ -43,17 +137,28 @@ function rememberedModel(engine) {
   }
 }
 
-function modelsFor(catalog, engine) {
+function modelsFor(catalog: DesignerCatalog, engine: string): ModelPickerModel[] {
   const models = catalog.models || [];
-  return engine === defaultEngine ? models.filter((m) => !m.engine || m.engine === defaultEngine) : engineModels(models, engine);
+  return (engine === defaultEngine ? models.filter((m) => !m.engine || m.engine === defaultEngine) : engineModels(models, engine)) as ModelPickerModel[];
 }
 
-function sameDesignerTarget(previous, selected) {
+function sameDesignerTarget(
+  previous: DesignerExecutionTarget | null | undefined,
+  selected: DesignerExecutionTarget | null | undefined,
+): boolean {
   const pool = selected?.pool || "cloud";
   return (previous?.pool || "cloud") === pool && (pool !== "runner" || previous?.runnerId === selected?.runnerId);
 }
 
-function DraftNote({ draft, onPlace, onConfigureRole }) {
+function DraftNote({
+  draft,
+  onPlace,
+  onConfigureRole,
+}: {
+  draft: DesignerDraft;
+  onPlace?: ((draft: DesignerDraft) => void) | null;
+  onConfigureRole?: ((draft: DesignerDraft) => void) | null;
+}): React.JSX.Element {
   return (
     <div className="sop-designer-draft">
       <div className="sop-designer-draft-title">
@@ -62,7 +167,7 @@ function DraftNote({ draft, onPlace, onConfigureRole }) {
       </div>
       {draft.warnings.length ? (
         <ul className="sop-designer-warnings">
-          {draft.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+          {draft.warnings.map((warning) => <li key={String(warning)}>{String(warning)}</li>)}
         </ul>
       ) : null}
       {onConfigureRole ? (
@@ -79,32 +184,35 @@ function DraftNote({ draft, onPlace, onConfigureRole }) {
   );
 }
 
-export default function SopDesigner({ search = location.search, canvas = window.parent }) {
+export default function SopDesigner({
+  search = location.search,
+  canvas = window.parent,
+}: SopDesignerProps): React.JSX.Element {
   const initial = useMemo(() => designerParams(search), [search]);
-  const [context, setContext] = useState({ projectId: initial.projectId, workflowId: initial.workflowId });
-  const currentContext = useRef(context);
-  const [catalog, setCatalog] = useState({ models: [], engines: [] });
-  const [catalogState, setCatalogState] = useState({ loading: false, error: "" });
-  const [catalogRefresh, setCatalogRefresh] = useState(0);
-  const [model, setModel] = useState(readModel);
-  const [menu, setMenu] = useState(null);
-  const [sessionId, setSessionId] = useState("");
-  const [session, setSession] = useState(null);
-  const [generation, setGeneration] = useState(null);
-  const [live, setLive] = useState(empty);
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  const [starting, setStarting] = useState(false);
-  const [page, setPage] = useState(0);
-  const owned = useRef(new Set());
-  const pendingText = useRef("");
-  const scroll = useRef(null);
-  const input = useRef(null);
+  const [context, setContext] = useState<DesignerContext>({ projectId: initial.projectId, workflowId: initial.workflowId });
+  const currentContext = useRef<DesignerContext>(context);
+  const [catalog, setCatalog] = useState<DesignerCatalog>({ models: [], engines: [] });
+  const [catalogState, setCatalogState] = useState<{ loading: boolean; error: string }>({ loading: false, error: "" });
+  const [catalogRefresh, setCatalogRefresh] = useState<number>(0);
+  const [model, setModel] = useState<string>(readModel);
+  const [menu, setMenu] = useState<"engine" | "model" | null>(null);
+  const [sessionId, setSessionId] = useState<string>("");
+  const [session, setSession] = useState<DesignerSession | null>(null);
+  const [generation, setGeneration] = useState<DesignerGeneration | null>(null);
+  const [live, setLive] = useState<DesignerLiveState>(empty);
+  const [text, setText] = useState<string>("");
+  const [error, setError] = useState<string>("");
+  const [starting, setStarting] = useState<boolean>(false);
+  const [page, setPage] = useState<number>(0);
+  const owned = useRef<Set<string>>(new Set());
+  const pendingText = useRef<string>("");
+  const scroll = useRef<HTMLDivElement | null>(null);
+  const input = useRef<HTMLTextAreaElement | null>(null);
   const busy = starting || generation?.status === "running";
 
   // Same appearance as the studio around the panel.
   useEffect(() => {
-    const apply = () => {
+    const apply = (): void => {
       document.documentElement.dataset.theme = resolveTheme(readThemePreference(localStorage), window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
     };
     apply();
@@ -115,17 +223,18 @@ export default function SopDesigner({ search = location.search, canvas = window.
   // The canvas tells us which LOOP it shows; a different LOOP has its own
   // conversation.
   useEffect(() => {
-    const onMessage = (event) => {
+    const onMessage = (event: MessageEvent): void => {
       if (event.source !== canvas || event.origin !== location.origin) return;
-      if (event.data?.type === CONTEXT) {
-        const next = { projectId: event.data.projectId || "", workflowId: event.data.workflowId || "" };
+      const data = event.data as { type?: string; projectId?: string; workflowId?: string } | null | undefined;
+      if (data?.type === CONTEXT) {
+        const next = { projectId: data.projectId || "", workflowId: data.workflowId || "" };
         const old = currentContext.current;
         if (old.projectId !== next.projectId || old.workflowId !== next.workflowId) {
           currentContext.current = next;
           setContext(next);
         }
       }
-      if (event.data?.type === NEW_CONVERSATION) startOver();
+      if (data?.type === NEW_CONVERSATION) startOver();
     };
     window.addEventListener("message", onMessage);
     postToCanvas(READY, {}, canvas);
@@ -139,28 +248,29 @@ export default function SopDesigner({ search = location.search, canvas = window.
     if (!context.projectId) return;
     let current = true;
     let revision = 0;
-    const load = () => {
+    const load = (): void => {
       const requested = ++revision;
       const query = new URLSearchParams({ surface: SURFACE, projectId: context.projectId });
       setCatalogState({ loading: true, error: "" });
-      api(`/api/assistant/models?${query}`)
+      api<DesignerCatalog | null>(`/api/assistant/models?${query}`)
         .then((data) => {
           if (!current || requested !== revision) return;
           setCatalog(data || {});
           setCatalogState({ loading: false, error: "" });
         })
-        .catch((e) => {
-          if (current && requested === revision) setCatalogState({ loading: false, error: e.message });
+        .catch((e: unknown) => {
+          if (current && requested === revision) setCatalogState({ loading: false, error: errorMessage(e) });
         });
     };
-    const onCredentialsChanged = (event) => {
+    const onCredentialsChanged = (event: MessageEvent): void => {
+      const data = event.data as { type?: string } | null | undefined;
       if (event.source !== canvas || event.origin !== location.origin ||
-          event.data?.type !== "agentflow-credentials-changed") return;
+          data?.type !== "agentflow-credentials-changed") return;
       setCatalog({});
       setMenu(null);
       load();
     };
-    const onVisible = () => { if (document.visibilityState === "visible") load(); };
+    const onVisible = (): void => { if (document.visibilityState === "visible") load(); };
     load();
     window.addEventListener("message", onCredentialsChanged);
     document.addEventListener("visibilitychange", onVisible);
@@ -182,8 +292,9 @@ export default function SopDesigner({ search = location.search, canvas = window.
     if (busy || modelAvailable || !engineList.length) return;
     const preferredEngine = catalog.preferences?.executor;
     const preferredModel = catalog.preferences?.model;
-    const preferred = engineList.some((item) => item.id === preferredEngine) &&
-      modelsFor(catalog, preferredEngine).find((m) => m.id === preferredModel || m.id === preferredEngine + ":" + preferredModel);
+    const preferred = preferredEngine && engineList.some((item) => item.id === preferredEngine)
+      ? modelsFor(catalog, preferredEngine).find((m) => m.id === preferredModel || m.id === preferredEngine + ":" + preferredModel)
+      : undefined;
     setModel(preferred?.id || modelsFor(catalog, engineList[0].id)[0].id);
   }, [busy, catalog, engineList, modelAvailable]);
 
@@ -199,12 +310,12 @@ export default function SopDesigner({ search = location.search, canvas = window.
     pendingText.current = "";
     if (!context.projectId || !context.workflowId) return;
     const query = `?surface=${SURFACE}&workflowId=${encodeURIComponent(context.workflowId)}&projectId=${encodeURIComponent(context.projectId)}`;
-    api(`/api/assistant/sessions${query}`)
+    api<DesignerSession[]>(`/api/assistant/sessions${query}`)
       .then((rows) => {
-        const latest = current && latestSession(rows, context.projectId, context.workflowId);
-        if (latest) setSessionId(latest.id);
+        const latest = current ? latestSession(rows, context.projectId, context.workflowId) : null;
+        if (latest?.id) setSessionId(latest.id);
       })
-      .catch((e) => current && setError(e.message));
+      .catch((e: unknown) => current && setError(errorMessage(e)));
     return () => {
       current = false;
     };
@@ -213,9 +324,16 @@ export default function SopDesigner({ search = location.search, canvas = window.
   useEffect(() => {
     if (!sessionId) return;
     let current = true;
-    api(sessionPath(sessionId))
-      .then((stored) => current && setSession((old) => old?.id === stored.id && (old.messages?.length || 0) > (stored.messages?.length || 0) ? old : stored))
-      .catch((e) => current && e.status !== 404 && setError(e.message));
+    api<DesignerSession | null>(sessionPath(sessionId))
+      .then((stored) =>
+        current &&
+        setSession((old) =>
+          old?.id === stored?.id && (old?.messages?.length || 0) > (stored?.messages?.length || 0)
+            ? old
+            : (stored ?? null),
+        ),
+      )
+      .catch((e: unknown) => current && errorStatus(e) !== 404 && setError(errorMessage(e)));
     return () => {
       current = false;
     };
@@ -226,9 +344,15 @@ export default function SopDesigner({ search = location.search, canvas = window.
   // reopening the panel never replays an old draft.
   useEffect(() => {
     if (!sessionId) return;
-    let cancelled = false, timer, source, cursor = 0, genId = null, settled = null, lastBuffer = "";
-    let accumulated = empty;
-    const consume = async (g) => {
+    let cancelled = false,
+      timer: ReturnType<typeof setTimeout> | undefined,
+      source: EventSource | null = null,
+      cursor = 0,
+      genId: string | null = null,
+      settled: string | null = null,
+      lastBuffer = "";
+    let accumulated: DesignerLiveState = empty;
+    const consume = async (g: DesignerGeneration | null | undefined): Promise<void> => {
       if (cancelled || !g) return;
       if (genId !== g.id) {
         genId = g.id;
@@ -236,12 +360,12 @@ export default function SopDesigner({ search = location.search, canvas = window.
         accumulated = empty;
       }
       if (g.stream) {
-        accumulated = restoreStream(g.stream);
+        accumulated = restoreStream(g.stream as never) as DesignerLiveState;
         cursor = g.stream.sequence;
       }
       const events = (g.events || []).filter((e) => e.sequence > cursor);
       cursor = Math.max(cursor, ...events.map((e) => e.sequence));
-      accumulated = mergeEvents(accumulated, events);
+      accumulated = mergeEvents(accumulated as never, events) as DesignerLiveState;
       setLive(accumulated);
       setGeneration(g);
       const mine = owned.current.has(g.id);
@@ -253,8 +377,8 @@ export default function SopDesigner({ search = location.search, canvas = window.
       settled = g.id;
       source?.close();
       source = null;
-      const stored = await api(sessionPath(sessionId)).catch((e) => {
-        if (e.status !== 404) throw e;
+      const stored = await api<DesignerSession | null>(sessionPath(sessionId)).catch((e: unknown) => {
+        if (errorStatus(e) !== 404) throw e;
         return null;
       });
       if (cancelled) return;
@@ -278,11 +402,11 @@ export default function SopDesigner({ search = location.search, canvas = window.
         postToCanvas(END, { error: failed ? g.error || "生成失败" : "" }, canvas);
       }
     };
-    const connect = () => {
+    const connect = (): boolean => {
       if (source || cancelled || typeof EventSource === "undefined") return false;
       source = new EventSource(`${sessionPath(sessionId)}/generation?stream=1`);
-      source.addEventListener("generation", (e) => {
-        void consume(JSON.parse(e.data)).catch((err) => !cancelled && setError(err.message));
+      source.addEventListener("generation", (e: MessageEvent) => {
+        void consume(JSON.parse(String(e.data)) as DesignerGeneration).catch((err: unknown) => !cancelled && setError(errorMessage(err)));
       });
       source.onerror = () => {
         source?.close();
@@ -291,15 +415,15 @@ export default function SopDesigner({ search = location.search, canvas = window.
       };
       return true;
     };
-    const poll = async () => {
+    const poll = async (): Promise<void> => {
       try {
-        const g = await api(`${sessionPath(sessionId)}/generation?after=${cursor}`);
+        const g = await api<DesignerGeneration>(`${sessionPath(sessionId)}/generation?after=${cursor}`);
         if (cancelled) return;
         await consume(g);
         if (g.status === "running" && !connect()) timer = setTimeout(poll, 300);
-      } catch (e) {
-        if (cancelled || e.status === 404) return;
-        setError(e.message);
+      } catch (e: unknown) {
+        if (cancelled || errorStatus(e) === 404) return;
+        setError(errorMessage(e));
         timer = setTimeout(poll, 2000);
       }
     };
@@ -315,7 +439,7 @@ export default function SopDesigner({ search = location.search, canvas = window.
     scroll.current?.scrollTo?.({ top: scroll.current.scrollHeight });
   }, [session?.messages?.length, live.answer, live.activity?.length]);
 
-  function startOver() {
+  function startOver(): void {
     owned.current.clear();
     setSession(null);
     setSessionId("");
@@ -325,7 +449,7 @@ export default function SopDesigner({ search = location.search, canvas = window.
     postToCanvas(RESET, {}, canvas);
   }
 
-  const selectEngine = useCallback((id) => {
+  const selectEngine = useCallback((id: string): void => {
     const list = modelsFor(catalog, id);
     const next = list.find((m) => m.id === rememberedModel(id)) || list.find((m) => m.id === catalog.default) || list[0];
     if (!next) return;
@@ -333,7 +457,7 @@ export default function SopDesigner({ search = location.search, canvas = window.
     setModel(next.id);
   }, [catalog]);
 
-  async function send(value = text) {
+  async function send(value = text): Promise<void> {
     const content = value.trim();
     if (!content || busy) return;
     if (!context.projectId) {
@@ -348,10 +472,10 @@ export default function SopDesigner({ search = location.search, canvas = window.
     setStarting(true);
     let canvasRequested = false;
     try {
-      let stored = null;
+      let stored: DesignerSession | null = null;
       if (sessionId) {
-        stored = await api(sessionPath(sessionId)).catch((e) => {
-          if (e.status !== 404) throw e;
+        stored = await api<DesignerSession | null>(sessionPath(sessionId)).catch((e: unknown) => {
+          if (errorStatus(e) !== 404) throw e;
           return null;
         });
         if (currentContext.current !== context) return;
@@ -367,8 +491,8 @@ export default function SopDesigner({ search = location.search, canvas = window.
       const target = engineChoice.executionTarget;
       const base = stored && (!locked || locked === engine) && sameDesignerTarget(stored.executionTarget, target) ? stored : null;
       const id = base?.id || newId();
-      const message = { role: "user", content, createdAt: new Date().toISOString() };
-      const g = await write("/api/assistant/generations", {
+      const message: DesignerMessage = { role: "user", content, createdAt: new Date().toISOString() };
+      const g = await write<DesignerGeneration>("/api/assistant/generations", {
         surface: SURFACE,
         projectId: begun.projectId || context.projectId,
         sessionId: id,
@@ -388,21 +512,22 @@ export default function SopDesigner({ search = location.search, canvas = window.
       setLive(empty);
       setGeneration(g);
       if (id !== sessionId) setSessionId(id);
-    } catch (e) {
+    } catch (e: unknown) {
       if (currentContext.current !== context) return;
-      setError(e.message);
-      if (canvasRequested) postToCanvas(END, { error: e.message }, canvas);
+      const msg = errorMessage(e);
+      setError(msg);
+      if (canvasRequested) postToCanvas(END, { error: msg }, canvas);
     } finally {
       if (currentContext.current === context) setStarting(false);
     }
   }
 
-  async function stop() {
+  async function stop(): Promise<void> {
     if (generation?.status !== "running") return;
     try {
       await write(`${sessionPath(sessionId)}/generation/cancel?generationId=${encodeURIComponent(generation.id)}`, {});
-    } catch (e) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(errorMessage(e));
     }
   }
 
@@ -430,7 +555,7 @@ export default function SopDesigner({ search = location.search, canvas = window.
         ) : null}
         {messages.map((message, index) => {
           if (message.role === "user") {
-            return <div key={index} className="sop-designer-message user"><div className="user-bubble" data-i18n-skip="">{message.content}</div></div>;
+            return <div key={index} className="sop-designer-message user"><div className="user-bubble" data-i18n-skip="">{String(message.content ?? "")}</div></div>;
           }
           const draft = replyDraft(message);
           return (
@@ -445,7 +570,7 @@ export default function SopDesigner({ search = location.search, canvas = window.
             </div>
           );
         })}
-        {running ? (
+        {running && generation ? (
           <div className="sop-designer-message assistant live">
             <ReplyTimeline steps={live.activity || []} startedAt={generation.startedAt} live />
             {live.answer ? <RichContent message={live.answer} projectId={context.projectId} /> : null}
@@ -507,7 +632,7 @@ export default function SopDesigner({ search = location.search, canvas = window.
               }}
             /> : null}
             <span className="toolbar-spacer" />
-            {running ? (
+            {running && generation ? (
               <button type="button" className="send-button stop" aria-label="停止生成" disabled={generation.cancelRequested} onClick={stop}>
                 <HarnessIcon name="chat-stop" size={14} />
               </button>
@@ -523,7 +648,7 @@ export default function SopDesigner({ search = location.search, canvas = window.
             : !context.projectId ? "先在顶栏选择项目" : !engineList.length ? <span>当前没有可用模型。<a href={configPath} target="_blank" rel="noopener noreferrer">去添加模型</a> · <button type="button" className="sop-designer-place" onClick={() => setCatalogRefresh((n) => n + 1)}>刷新模型</button></span>
               : <span>{engineChoice?.executionMachine ? sopText(`${engineChoice.executionMachine} · 本机账号 · `, `${engineChoice.executionMachine} · Local account · `) : ""}
                   仅生成草稿，确认后在画布上保存
-                  {catalog.engines.length > engineList.length ? <> · <a href={configPath} target="_blank" rel="noopener noreferrer">配置执行器</a></> : null}
+                  {(catalog.engines?.length || 0) > engineList.length ? <> · <a href={configPath} target="_blank" rel="noopener noreferrer">配置执行器</a></> : null}
                 </span>}
         </small>
       </form>
