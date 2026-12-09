@@ -230,3 +230,26 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/App.jsx` | `chatbot/src/App.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 21 Wave 5 root app component; updated `web/theme_sync_test.go`, `chatbot/tests/harness-select.test.mjs`, `chatbot/tests/message-order.test.mjs`, `chatbot/tests/conversation-header-layout.test.mjs` |
 | `chatbot/src/main.jsx` | `chatbot/src/main.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 21 Wave 5 workbench entry point; updated `chatbot/index.html`, `chatbot/tests/harness-select.test.mjs` |
 | `chatbot/src/prompt-editor-entry.jsx` | `chatbot/src/prompt-editor-entry.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 21 Wave 5 prompt-editor Shadow DOM entry point; updated `chatbot/vite.config.js` (completes all 83/83 `chatbot/src/` modules) |
+
+---
+
+## 8. Sub-project 2: `web/` Migration (`chore/web-ts-migration`)
+
+### Setup & Emit Architecture
+- **Source & output:** First-party browser scripts under `web/` move gradually from `web/<rel>.js` to `web/ts/<rel>.ts` via `git mv`. `scripts/build-web.sh` runs `tsc -p web/tsconfig.json` (`chatbot/node_modules/.bin/tsc`, TypeScript 7.0.2) to emit classic browser scripts back to `web/<rel>.js` (`"module": "preserve"`, `"moduleDetection": "legacy"`, `"strict": true`).
+- **Git & upstream hygiene:** Emitted `web/<rel>.js` files are added per batch to `.gitignore` so source `.ts` and compiled `.js` are never both tracked by git (`scripts/build-web.sh` fails if a tracked duplicate `.js` exists). `web/embed.go`, `web/*.html` `<script src>` paths, `web/previewui/index.go`, and `webtest` `vm.Script` loaders remain unchanged.
+- **Commands:**
+  - Compile `web/ts/` → `web/`: `bash scripts/build-web.sh` (or `make build-web`)
+  - Verify Go embedding & JS invariants: `go test ./web/... -count=1`
+  - Full Docker / binary builds (`Dockerfile`, `scripts/build-binaries.sh`, `scripts/build-chatbot.sh`, `Makefile`) invoke `scripts/build-web.sh` before Go embeds `web/` or Vite bundles `chatbot/`.
+- **Remaining JS & documented exceptions in `web/`:**
+  - `web/*_test.js` (33 standalone test helpers invoked by Go `exec.Command("node", ...)`), `web/hui_fake_dom.js` (shared Node fake DOM harness), and `web/extensions/agentflow-workspace/extension.js` (VS Code Web extension excluded from `web/tsconfig.json` until a dedicated batch/extension types config is added) remain JS.
+  - `web/monaco/`, `web/vscode-web/`, `web/vendor/`, and generated `web/native-chat/` remain excluded.
+- **Wave order:**
+  - **Wave 1 (Standalone & PreviewUI scripts — lowest coupling):** `boot-theme.js`, `boot.js`, `gongfeng-oauth-done.js`, `knowledge-oauth-done.js`, `bot-bind.js`, `bot-approve.js`, `login.js`, `previewui/theme.js`.
+  - **Wave 2+ (SPA utilities, HUI controls, view modules, core shell):** standalone page helpers (`vscode.js`, `rooms.js`, `knowledge.js`, `evolution.js`, `orchestrate.js`), leaf `web/app/*.js` controls & helpers, and finally `web/app.js` + feature modules + `web/app/start.js` with shared classic-script global declarations in `web/ts/types/`.
+
+### Converted File Mapping (`web/`)
+
+| Upstream JS Path | Fork TS Source Path | Emitted Ignored Path | Last Upstream Commit Reviewed | Notes |
+|---|---|---|---|---|

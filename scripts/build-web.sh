@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Compile web/ts/ TypeScript sources to classic browser scripts in web/.
+set -euo pipefail
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo_root"
+
+tsc_bin="$repo_root/chatbot/node_modules/.bin/tsc"
+if [[ ! -x "$tsc_bin" ]]; then
+  npm --prefix "$repo_root/chatbot" ci --include=dev --no-audit --no-fund
+fi
+
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  while IFS= read -r -d '' ts_file; do
+    rel="${ts_file#web/ts/}"
+    js_path="web/${rel%.ts}.js"
+    if git ls-files --error-unmatch "$js_path" >/dev/null 2>&1; then
+      echo "Duplicate tracked source: both $ts_file and $js_path are tracked by git" >&2
+      exit 1
+    fi
+  done < <(find web/ts -type f -name '*.ts' ! -name '*.d.ts' -print0)
+fi
+
+"$tsc_bin" -p "$repo_root/web/tsconfig.json"

@@ -14,6 +14,9 @@ esac
 output="${1:-$PWD/.local/bin}"
 mkdir -p "$output"
 output="$(cd "$output" && pwd)"
+if [[ $mode != helpers ]]; then
+  bash "$PWD/scripts/build-web.sh"
+fi
 if [[ $mode != helpers && ! -f web/native-chat/index.html ]]; then
   npm --prefix chatbot ci --include=dev --no-audit --no-fund
   npm --prefix chatbot run build

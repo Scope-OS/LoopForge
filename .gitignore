@@ -16,6 +16,7 @@ bin/
 node_modules/
 # Built by scripts/build-chatbot.sh and embedded by Go.
 web/native-chat/
+# Built from web/ts/ by scripts/build-web.sh and embedded by Go.
 __pycache__/
 *.pyc
 .venv/

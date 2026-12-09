@@ -74,6 +74,8 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '22'
+      - name: Compile web TypeScript sources
+        run: bash scripts/build-web.sh
       - name: Browser-free UI tests for the platform console
         run: npm ci --no-audit --no-fund && npm run coverage
         working-directory: webtest
