@@ -87,7 +87,7 @@ export interface ConversationRunMessageLike {
 export interface ConversationRunSessionLike {
   id?: string;
   projectId?: string;
-  runId?: string;
+  runId?: string | null;
   updatedAt?: string;
   messages?: ConversationRunMessageLike[];
 }

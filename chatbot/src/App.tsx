@@ -6,21 +6,22 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useChat } from "./useChat";
+import { useChat, type ChatGeneration, type ChatLiveState, type ChatMessage, type ChatSession } from "./useChat";
 import NativeApprovalPanel from "./NativeApprovalPanel";
-import { useNativeApprovals } from "./useNativeApprovals";
+import { useNativeApprovals, type NativeApprovalItem } from "./useNativeApprovals";
 import { AgentBrowserLinks } from "./agent-browser-links.js";
-import ActivityTrace, { ReplyTimeline } from "./ActivityTrace";
+import ActivityTrace, { ReplyTimeline, type DeferredActivityConfig } from "./ActivityTrace";
 import MessageInfo from "./MessageInfo";
 import MessageHistory from "./MessageHistory";
 import GenerationDiagnostics from "./GenerationDiagnostics";
-import { fullTime, messageSentAt, messageTimeLabel } from "./message-info.js";
+import { fullTime, messageSentAt, messageTimeLabel, type MessageTimestampItem } from "./message-info.js";
 import {
   activityForReply,
   finalReply,
   generationStored,
   hasTextSegments,
   streamingAnswerOpen,
+  type ActivityStep,
 } from "./activity";
 import {
   api,
@@ -38,6 +39,9 @@ import {
   isProposalTimeout,
   canChatInProject,
   projectPickerOptions,
+  type ApiAttachmentLike,
+  type CollectedArtifact,
+  type LiveToolItem,
 } from "./api";
 import {
   RichContent,
@@ -45,34 +49,42 @@ import {
   Attachment,
   ArtifactPreview,
   ImageLightbox,
+  type AttachmentItem,
 } from "./RichContent";
 import KnowledgeSources from "./KnowledgeSources";
 import {
   buildKnowledgeSummary,
   formatTextForCopy,
+  type KnowledgeRead,
 } from "./knowledge-citations.js";
-import { DraftCard } from "./SidePanel";
-import ArtifactPanel from "./ArtifactPanel";
+import { DraftCard, type DraftContext } from "./SidePanel";
+import ArtifactPanel, {
+  type ArtifactPanelSelection,
+  type ArtifactPanelView,
+  type BrowserElementReference,
+  type BrowserRequest,
+} from "./ArtifactPanel";
 import { useWorkspaceChanges } from "./useWorkspaceChanges";
 import { localId } from "./local-id.js";
 import RunAlerts from "./RunAlerts";
-import { runProblems, useConversationRuns } from "./runs.js";
+import { runProblems, useConversationRuns, type RunLike } from "./runs.js";
 import { isWorkflowDocument, reconcileOperation, visibleSidebarArtifact } from "./platform.js";
 import { isGeneratedArtifact, shouldRevealArtifactPanel } from "./artifact-autoreveal.js";
 import { IconButton, Dialog, Menu, SelectMenu, CredentialAction } from "./ui";
-import { CLIInstallAction, displayCLIInstallNotice, isCLIInstallNotice } from "./cli-install.jsx";
+import { CLIInstallAction, displayCLIInstallNotice, isCLIInstallNotice, type CLIInstallActionProps } from "./cli-install.jsx";
 import { credentialFieldForEngine, openCredentialSettings } from "./credentials";
-import { groupSessionHistory, scheduledSession, sessionProjectName } from "./session-history.js";
+import { groupSessionHistory, scheduledSession, sessionProjectName, type SessionHistoryItem } from "./session-history.js";
 import { runSessionState, sessionName, sessionReplyStatus, sessionTooltip, sidebarReplyStatus } from "./session-status.js";
 import { displayCopy, displayProjectName, uiText } from "./display-copy.js";
 import { unreadReply, useReadReplies } from "./session-unread.js";
-import ReferenceInput from "./ReferenceInput";
+import ReferenceInput, { type ReferenceInputHandle, type ReferenceItem } from "./ReferenceInput";
 import Participants, { Avatar, authorFor } from "./Participants";
 import IssueContext from "./IssueContext";
-import { insertMention } from "./mentions.js";
+import { insertMention, type MentionRange } from "./mentions.js";
 import { elementTitle } from "./element-context.js";
 import HarnessIcon from "./HarnessIcon";
 import QueuedMessages from "./QueuedMessages";
+import type { QueuedMessage } from "./message-queue.js";
 import "./message-queue.css";
 import ConversationStatusIcon from "./ConversationStatusIcon";
 import { SidebarSection } from "./SidebarPreview";
@@ -84,14 +96,15 @@ import {
   PROJECT_PREVIEW_LIMIT,
   SCHEDULED_TASK_PREVIEW_LIMIT,
   previewSessions,
+  type ScheduledJobLike,
 } from "./session-sections.js";
-import { useLocalConversations } from "./useLocalConversations.js";
+import { useLocalConversations, type LocalConversationSession, type LocalGenerationState } from "./useLocalConversations.js";
 import SessionContextMenu from "./SessionContextMenu";
 import { usePanelPresence } from "./usePanelPresence";
 import HomeWelcome from "./HomeWelcome";
-import ModelPicker from "./ModelPicker";
+import ModelPicker, { type ModelCredentialAction } from "./ModelPicker";
 import ModelProviderIcon, { hasProviderLogo } from "./ModelProviderIcon";
-import PermissionPicker, { normalizeApprovalMode } from "./PermissionPicker";
+import PermissionPicker, { normalizeApprovalMode, type ApprovalMode } from "./PermissionPicker";
 import { useComposerOptions } from "./composer-preferences.js";
 import { EXECUTORS, conversationEngine, engineBrand } from "./engines.js";
 import { effortOptions } from "./effort.js";
@@ -101,13 +114,131 @@ import "../../web/app/knowledge-refs.js";
 import "../../web/app/knowledge-refs.css";
 import SandboxPicker from "./SandboxPicker";
 import ExecutionMachinePicker from "./ExecutionMachinePicker";
-import { shouldRevealTitle, titleRevealTiming } from "./title-reveal.js";
+import { shouldRevealTitle, titleRevealTiming, type TitleRevealTiming } from "./title-reveal.js";
 import {
   THEME_KEY,
   readThemePreference,
   resolveTheme,
   writeThemePreference,
+  type ThemePreference,
 } from "./theme.js";
+
+type AppSession = ChatSession | LocalConversationSession;
+type AppMessage = ChatMessage;
+type AppGeneration = ChatGeneration | LocalGenerationState;
+
+interface PendingAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  previewURL: string;
+}
+
+interface ImagePreviewState {
+  src: string;
+  name: string;
+}
+
+interface HomeStarter {
+  id?: string;
+  icon?: string;
+  tone?: string;
+  title?: string;
+  description?: string;
+  action?: string;
+  prompt?: string;
+}
+
+interface StarterDraftState extends HomeStarter {
+  prompt: string;
+  key: string;
+}
+
+interface ComposerDraftData {
+  text: string;
+  attachments: ApiAttachmentLike[];
+  references: ReferenceItem[];
+  copiedFrom?: DraftOrigin | null;
+}
+
+interface VisibleDraftState {
+  key: string;
+  text: string;
+  attachments: ApiAttachmentLike[];
+  references: ReferenceItem[];
+}
+
+interface DraftOrigin {
+  slot: string;
+  approvalScope?: string;
+  mode: ApprovalMode;
+  snapshot: string;
+}
+
+interface SavedDraftApproval {
+  owner: string | undefined;
+  scope: string;
+  mode: ApprovalMode;
+  snapshot: string;
+}
+
+interface TranscriptSearchState {
+  searchTerm: string;
+  searchUser: string | null | undefined;
+  items: AppSession[];
+  failed: boolean;
+}
+
+interface SessionContextState {
+  id: string;
+  key: string;
+  anchor: HTMLElement;
+  x: number;
+  y: number;
+}
+
+interface RepositorySelectionState {
+  ids: string[];
+  projectId: string;
+}
+
+interface AppScheduleJob extends ScheduledJobLike {
+  id: string;
+  name?: string;
+  intervalSec?: number;
+  cron?: string;
+  sessionMode?: string;
+  lastStatus?: string;
+  lastSessionId?: string;
+}
+
+type AppMenu =
+  | { type: "filter" }
+  | { type: "project" }
+  | { type: "header-project" }
+  | { type: "add" }
+  | { type: "executor" }
+  | { type: "model" }
+  | { type: "effort" }
+  | { type: "approval" }
+  | { type: "host" };
+
+type AppDialog =
+  | { type: "rename"; session: AppSession }
+  | { type: "delete"; session: AppSession }
+  | { type: "search" }
+  | { type: "settings" }
+  | { type: "advanced" }
+  | { type: "edit"; index: number; value: string; fork: boolean };
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error
+    ? err.message
+    : typeof err === "object" && err !== null && "message" in err
+      ? String((err as { message?: unknown }).message ?? "")
+      : String(err ?? "");
+}
 
 const THEME_OPTIONS = [
   { value: "light", label: "浅色" },
@@ -115,23 +246,32 @@ const THEME_OPTIONS = [
   { value: "system", label: "跟随系统" },
 ];
 const environmentVisibilityKey = "agentflow.native-chat.environmentVisibility.v1";
-const sessionApprovalScope = ({ id, projectId }) => `approval.session:${JSON.stringify([id, projectId || ""])}`;
-const draftApprovalScope = (slot, projectId) =>
+const sessionApprovalScope = ({ id, projectId }: { id: string; projectId?: string }): string =>
+  `approval.session:${JSON.stringify([id, projectId || ""])}`;
+const draftApprovalScope = (slot: string, projectId: string): string =>
   slot.startsWith("issue:") ? `approval.${JSON.stringify([slot, projectId])}` : `approval.${slot}`;
 const maxMessageAttachments = 8;
 const incompleteDownload = /\.(?:crdownload|part|partial|download)$/i;
 const workflowDraftRequest = "请把已确认的流程存为当前项目的 LOOP 草稿，交给我确认。";
-const draftSnapshot = ({ text, attachments, references }) => JSON.stringify({ text, attachments, references });
+const draftSnapshot = ({
+  text,
+  attachments,
+  references,
+}: {
+  text: string;
+  attachments: ReadonlyArray<ApiAttachmentLike>;
+  references: ReadonlyArray<ReferenceItem>;
+}): string => JSON.stringify({ text, attachments, references });
 const sidebarWidthKey = "agentflow.sidebarWidth";
 const sidebarLayoutKey = "agentflow.sidebarLayoutVersion";
 const sidebarLayoutVersion = "grasp-reference-v3";
-function unreadLabel(count) {
+function unreadLabel(count: number): string {
   return uiText(`${count} 条未读`, `${count} unread`);
 }
-function showMoreConversations(count) {
+function showMoreConversations(count: number): string {
   return uiText(`展开其余 ${count} 条`, `Show ${count} more`);
 }
-function sidebarViewport() {
+function sidebarViewport(): Window {
   try {
     // The workbench and settings share the host's desktop breakpoint.
     window.parent.matchMedia("(min-width:1001px)");
@@ -140,7 +280,7 @@ function sidebarViewport() {
     return window;
   }
 }
-function readSidebarWidth() {
+function readSidebarWidth(): number {
   // Also migrate standalone workbench loads, before the first React render.
   if (localStorage.getItem(sidebarLayoutKey) !== sidebarLayoutVersion) {
     localStorage.removeItem(sidebarWidthKey);
@@ -151,9 +291,17 @@ function readSidebarWidth() {
     ? Math.round(Math.min(420, Math.max(220, saved)))
     : 304;
 }
-function useTitleReveal(sessionId, title, revealId) {
-  const lastRevealedId = useRef(null);
-  const [reveal, setReveal] = useState(null);
+function useTitleReveal(
+  sessionId: string | undefined,
+  title: string,
+  revealId: string | null | undefined,
+): TitleRevealTiming | null {
+  const lastRevealedId = useRef<string | null>(null);
+  const [reveal, setReveal] = useState<{
+    id: string | undefined;
+    title: string;
+    timing: TitleRevealTiming;
+  } | null>(null);
   // A layout effect swaps in the per-character spans before the first paint,
   // so the new title never flashes as plain text first.
   useLayoutEffect(() => {
@@ -180,7 +328,7 @@ function useTitleReveal(sessionId, title, revealId) {
     : null;
 }
 
-const homeStarters = [
+const homeStarters: HomeStarter[] = [
   {
     id: "quick-access",
     icon: "sparkles",
@@ -211,14 +359,21 @@ const homeStarters = [
   },
 ];
 
-const readJSON = (key, fallback) => {
+function readJSON<T>(key: string, fallback: T): T {
   try {
-    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+    const raw = localStorage.getItem(key);
+    return (raw ? (JSON.parse(raw) as T) : null) ?? fallback;
   } catch {
     return fallback;
   }
-};
-function MessageTime({ messages, index }) {
+}
+function MessageTime({
+  messages,
+  index,
+}: {
+  messages: ReadonlyArray<MessageTimestampItem>;
+  index: number;
+}): React.JSX.Element | null {
   const date = messageSentAt(messages, index);
   if (!date) return null;
   return (
@@ -231,13 +386,17 @@ function MessageTime({ messages, index }) {
     </time>
   );
 }
-function copiedReply(message, generation, live) {
+function copiedReply(
+  message: AppMessage,
+  generation: AppGeneration | null | undefined,
+  live: ActivityStep[] | undefined,
+): string {
   const steps = activityForReply(message, generation, live);
   const text = parseReply(message).message;
   const reply = hasTextSegments(steps) ? finalReply(text, steps) : text;
-  if (message?.knowledgeReads?.length > 0) {
+  if (message?.knowledgeReads?.length) {
     const narrationTexts = steps
-      .filter((s) => s.kind === "text" && s.text)
+      .filter((s): s is ActivityStep & { text: string } => s.kind === "text" && Boolean(s.text))
       .map((s) => s.text);
     return formatTextForCopy(reply, message.knowledgeReads, [
       ...narrationTexts,
@@ -246,7 +405,17 @@ function copiedReply(message, generation, live) {
   }
   return reply;
 }
-function ReplyHeading({ message, steps, deferredActivity, outcome }) {
+function ReplyHeading({
+  message,
+  steps,
+  deferredActivity,
+  outcome,
+}: {
+  message: AppMessage;
+  steps: ActivityStep[];
+  deferredActivity: DeferredActivityConfig | null;
+  outcome: string;
+}): React.JSX.Element {
   return (
     <div className="reply-heading">
       <ActivityTrace
@@ -260,7 +429,27 @@ function ReplyHeading({ message, steps, deferredActivity, outcome }) {
     </div>
   );
 }
-function AssistantTurn({ message, steps, deferredActivity, assets, projectId, sessionId, local, readOnly, onCLIInstall }) {
+function AssistantTurn({
+  message,
+  steps,
+  deferredActivity,
+  assets,
+  projectId,
+  sessionId,
+  local,
+  readOnly,
+  onCLIInstall,
+}: {
+  message: AppMessage;
+  steps: ActivityStep[];
+  deferredActivity: DeferredActivityConfig | null;
+  assets: CollectedArtifact[];
+  projectId?: string;
+  sessionId?: string;
+  local?: boolean;
+  readOnly?: boolean;
+  onCLIInstall?: CLIInstallActionProps["onResult"];
+}): React.JSX.Element {
   const reply = parseReply(message);
   const outcome = message.failure || message.unfinished === "AI 助手生成失败，请稍后重试" ? "failed"
     : message.unfinished === "生成已停止" ? "cancelled"
@@ -276,18 +465,18 @@ function AssistantTurn({ message, steps, deferredActivity, assets, projectId, se
   const knowledgeSummary = useMemo(() => {
     if (!hasReads) return null;
     const narrationTexts = steps
-      .filter((s) => s.kind === "text" && s.text)
+      .filter((s): s is ActivityStep & { text: string } => s.kind === "text" && Boolean(s.text))
       .map((s) => s.text);
     return buildKnowledgeSummary(message.knowledgeReads, [
       ...narrationTexts,
       answerText,
     ]);
   }, [hasReads, message.knowledgeReads, steps, answerText]);
-  const [highlightedCite, setHighlightedCite] = useState(null);
-  const sourcesRef = useRef(null);
-  const highlightTimer = useRef(null);
+  const [highlightedCite, setHighlightedCite] = useState<number | null>(null);
+  const sourcesRef = useRef<HTMLDivElement | null>(null);
+  const highlightTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
-  const handleCitationClick = useCallback((citeIndex) => {
+  const handleCitationClick = useCallback((citeIndex: number): void => {
     setHighlightedCite(citeIndex);
     window.clearTimeout(highlightTimer.current);
     highlightTimer.current = window.setTimeout(() => setHighlightedCite(null), 2000);
@@ -336,7 +525,23 @@ function AssistantTurn({ message, steps, deferredActivity, assets, projectId, se
     </>
   );
 }
-function LiveMessage({ live, generation, finished = false, local = false, readOnly = false, hasKnowledgeRefs = false, approvals = [] }) {
+function LiveMessage({
+  live,
+  generation,
+  finished = false,
+  local = false,
+  readOnly = false,
+  hasKnowledgeRefs = false,
+  approvals = [],
+}: {
+  live: ChatLiveState;
+  generation: AppGeneration | null | undefined;
+  finished?: boolean;
+  local?: boolean;
+  readOnly?: boolean;
+  hasKnowledgeRefs?: boolean;
+  approvals?: ReadonlyArray<NativeApprovalItem>;
+}): React.JSX.Element {
   const steps = live.activity || [];
   const textual = hasTextSegments(steps);
   const outcome = finished ? generation?.status : "";
@@ -409,13 +614,21 @@ function readIssueMention() {
   return issueId ? { issueId, projectId: params.get("projectId") || "", ...(intent ? { intent } : {}) } : null;
 }
 
-function RenameSessionDialog({ session, rename, onClose }) {
+function RenameSessionDialog({
+  session,
+  rename,
+  onClose,
+}: {
+  session: AppSession;
+  rename: (id: string, title: string) => Promise<unknown>;
+  onClose: () => void;
+}): React.JSX.Element {
   const [value, setValue] = useState(session.title || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const title = value.trim();
 
-  async function save(event) {
+  async function save(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (!title || saving) return;
     setSaving(true);
@@ -423,8 +636,8 @@ function RenameSessionDialog({ session, rename, onClose }) {
     try {
       if (await rename(session.id, title)) onClose();
       else setError("保存会话名称失败");
-    } catch (error) {
-      setError(error.message);
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -463,7 +676,7 @@ function RenameSessionDialog({ session, rename, onClose }) {
   );
 }
 
-export default function App() {
+export default function App(): React.JSX.Element {
   const realChat = useChat();
   const chat = useLocalConversations(realChat);
   // One poll feeds the cards, the reply status and the tool rows alike.
@@ -480,43 +693,43 @@ export default function App() {
       () => sidebarViewport().matchMedia("(min-width:1001px)").matches,
     );
   const [panel, setPanel] = useState(false),
-    [panelView, setPanelView] = useState("artifacts"),
+    [panelView, setPanelView] = useState<ArtifactPanelView>("artifacts"),
     [artifactUnread, setArtifactUnread] = useState(0),
     [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth),
-    [selectedArtifact, setSelectedArtifact] = useState(null),
-    [menu, setMenu] = useState(null),
-    [sessionContext, setSessionContext] = useState(null),
-    [dialog, setDialog] = useState(null),
+    [selectedArtifact, setSelectedArtifact] = useState<ArtifactPanelSelection | null>(null),
+    [menu, setMenu] = useState<AppMenu | null>(null),
+    [sessionContext, setSessionContext] = useState<SessionContextState | null>(null),
+    [dialog, setDialog] = useState<AppDialog | null>(null),
     [issueContextOpen, setIssueContextOpen] = useState(false),
     [searchQuery, setSearchQuery] = useState(""),
-    [transcriptSearch, setTranscriptSearch] = useState(null),
+    [transcriptSearch, setTranscriptSearch] = useState<TranscriptSearchState | null>(null),
     [archived, setArchived] = useState(false),
     [mineOnly, setMineOnly] = useState(false),
-    [collapsedProjects, setCollapsedProjects] = useState({}),
-    [expandedProjects, setExpandedProjects] = useState({}),
+    [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({}),
+    [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({}),
     [pinnedOpen, setPinnedOpen] = useState(true),
-    [pins, setPins] = useState({}),
+    [pins, setPins] = useState<Record<string, string[]>>({}),
     [text, setText] = useState(""),
-    [attachments, setAttachments] = useState([]),
-    [pendingAttachments, setPendingAttachments] = useState([]),
-    [imagePreview, setImagePreview] = useState(null),
-    [references, setReferences] = useState([]),
+    [attachments, setAttachments] = useState<AttachmentItem[]>([]),
+    [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]),
+    [imagePreview, setImagePreview] = useState<ImagePreviewState | null>(null),
+    [references, setReferences] = useState<ReferenceItem[]>([]),
     [issueMention, setIssueMention] = useState(readIssueMention),
     [issueDraft, setIssueDraft] = useState(readIssueMention),
-    [mention, setMention] = useState(null),
-    [repositorySelections, setRepositorySelections] = useState({}),
+    [mention, setMention] = useState<MentionRange | null>(null),
+    [repositorySelections, setRepositorySelections] = useState<Record<string, RepositorySelectionState>>({}),
     [uploading, setUploading] = useState(false),
     [runsRefresh, setRunsRefresh] = useState(0),
-    [starterDraft, setStarterDraft] = useState(null),
-    [completedSetupProject, setCompletedSetupProject] = useState(null),
+    [starterDraft, setStarterDraft] = useState<StarterDraftState | null>(null),
+    [completedSetupProject, setCompletedSetupProject] = useState<string | null>(null),
     [quickAccessOpen, setQuickAccessOpen] = useState(
       () => new URLSearchParams(location.search).get("quickAccess") === "1",
     ),
-    [theme, setTheme] = useState(() => readThemePreference(localStorage)),
-    [environmentVisibility, setEnvironmentVisibility] = useState(() => readJSON(environmentVisibilityKey, {}));
+    [theme, setTheme] = useState<ThemePreference>(() => readThemePreference(localStorage)),
+    [environmentVisibility, setEnvironmentVisibility] = useState<Record<string, boolean>>(() => readJSON(environmentVisibilityKey, {}));
   const environmentPreferenceOwner = String(chat.user?.id || "guest");
   const showEnvironmentPicker = environmentVisibility[environmentPreferenceOwner] === true;
-  function changeEnvironmentVisibility(visible) {
+  function changeEnvironmentVisibility(visible: boolean): void {
     const next = { ...readJSON(environmentVisibilityKey, {}), [environmentPreferenceOwner]: visible };
     setEnvironmentVisibility(next);
     try { localStorage.setItem(environmentVisibilityKey, JSON.stringify(next)); } catch {}
@@ -527,21 +740,21 @@ export default function App() {
     setIssueMention(null);
     chat.newChat();
   }
-  const input = useRef(),
-    referenceInput = useRef(),
-    sessionPress = useRef(null),
-    sessionClickSuppressed = useRef(null),
-    projectPicker = useRef(null),
-    headerProjectPicker = useRef(null),
-    fileInput = useRef(),
-    scroll = useRef(),
+  const input = useRef<HTMLTextAreaElement | null>(null),
+    referenceInput = useRef<ReferenceInputHandle | null>(null),
+    sessionPress = useRef<{ x: number; y: number; timer: number } | null>(null),
+    sessionClickSuppressed = useRef<{ id: string; until: number } | null>(null),
+    projectPicker = useRef<HTMLButtonElement | null>(null),
+    headerProjectPicker = useRef<HTMLButtonElement | null>(null),
+    fileInput = useRef<HTMLInputElement | null>(null),
+    scroll = useRef<HTMLDivElement | null>(null),
     follow = useRef(true),
-    draftReady = useRef(null),
-    draftOrigin = useRef(null),
-    savingDraftApproval = useRef(null),
-    previousArtifacts = useRef({ id: null, ids: new Set(), baselined: false }),
-    dialogInput = useRef();
-  const previews = useMemo(() => ({ uploaded: new Map(), pending: new Set() }), [chat.user?.id]);
+    draftReady = useRef<string | null>(null),
+    draftOrigin = useRef<DraftOrigin | null>(null),
+    savingDraftApproval = useRef<SavedDraftApproval | null>(null),
+    previousArtifacts = useRef<{ id: string | null; ids: Set<string>; baselined: boolean }>({ id: null, ids: new Set(), baselined: false }),
+    dialogInput = useRef<HTMLInputElement | null>(null);
+  const previews = useMemo(() => ({ uploaded: new Map<string, string>(), pending: new Set<string>() }), [chat.user?.id]);
   useEffect(() => () => {
     for (const url of previews.uploaded.values()) URL.revokeObjectURL(url);
     for (const url of previews.pending) URL.revokeObjectURL(url);
@@ -553,15 +766,15 @@ export default function App() {
   const newDraftSlot = issueDraft && issueDraft.projectId === chat.projectId ? "issue:" + issueDraft.issueId : "new:" + chat.projectId;
   const draftKeyPrefix = `agentflow.native-chat.draft.${chat.user?.id || "guest"}.`;
   const draftKey = draftKeyPrefix + (chat.activeId || newDraftSlot);
-  const visibleDraft = useRef(null);
+  const visibleDraft = useRef<VisibleDraftState>({ key: draftKey, text, attachments, references });
   visibleDraft.current = { key: draftKey, text, attachments, references };
   const approvalOwner = realChat.user?.isGuest ? "guest" : realChat.user?.id;
   const { readOptions: readApproval, saveOptions: saveApproval } = useComposerOptions(approvalOwner);
   const approvalScope = chat.activeId
     ? chat.session?.id === chat.activeId && sessionApprovalScope(chat.session)
     : draftApprovalScope(newDraftSlot, chat.projectId);
-  const approval = normalizeApprovalMode((approvalScope && readApproval(approvalScope).mode) || (!chat.activeId && chat.defaultApproval));
-  function setApproval(value) {
+  const approval = normalizeApprovalMode(((approvalScope && readApproval(approvalScope).mode) || (!chat.activeId && chat.defaultApproval)) || undefined);
+  function setApproval(value: string): void {
     if (!approvalScope) return;
     const mode = normalizeApprovalMode(value);
     const saving = savingDraftApproval.current;
@@ -569,20 +782,20 @@ export default function App() {
         draftSnapshot(visibleDraft.current) === saving.snapshot) saving.mode = mode;
     saveApproval(approvalScope, { mode });
   }
-  function clearDraftApproval(scope, mode) {
+  function clearDraftApproval(scope: string, mode: ApprovalMode): void {
     if (readApproval(scope).mode === mode) saveApproval(scope, null);
   }
-  function persistDraft(key, draft) {
+  function persistDraft(key: string, draft: ComposerDraftData): void {
     try {
       localStorage.setItem(key, JSON.stringify(draft));
     } catch {
       chat.setError(uiText("浏览器存储空间不足，草稿仍保留在当前页面。请移除较大的附件后重试。", "Browser storage is full. Your draft is still on this page; remove large attachments and try again."));
     }
   }
-  function clearDraftIfUnchanged(key, snapshot) {
+  function clearDraftIfUnchanged(key: string, snapshot: string): boolean {
     const visible = visibleDraft.current;
     const inComposer = visible.key === key && draftReady.current === key;
-    const stored = readJSON(key, null);
+    const stored = readJSON<ComposerDraftData | null>(key, null);
     if ((inComposer && draftSnapshot(visible) !== snapshot) ||
         (stored && draftSnapshot(stored) !== snapshot)) return false;
     try { localStorage.removeItem(key); } catch {}
@@ -643,15 +856,16 @@ export default function App() {
   useEffect(() => setPanelView("artifacts"), [chat.activeId]);
   // Workspace and localhost addresses in replies open in the side panel's
   // Agent browser: the user's own browser cannot reach the execution machine.
-  const [browserRequest, setBrowserRequest] = useState(null);
+  const [browserRequest, setBrowserRequest] = useState<BrowserRequest | null>(null);
   useEffect(() => setBrowserRequest(null), [chat.activeId]);
-  const openAgentBrowser = useCallback((url) => {
+  const openAgentBrowser = useCallback((url: string): void => {
     setBrowserRequest({ id: `${Date.now()}-${Math.random()}`, url });
     setPanelView("browser");
     setPanel(true);
   }, []);
   const browserRequestHandled = useCallback(
-    (id) => setBrowserRequest((current) => (current?.id === id ? null : current)),
+    (id?: string | number): void =>
+      setBrowserRequest((current) => (current?.id === id ? null : current)),
     [],
   );
   useEffect(() => setIssueContextOpen(false), [chat.activeId, chat.projectId]);
@@ -682,7 +896,7 @@ export default function App() {
     () => chat.session?.messages?.flatMap((message) => message.references || []) || [],
     [chat.session?.messages],
   );
-  const operationContext = {
+  const operationContext: DraftContext = {
     projects: chat.projects,
     projectId: chat.projectId,
     issueId: chat.issueId,
@@ -696,8 +910,8 @@ export default function App() {
       setRepositorySelections((old) => ({ ...old, [id]: { ids, projectId } })),
   };
   const pinned =
-    pins[chat.user?.id] ||
-    readJSON(`agentflow.native-chat.pins.${chat.user?.id}`, []);
+    (chat.user?.id ? pins[chat.user.id] : undefined) ||
+    readJSON<string[]>(`agentflow.native-chat.pins.${chat.user?.id}`, []);
   const currentProject = chat.projects.find((p) => p.id === chat.projectId);
   const projectName =
     currentProject?.name ||
@@ -723,7 +937,7 @@ export default function App() {
     (hasComposerExecutor && (selectedModel?.name || typedModel)?.replace(/^Claude-/, "").replace(/^GPT-/, "")) || "模型";
   const hasConcreteModel = chat.models.some(({ id, disabled, unavailable }) =>
     !disabled && !unavailable && id && id !== "default" && id !== `${chat.executor}:default`);
-  let modelCredentialAction;
+  let modelCredentialAction: ModelCredentialAction | undefined;
   if (chat.executor && chat.user && !chat.user.isGuest) {
     if (chat.executor === "codebuddy") {
       modelCredentialAction = {
@@ -765,7 +979,7 @@ export default function App() {
       onSelect: () => setQuickAccessOpen(true),
     },
   ];
-  function chooseProject(id) {
+  function chooseProject(id: string): void {
     const project = chat.projects.find((p) => p.id === id);
     if (project && !canChatInProject(project, chat.user)) {
       chat.setError(
@@ -784,7 +998,7 @@ export default function App() {
     .some((prompt) => text.trimStart().startsWith(prompt));
   const canPrepareWorkflowDraft = Boolean(chat.projectId && chat.user && !chat.user.isGuest &&
     !chat.local && !chat.readOnly && !chat.session?.runId && !chat.session?.shared && !sessionLoading);
-  function useStarter(starter) {
+  function useStarter(starter: HomeStarter & { prompt: string }): void {
     const prompt = displayCopy(starter.prompt);
     const current = (currentStarter ? text.slice(currentStarter.prompt.length) : text).trim();
     setText(current ? `${prompt}\n${current}` : prompt);
@@ -799,7 +1013,7 @@ export default function App() {
       editor.style.height = `${Math.min(editor.scrollHeight, 220)}px`;
     });
   }
-  function handleStarter(starter) {
+  function handleStarter(starter: HomeStarter): void {
     if (starter.id === "quick-access") {
       setQuickAccessOpen(true);
       return;
@@ -809,9 +1023,15 @@ export default function App() {
       projectPicker.current?.focus();
       return;
     }
-    useStarter(starter);
+    if (starter.prompt) useStarter({ ...starter, prompt: starter.prompt });
   }
-  function prepareWorkflowDraft({ attachment, workspacePath } = {}) {
+  function prepareWorkflowDraft({
+    attachment,
+    workspacePath,
+  }: {
+    attachment?: AttachmentItem | ApiAttachmentLike;
+    workspacePath?: string;
+  } = {}): void {
     if (!canPrepareWorkflowDraft) return;
     let source = "请使用我指定的会话文件或已确认的流程。如果来源不明确，先请我选择产物或上传文件。";
     if (attachment)
@@ -846,7 +1066,7 @@ export default function App() {
   useEffect(() => {
     const wide = sidebarViewport().matchMedia("(min-width:1001px)");
     const apply = () => setSidebarWidth(readSidebarWidth());
-    const onStorage = (event) => {
+    const onStorage = (event: StorageEvent): void => {
       if (
         !event.key ||
         event.key === sidebarWidthKey ||
@@ -876,7 +1096,7 @@ export default function App() {
   }, [theme]);
   useEffect(() => {
     // The host shell writes the same key; storage events only reach the other documents.
-    const onStorage = (event) => {
+    const onStorage = (event: StorageEvent): void => {
       if (!event.key || event.key === THEME_KEY)
         setTheme(readThemePreference(localStorage));
     };
@@ -885,9 +1105,9 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (!chat.user) return;
-    const value = readJSON(draftKey, {});
+    const value = readJSON<Partial<ComposerDraftData>>(draftKey, {});
     setText(value.text || "");
-    setAttachments(value.attachments || []);
+    setAttachments((value.attachments || []) as AttachmentItem[]);
     setReferences(value.references || []);
     draftOrigin.current = value.copiedFrom || null;
     draftReady.current = draftKey;
@@ -903,7 +1123,7 @@ export default function App() {
   // new conversation with the requirement already @-mentioned. It waits for
   // the new conversation's draft to load so the draft does not overwrite it.
   useEffect(() => {
-    const listener = (event) => {
+    const listener = (event: MessageEvent): void => {
       if (
         event.source !== window.parent ||
         event.origin !== location.origin
@@ -940,15 +1160,16 @@ export default function App() {
     ) return;
     let current = true;
     const focusBeforeHandoff = document.activeElement;
-    api(`/api/issues/${encodeURIComponent(issueMention.issueId)}`)
+    api<{ issue?: { id: string; title?: string; projectId?: string }; id?: string; title?: string; projectId?: string }>(`/api/issues/${encodeURIComponent(issueMention.issueId)}`)
       .then((data) => {
         if (!current) return;
         const issue = data.issue || data;
-        if ((readJSON(draftKey, {}).references || []).some((r) => r.type === "issue" && r.id === issue.id)) return;
-        const ref = {
+        if ((readJSON<Partial<ComposerDraftData>>(draftKey, {}).references || []).some((r) => r.type === "issue" && r.id === issue.id)) return;
+        const issueId = issue.id || issueMention.issueId;
+        const ref: ReferenceItem = {
           type: "issue",
-          id: issue.id,
-          name: issue.title || issue.id,
+          id: issueId,
+          name: issue.title || issueId,
           projectId: issue.projectId,
         };
         const value = insertMention("", { start: 0, end: 0 }, ref);
@@ -968,7 +1189,7 @@ export default function App() {
           editor.setSelectionRange(initialCaret, initialCaret);
         });
       })
-      .catch((e) => current && chat.setError(e.message))
+      .catch((e) => current && chat.setError(errorMessage(e)))
       .finally(() => {
         if (!current) return;
         setIssueMention(null);
@@ -1052,7 +1273,7 @@ export default function App() {
     runAlertKeys,
   ]);
   useEffect(() => {
-    const keyboard = (e) => {
+    const keyboard = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setDialog({ type: "search" });
@@ -1084,24 +1305,29 @@ export default function App() {
     closeDialog = () => {
       setDialog(null);
     };
-  function togglePin(id) {
+  function togglePin(id: string): void {
+    const userId = chat.user?.id;
+    if (!userId) return;
     const updated = pinned.includes(id)
       ? pinned.filter((x) => x !== id)
       : [...pinned, id];
     localStorage.setItem(
-      `agentflow.native-chat.pins.${chat.user.id}`,
+      `agentflow.native-chat.pins.${userId}`,
       JSON.stringify(updated),
     );
-    setPins({ ...pins, [chat.user.id]: updated });
+    setPins({ ...pins, [userId]: updated });
     closeMenu();
   }
-  function openArtifact(a) {
+  function openArtifact(a: ArtifactPanelSelection): void {
     setArtifactUnread(0);
     setPanelView("artifacts");
     setPanel(true);
     setSelectedArtifact(a);
   }
-  function navigate(view, options = {}) {
+  function navigate(
+    view: string,
+    options: { projectId?: string; action?: string; jobId?: string } = {},
+  ): void {
     if (window.parent !== window)
       window.parent.postMessage(
         { type: "agentflow-chat-open-view", view, ...options },
@@ -1111,16 +1337,19 @@ export default function App() {
     closeDialog();
     closeMenu();
   }
-  async function submit() {
+  async function submit(): Promise<void> {
     if (!chat.ready || !hasComposerExecutor || uploading || composerLoading || draftReady.current !== draftKey ||
         (!chat.activeId && savingDraftApproval.current)) return;
     follow.current = true;
     const snapshot = draftSnapshot({ text, attachments, references });
-    const draftApproval = chat.activeId ? null : { owner: approvalOwner, scope: approvalScope, mode: approval, snapshot };
+    const draftApproval: SavedDraftApproval | null = chat.activeId
+      ? null
+      : { owner: approvalOwner, scope: approvalScope || "", mode: approval, snapshot };
     const copiedFrom = draftOrigin.current;
     if (draftApproval) savingDraftApproval.current = draftApproval;
-    let savedDraftKey, savedApprovalMode;
-    const onSessionCreated = draftApproval ? (saved) => {
+    let savedDraftKey: string | undefined;
+    let savedApprovalMode: ApprovalMode | undefined;
+    const onSessionCreated = draftApproval ? (saved: ChatSession): void => {
       savedDraftKey = draftKeyPrefix + saved.id;
       savedApprovalMode = draftApproval.mode;
       saveApproval(sessionApprovalScope(saved), { mode: savedApprovalMode });
@@ -1139,7 +1368,8 @@ export default function App() {
     const visible = visibleDraft.current;
     if (ok) {
       const clearedDraft = clearDraftIfUnchanged(draftKey, snapshot);
-      if (clearedDraft && savedDraftKey) clearDraftApproval(draftApproval.scope, savedApprovalMode);
+      if (clearedDraft && savedDraftKey && draftApproval && savedApprovalMode)
+        clearDraftApproval(draftApproval.scope, savedApprovalMode);
       if (copiedFrom?.snapshot === snapshot && /^(new|issue):/.test(copiedFrom.slot)) {
         const originKey = draftKeyPrefix + copiedFrom.slot;
         if (clearDraftIfUnchanged(originKey, snapshot)) {
@@ -1152,7 +1382,7 @@ export default function App() {
         const origin = JSON.stringify(copiedFrom);
         if (visible.key === draftKey && JSON.stringify(draftOrigin.current) === origin)
           draftOrigin.current = null;
-        const stored = readJSON(draftKey, null);
+        const stored = readJSON<ComposerDraftData | null>(draftKey, null);
         if (stored && JSON.stringify(stored.copiedFrom) === origin) {
           const { text, attachments, references } = stored;
           persistDraft(draftKey, { text, attachments, references });
@@ -1164,8 +1394,8 @@ export default function App() {
       // content in the visible conversation so the user can retry.
       draftOrigin.current = {
         slot: newDraftSlot,
-        approvalScope: draftApproval.scope,
-        mode: savedApprovalMode,
+        approvalScope: draftApproval?.scope,
+        mode: savedApprovalMode || approval,
         snapshot,
       };
       setText(text);
@@ -1173,37 +1403,38 @@ export default function App() {
       setReferences(references);
     }
   }
-  function editQueued(item) {
+  function editQueued(item: QueuedMessage): void {
     chat.removeQueued(item.id);
     setText((current) =>
       current.trim() ? `${item.text}\n${current}` : item.text,
     );
-    setAttachments((old) => [...(item.attachments || []), ...old]);
+    setAttachments((old) => [...((item.attachments || []) as AttachmentItem[]), ...old]);
     setReferences((old) => [
-      ...(item.references || []).filter(
+      ...((item.references || []) as ReferenceItem[]).filter(
         (ref) => !old.some((o) => o.type === ref.type && o.id === ref.id),
       ),
       ...old,
     ]);
     input.current?.focus();
   }
-  function composerPreviewURL(a) {
+  function composerPreviewURL(a: AttachmentItem): string {
     return (
-      previews.uploaded.get(a.id) ||
+      (a.id ? previews.uploaded.get(a.id) : undefined) ||
       attachmentURL(a, chat.session?.id || chat.activeId || "")
     );
   }
-  function releaseUploadedPreview(id) {
+  function releaseUploadedPreview(id?: string): void {
+    if (!id) return;
     const url = previews.uploaded.get(id);
     if (!url) return;
     URL.revokeObjectURL(url);
     previews.uploaded.delete(id);
   }
-  function removeAttachment(a) {
+  function removeAttachment(a: AttachmentItem): void {
     releaseUploadedPreview(a.id);
     setAttachments((old) => old.filter((x) => x.id !== a.id));
   }
-  async function upload(files) {
+  async function upload(files: File[]): Promise<void> {
     if (!files.length) return;
     const completed = files.filter(file => !incompleteDownload.test(file.name.trim()));
     if (completed.length !== files.length)
@@ -1215,7 +1446,7 @@ export default function App() {
     }
     const origin = visibleDraft.current.key;
     setUploading(true);
-    const results = [];
+    const results: AttachmentItem[] = [];
     try {
       for (const file of completed) {
         if (file.size > 10 * 1024 * 1024) throw Error(uiText("单个附件不能超过 10 MB", "Attachments must be 10 MB or smaller"));
@@ -1225,7 +1456,7 @@ export default function App() {
           file.type?.startsWith("image/") && !chat.local
             ? URL.createObjectURL(file)
             : "";
-        const slot = previewURL
+        const slot: PendingAttachment | null = previewURL
           ? {
               id: localId("pending"),
               name: file.name || uiText("粘贴的图片", "Pasted image"),
@@ -1240,9 +1471,9 @@ export default function App() {
         }
         try {
           if (chat.local) {
-            const localDataUrl = await new Promise((resolve, reject) => {
+            const localDataUrl = await new Promise<string>((resolve, reject) => {
               const reader = new FileReader();
-              reader.onload = () => resolve(reader.result);
+              reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
               reader.onerror = () =>
                 reject(Error(uiText("文件读取失败，请重新选择。", "Failed to read file. Please choose it again.")));
               reader.readAsDataURL(file);
@@ -1259,7 +1490,7 @@ export default function App() {
           const body = new FormData();
           body.append("file", file);
           body.append("projectId", chat.projectId);
-          const uploaded = await api("/api/assistant/attachments", {
+          const uploaded = await api<AttachmentItem>("/api/assistant/attachments", {
             method: "POST",
             body,
           });
@@ -1270,11 +1501,11 @@ export default function App() {
             // and transcript refreshes, without persisting browser-local URLs.
             if (previews.uploaded.size >= maxMessageAttachments)
               releaseUploadedPreview(previews.uploaded.keys().next().value);
-            previews.uploaded.set(uploaded.id, previewURL);
+            if (uploaded.id) previews.uploaded.set(uploaded.id, previewURL);
           }
           results.push(uploaded);
         } catch (err) {
-          if (previews.pending.delete(previewURL)) URL.revokeObjectURL(previewURL);
+          if (previewURL && previews.pending.delete(previewURL)) URL.revokeObjectURL(previewURL);
           throw err;
         } finally {
           if (slot)
@@ -1284,7 +1515,7 @@ export default function App() {
         }
       }
     } catch (e) {
-      chat.setError(e.message);
+      chat.setError(errorMessage(e));
     } finally {
       if (results.length && visibleDraft.current.key === origin)
         setAttachments((old) => [...old, ...results]);
@@ -1293,7 +1524,7 @@ export default function App() {
   }
   // addElementReference takes an element picked in the native preview: it
   // rides along as a reference chip, without a token in the text.
-  function addElementReference(ref) {
+  function addElementReference(ref: BrowserElementReference): void {
     if (references.length >= 12) {
       chat.setError(uiText("每轮最多引用 12 个对象。", "You can reference up to 12 items per turn."));
       return;
@@ -1301,11 +1532,11 @@ export default function App() {
     setReferences((old) => [...old, ref]);
     requestAnimationFrame(() => input.current?.focus());
   }
-  const [sidebarTab, setSidebarTab] = useState("personal");
-  const [scheduledGroupMode, setScheduledGroupMode] = useState("task");
-  const [collapsedTasks, setCollapsedTasks] = useState({});
-  const [expandedTasks, setExpandedTasks] = useState({});
-  const [scheduleJobs, setScheduleJobs] = useState([]);
+  const [sidebarTab, setSidebarTab] = useState<"personal" | "scheduled">("personal");
+  const [scheduledGroupMode, setScheduledGroupMode] = useState<"task" | "timeline">("task");
+  const [collapsedTasks, setCollapsedTasks] = useState<Record<string, boolean>>({});
+  const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
+  const [scheduleJobs, setScheduleJobs] = useState<AppScheduleJob[]>([]);
   const enabledPromptJobs = scheduleJobs.filter((job) => job.skipDispatch && job.enabled).length;
   const [runningScheduleId, setRunningScheduleId] = useState("");
 
@@ -1354,11 +1585,11 @@ export default function App() {
     return loadScheduleJobs();
   }, [chat.ready, chat.local, sidebarTab, isViewingScheduled, loadScheduleJobs]);
 
-  async function runScheduledJobNow(jobId) {
+  async function runScheduledJobNow(jobId?: string): Promise<void> {
     if (!jobId || runningScheduleId) return;
     setRunningScheduleId(jobId);
     try {
-      const saved = await write(`/api/schedule-jobs/${encodeURIComponent(jobId)}/run`, {});
+      const saved = await write<AppScheduleJob>(`/api/schedule-jobs/${encodeURIComponent(jobId)}/run`, {});
       if (saved?.id) {
         setScheduleJobs((list) =>
           list.some((item) => item.id === saved.id)
@@ -1372,7 +1603,7 @@ export default function App() {
         chat.open(saved.lastSessionId);
       }
     } catch (err) {
-      chat.setError(err?.message || uiText("立即执行定时任务失败", "Failed to run scheduled task now"));
+      chat.setError(errorMessage(err) || uiText("立即执行定时任务失败", "Failed to run scheduled task now"));
     } finally {
       setRunningScheduleId("");
     }
@@ -1453,7 +1684,7 @@ export default function App() {
     const request = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const items = await api(`/api/assistant/sessions?${new URLSearchParams({ messageQuery: searchTerm })}`, { signal: request.signal });
+        const items = await api<AppSession[]>(`/api/assistant/sessions?${new URLSearchParams({ messageQuery: searchTerm })}`, { signal: request.signal });
         if (!Array.isArray(items)) throw new Error("Invalid conversation search response");
         if (!request.signal.aborted) setTranscriptSearch({ searchTerm, searchUser, items, failed: false });
       } catch {
@@ -1467,8 +1698,8 @@ export default function App() {
   }, [searchOpen, canSearchMessages, searchUser, searchTerm]);
   const transcriptResult = transcriptSearch?.searchTerm === searchTerm && transcriptSearch.searchUser === searchUser
     ? transcriptSearch : null;
-  const searchSessions = new Map(searchOpen ? chat.sessions.map((session) => [session.id, session]) : []);
-  const messageMatches = new Set();
+  const searchSessions = new Map<string, AppSession>(searchOpen ? chat.sessions.map((session) => [session.id, session]) : []);
+  const messageMatches = new Set<string>();
   if (searchOpen && searchTerm) {
     for (const session of transcriptResult?.items || []) {
       messageMatches.add(session.id);
@@ -1512,7 +1743,7 @@ export default function App() {
     if (previousSidebar.current && !sidebar) {
       const navigation = document.getElementById("conversation-navigation");
       if (navigation?.contains(document.activeElement) || document.activeElement === document.body)
-        document.querySelector(".sidebar-toggle")?.focus({ preventScroll: true });
+        document.querySelector<HTMLElement>(".sidebar-toggle")?.focus({ preventScroll: true });
       setMenu(null);
       setSessionContext(null);
     }
@@ -1523,26 +1754,32 @@ export default function App() {
     sessionPress.current = null;
   }
   useEffect(() => cancelSessionPress, []);
-  function openSessionContext(event, session, keyboard = false) {
+  function openSessionContext(
+    event: React.SyntheticEvent<HTMLElement>,
+    session: AppSession,
+    keyboard = false,
+  ): void {
     event.preventDefault();
     event.stopPropagation();
     cancelSessionPress();
-    if (["touch", "pen"].includes(event.nativeEvent?.pointerType))
+    const nativePointerType =
+      "pointerType" in event.nativeEvent ? String(event.nativeEvent.pointerType || "") : "";
+    if (["touch", "pen"].includes(nativePointerType))
       sessionClickSuppressed.current = { id: session.id, until: Date.now() + 1200 };
     const anchor = event.currentTarget.matches("button")
       ? event.currentTarget
-      : event.currentTarget.querySelector(".session-link");
+      : event.currentTarget.querySelector<HTMLElement>(".session-link") || event.currentTarget;
     const bounds = anchor.getBoundingClientRect();
     setMenu(null);
     setSessionContext({
       id: session.id,
       key: `${session.id}:${performance.now()}`,
       anchor,
-      x: keyboard ? bounds.left + 16 : event.clientX,
-      y: keyboard ? bounds.bottom + 4 : event.clientY,
+      x: keyboard ? bounds.left + 16 : ("clientX" in event ? (event.clientX as number) : bounds.left + 16),
+      y: keyboard ? bounds.bottom + 4 : ("clientY" in event ? (event.clientY as number) : bounds.bottom + 4),
     });
   }
-  function startSessionPress(event, session) {
+  function startSessionPress(event: React.PointerEvent<HTMLElement>, session: AppSession): void {
     if (!["touch", "pen"].includes(event.pointerType)) return;
     cancelSessionPress();
     const anchor = event.currentTarget;
@@ -1558,7 +1795,10 @@ export default function App() {
       }, 550),
     };
   }
-  const renderSession = (s, options = {}) => {
+  const renderSession = (
+    s: AppSession,
+    options: { label?: string; projectName?: string; hideScheduledTag?: boolean } = {},
+  ): React.JSX.Element => {
     const status = sidebarReplyStatus(
       sessionReplyStatus(s, s.id === chat.activeId ? {
         generation: chat.generation,
@@ -1585,7 +1825,7 @@ export default function App() {
             runStatusLabel: displayCopy(s.runStatusLabel),
           },
           {
-            projectName: s.projectId ? options.projectName : displayCopy(options.projectName),
+            projectName: s.projectId ? options.projectName : displayCopy(options.projectName) || undefined,
             replyLabel: displayCopy(status.label),
           },
         )}
@@ -1728,7 +1968,7 @@ export default function App() {
         artifactPresence.phase === "entering" && "artifact-entering",
         artifactPresence.phase === "closing" && "artifact-closing",
       ].filter(Boolean).join(" ")}
-      style={{ "--sidebar-width": `${sidebarWidth}px` }}
+      style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
     >
       <header className="brand">
         <button
@@ -1779,10 +2019,10 @@ export default function App() {
                 className={titleReveal ? "title-typing" : undefined}
                 style={
                   titleReveal
-                    ? {
+                    ? ({
                         "--title-step": `${titleReveal.step}ms`,
                         "--title-fade": `${titleReveal.fade}ms`,
-                      }
+                      } as React.CSSProperties)
                     : undefined
                 }
                 onClick={() =>
@@ -1798,7 +2038,7 @@ export default function App() {
                         key={`${chat.session.id}-${i}`}
                         className="title-ch"
                         aria-hidden="true"
-                        style={{ "--i": i }}
+                        style={{ "--i": i } as React.CSSProperties}
                       >
                         {char}
                       </span>
@@ -1884,7 +2124,7 @@ export default function App() {
                   />
                 </div>
               ) : null}
-              {!chat.local && !chat.readOnly && chat.projectId && !chat.sandboxLocked ? <button className="context-pill knowledge-picker" type="button" title="关联我的知识库：会话回答时只读检索所选个人知识库连接器" aria-label="关联我的知识库" onClick={()=>window.editKnowledgeRefs(chat.projectId,chat.knowledgeRefs,chat.saveKnowledgeRefs)}><HarnessIcon name="layers" size={13} interactive={false} /><span>知识库{chat.knowledgeRefs?.length ? " · "+chat.knowledgeRefs.length : ""}</span><HarnessIcon name="chevron-down" size={12} interactive={false} /></button> : null}
+              {!chat.local && !chat.readOnly && chat.projectId && !chat.sandboxLocked ? <button className="context-pill knowledge-picker" type="button" title="关联我的知识库：会话回答时只读检索所选个人知识库连接器" aria-label="关联我的知识库" onClick={()=>window.editKnowledgeRefs?.(chat.projectId,chat.knowledgeRefs,chat.saveKnowledgeRefs)}><HarnessIcon name="layers" size={13} interactive={false} /><span>知识库{chat.knowledgeRefs?.length ? " · "+chat.knowledgeRefs.length : ""}</span><HarnessIcon name="chevron-down" size={12} interactive={false} /></button> : null}
               {showEnvironmentPicker ? <SandboxPicker chat={chat} onCreate={() => navigate("sandboxes", { action: "create", projectId: chat.projectId })} /> : null}
               <Participants session={chat.session} users={chat.users} />
             </>
@@ -2505,7 +2745,7 @@ export default function App() {
                       <AssistantTurn
                         message={message}
                         deferredActivity={message.activityRef ? {
-                          sessionId: chat.session.id, index: messageBase + index,
+                          sessionId: chat.session?.id || "", index: messageBase + index,
                           activityRef: message.activityRef, loadActivity: chat.loadActivity,
                         } : null}
                         steps={activityForReply(
@@ -2604,7 +2844,7 @@ export default function App() {
                       <div className="message-attachments">
                         {message.attachments.map((a) => {
                           const file = <Attachment key={a.id} attachment={a}
-                            localPreviewURL={previews.uploaded.get(a.id)} sessionId={chat.session.id} onOpen={openArtifact} />;
+                            localPreviewURL={a.id ? previews.uploaded.get(a.id) : undefined} sessionId={chat.session?.id} onOpen={openArtifact} />;
                           if (!canPrepareWorkflowDraft || !isWorkflowDocument(a.name)) return file;
                           const saveDraft = displayCopy("存为流程草稿");
                           return <div key={a.id} className="workflow-document">
@@ -2623,7 +2863,10 @@ export default function App() {
                       <>
                         <div className="message-drafts">
                           {artifactList
-                            .filter((a) => a.draft && a.messageIndex === messageBase + index)
+                            .filter(
+                              (a): a is CollectedArtifact & { draft: NonNullable<CollectedArtifact["draft"]> } =>
+                                Boolean(a.draft) && a.messageIndex === messageBase + index,
+                            )
                             .map((a) => (
                               <DraftCard
                                 key={a.id}
@@ -2633,8 +2876,11 @@ export default function App() {
                                 onDecide={
                                   chat.readOnly
                                     ? null
-                                    : (messageIndex, draftIndex, decision) =>
-                                        chat.decideProposal(messageIndex, draftIndex, decision, approval)
+                                    : (messageIndex, draftIndex, decision) => {
+                                        if (messageIndex !== undefined && draftIndex !== undefined)
+                                          return chat.decideProposal(messageIndex, draftIndex, decision, approval);
+                                        return undefined;
+                                      }
                                 }
                                 onPreview={openArtifact}
                               />
@@ -2651,7 +2897,7 @@ export default function App() {
                             label="复制回复"
                           />
                           <MessageInfo message={message} sessionExecutor={chat.session?.executor} />
-                          {!chat.local && !chat.readOnly && message.generationId && !message.failure ? <GenerationDiagnostics sessionId={chat.session.id} generationId={message.generationId} compact /> : null}
+                          {!chat.local && !chat.readOnly && message.generationId && !message.failure ? <GenerationDiagnostics sessionId={chat.session?.id} generationId={message.generationId} compact /> : null}
                         </div>
                       </>
                     ) : null}
@@ -2703,7 +2949,7 @@ export default function App() {
                     `运行 ${item.runId} 的「${item.nodeName}」节点${item.kind === "failed" ? "失败了" : "在等待人工确认"}，帮我分析具体卡在哪里、原因是什么、需要谁做什么。`,
                   ));
                   document
-                    .querySelector('textarea[aria-label="消息"]')
+                    .querySelector<HTMLTextAreaElement>('textarea[aria-label="消息"]')
                     ?.focus();
                 }}
               />
@@ -2735,7 +2981,7 @@ export default function App() {
                 {chat.missingServerCLI.serverInstallable ? (
                   <CLIInstallAction
                     key={chat.missingServerCLI.id}
-                    executor={{ engine: chat.missingServerCLI.id, label: chat.missingServerCLI.name }}
+                    executor={{ engine: chat.missingServerCLI.id, label: chat.missingServerCLI.name || chat.missingServerCLI.id }}
                     onResult={chat.adoptCLIInstall}
                   />
                 ) : null}
@@ -2853,7 +3099,7 @@ export default function App() {
                       />
                     </div>
                     {showEnvironmentPicker && chat.projectId ? <ChevronRightSmall /> : null}
-                    {!chat.local && !chat.readOnly && chat.projectId && !chat.sandboxLocked ? <button className="context-pill knowledge-picker" type="button" title="关联我的知识库：会话回答时只读检索所选个人知识库连接器" aria-label="关联我的知识库" onClick={()=>window.editKnowledgeRefs(chat.projectId,chat.knowledgeRefs,chat.saveKnowledgeRefs)}><HarnessIcon name="layers" size={13} interactive={false} /><span>知识库{chat.knowledgeRefs?.length ? " · "+chat.knowledgeRefs.length : ""}</span><HarnessIcon name="chevron-down" size={12} interactive={false} /></button> : null}
+                    {!chat.local && !chat.readOnly && chat.projectId && !chat.sandboxLocked ? <button className="context-pill knowledge-picker" type="button" title="关联我的知识库：会话回答时只读检索所选个人知识库连接器" aria-label="关联我的知识库" onClick={()=>window.editKnowledgeRefs?.(chat.projectId,chat.knowledgeRefs,chat.saveKnowledgeRefs)}><HarnessIcon name="layers" size={13} interactive={false} /><span>知识库{chat.knowledgeRefs?.length ? " · "+chat.knowledgeRefs.length : ""}</span><HarnessIcon name="chevron-down" size={12} interactive={false} /></button> : null}
                 {showEnvironmentPicker ? <SandboxPicker chat={chat} onCreate={() => navigate("sandboxes", { action: "create", projectId: chat.projectId })} /> : null}
                   </div>
                   ) : null}
@@ -2894,10 +3140,10 @@ export default function App() {
                               title={uiText(`${a.name} · 点击查看大图`, `${a.name} · Click to view full image`)}
                               aria-label={uiText(`查看图片 ${a.name}`, `View image ${a.name}`)}
                               onClick={() =>
-                                setImagePreview({ src: url, name: a.name })
+                                setImagePreview({ src: url, name: a.name || "" })
                               }
                             >
-                              <img src={attachmentThumbnailURL(url, a.mimeType)} alt={a.name} />
+                              <img src={attachmentThumbnailURL(url, a.mimeType)} alt={a.name || undefined} />
                             </button>
                             <button
                               type="button"
@@ -2954,14 +3200,15 @@ export default function App() {
                       rows: 2,
                       placeholder: chat.activeId ? "告诉我接下来想做点什么" : "聊聊你的想法，或交给我一件事",
                       onInput: (e) => {
-                        e.target.style.height = "auto";
-                        e.target.style.height = Math.min(e.target.scrollHeight, 220) + "px";
+                        const target = e.currentTarget;
+                        target.style.height = "auto";
+                        target.style.height = Math.min(target.scrollHeight, 220) + "px";
                       },
                       onPaste: (e) => {
                         const files = [...e.clipboardData.items]
                           .filter((i) => i.kind === "file")
                           .map((i) => i.getAsFile())
-                          .filter(Boolean);
+                          .filter((f): f is File => Boolean(f));
                         if (files.length) {
                           e.preventDefault();
                           void upload(files);
@@ -2998,7 +3245,7 @@ export default function App() {
                             role="menuitem"
                             title={conversationVisibility}
                             onClick={() => {
-                              fileInput.current.click();
+                              fileInput.current?.click();
                               closeMenu();
                             }}
                           >
@@ -3032,7 +3279,7 @@ export default function App() {
                       multiple
                       hidden
                       onChange={(e) => {
-                        void upload([...e.target.files]);
+                        void upload([...(e.target.files || [])]);
                         e.target.value = "";
                       }}
                     />
@@ -3143,7 +3390,7 @@ export default function App() {
                   className={`home-starter home-starter-${starter.tone}`}
                   data-starter={starter.id}
                   key={starter.id || starter.title}
-                  style={{ "--card-index": index }}
+                  style={{ "--card-index": index } as React.CSSProperties}
                   onClick={() => handleStarter(starter)}
                 >
                   <span className="home-starter-top">
@@ -3220,17 +3467,20 @@ export default function App() {
       ) : dialog ? (
         <Dialog
           title={
-            {
-              search: "搜索会话",
-              delete: "删除会话",
-              edit: dialog.fork ? "创建分支" : "编辑消息",
-              settings: "设置",
-              advanced: "高级设置",
-            }[dialog.type]
+            dialog.type === "edit"
+              ? dialog.fork
+                ? "创建分支"
+                : "编辑消息"
+              : {
+                  search: "搜索会话",
+                  delete: "删除会话",
+                  settings: "设置",
+                  advanced: "高级设置",
+                }[dialog.type]
           }
           onClose={closeDialog}
           footer={
-            ["edit", "delete"].includes(dialog.type) ? (
+            dialog.type === "edit" || dialog.type === "delete" ? (
               <>
                 <button className="quiet-button" onClick={closeDialog}>
                   取消
@@ -3258,7 +3508,7 @@ export default function App() {
                       }
                     }
                   }}
-                  disabled={dialog.type !== "delete" && !dialog.value?.trim()}
+                  disabled={dialog.type === "edit" && !dialog.value?.trim()}
                 >
                   {dialog.type === "delete"
                     ? "删除"
@@ -3372,7 +3622,7 @@ export default function App() {
                 <HarnessSelect
                   value={theme}
                   ariaLabel="外观"
-                  onChange={(e) => setTheme(e.target.value)}
+                  onChange={(e) => setTheme(e.target.value as ThemePreference)}
                   options={THEME_OPTIONS}
                 />
               </label>

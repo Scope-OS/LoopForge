@@ -7,7 +7,7 @@ import {
   type ApiSessionLike,
   type CollectedArtifact,
 } from "./api";
-import { ArtifactPreview, RichContent } from "./RichContent";
+import { ArtifactPreview, RichContent, type AttachmentOpenPayload } from "./RichContent";
 import { DraftCard, type DraftCardProps, type DraftContext, type SidePanelRun } from "./SidePanel";
 import SopRunPanel, { runStatus } from "./SopRunPanel";
 import ChangesPanel, { type ChangesPanelData } from "./ChangesPanel";
@@ -71,7 +71,8 @@ export interface ArtifactSubagentSelection {
 export type ArtifactPanelSelection =
   | CollectedArtifact
   | ArtifactRunSelection
-  | ArtifactSubagentSelection;
+  | ArtifactSubagentSelection
+  | AttachmentOpenPayload;
 
 export interface ArtifactPanelChatLike {
   session?: (ApiSessionLike & {
@@ -110,7 +111,7 @@ export interface ArtifactPanelProps {
   browserRequest?: BrowserRequest | null;
   onBrowserRequestHandled?: (requestId?: string | number) => void;
   onAddElement?: ((ref: BrowserElementReference) => void) | null;
-  onPrepareWorkflowDraft?: ((source: { workspacePath?: string; attachment?: CollectedArtifact }) => void) | null;
+  onPrepareWorkflowDraft?: ((source: { workspacePath?: string; attachment?: CollectedArtifact | AttachmentOpenPayload }) => void) | null;
 }
 
 export function artifactIcon(a: { mimeType?: string; kind?: string }): React.ComponentType<ArtifactIconProps> {
@@ -351,7 +352,7 @@ export default function ArtifactPanel({
       (coding && workspaceRunId ? "workspace-ide" : null),
     open,
   );
-  const prepareWorkflowDraft = onPrepareWorkflowDraft ? (source: { workspacePath?: string; attachment?: CollectedArtifact }): void => {
+  const prepareWorkflowDraft = onPrepareWorkflowDraft ? (source: { workspacePath?: string; attachment?: CollectedArtifact | AttachmentOpenPayload }): void => {
     onPrepareWorkflowDraft(source);
     if (layout.compact) onClose();
   } : null;
@@ -801,14 +802,14 @@ export default function ArtifactPanel({
                   artifact={selected as CollectedArtifact}
                   knowledgeReads={
                     ((selected as CollectedArtifact).knowledgeReads ||
-                    (selected.nodeId
+                    ((selected as CollectedArtifact).nodeId
                       ? // Never borrow another run's reads for the same node.
-                        (selected.runId
-                          ? runs?.find((r) => r.id === selected.runId)
+                        ((selected as CollectedArtifact).runId
+                          ? runs?.find((r) => r.id === (selected as CollectedArtifact).runId)
                           : runs?.find(
-                              (r) => r.nodes?.[String(selected.nodeId)]?.knowledgeReads?.length,
+                              (r) => r.nodes?.[String((selected as CollectedArtifact).nodeId)]?.knowledgeReads?.length,
                             )
-                        )?.nodes?.[String(selected.nodeId)]?.knowledgeReads || []
+                        )?.nodes?.[String((selected as CollectedArtifact).nodeId)]?.knowledgeReads || []
                       : [])) as KnowledgeRead[]
                   }
                   attempt={(selected as CollectedArtifact).attempt}

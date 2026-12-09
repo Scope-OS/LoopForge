@@ -1,17 +1,32 @@
 import React, { useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import ReferenceInput from "./ReferenceInput";
+import ReferenceInput, {
+  type ReferenceInputChange,
+  type ReferenceInputHandle,
+} from "./ReferenceInput";
+import type { MentionRange } from "./mentions.js";
+import type {
+  PromptEditorController,
+  PromptEditorMountOptions,
+  PromptEditorValue,
+} from "./types/web-globals.d.ts";
 import { uiText } from "./display-copy.js";
 import inputStyles from "./reference-input.css?inline";
 import mentionStyles from "./mention-context.css?inline";
 import iconStyles from "./harness-icons.css?inline";
 import styles from "./prompt-editor.css?inline";
 
-function PromptEditor({ value, onChange, onError }) {
-  const [mention, setMention] = useState(null);
-  const input = useRef(null),
-    editor = useRef(null);
+interface PromptEditorProps {
+  value: PromptEditorValue;
+  onChange: (next: ReferenceInputChange) => void;
+  onError?: (message: string) => void;
+}
+
+function PromptEditor({ value, onChange, onError }: PromptEditorProps) {
+  const [mention, setMention] = useState<MentionRange | null>(null);
+  const input = useRef<HTMLTextAreaElement | null>(null),
+    editor = useRef<ReferenceInputHandle | null>(null);
   return (
     <div className="chat-shell schedule-prompt-shell">
       <label htmlFor="schedule-prompt">提示词</label>
@@ -53,7 +68,7 @@ function PromptEditor({ value, onChange, onError }) {
               aria-haspopup="dialog"
               aria-expanded={!!mention}
               onClick={(event) =>
-                editor.current.openReferences(event.currentTarget)
+                editor.current?.openReferences(event.currentTarget)
               }
             >
               ＋ 引用项目资产
@@ -73,7 +88,10 @@ function PromptEditor({ value, onChange, onError }) {
 
 // A small adapter lets the native settings form mount exactly the same React
 // editor as the workbench, without importing the conversation application.
-export function mountPromptEditor(host, { value, onChange, onError }) {
+export function mountPromptEditor(
+  host: HTMLElement,
+  { value, onChange, onError }: PromptEditorMountOptions,
+): PromptEditorController {
   const shadow =
     host.shadowRoot ||
     host.attachShadow({ mode: "open", delegatesFocus: true });
@@ -93,7 +111,7 @@ export function mountPromptEditor(host, { value, onChange, onError }) {
         key={revision}
         value={current}
         onError={onError}
-        onChange={(draft) => {
+        onChange={(draft: ReferenceInputChange) => {
           current = { ...current, ...draft };
           paint();
           onChange(draft);
@@ -103,7 +121,7 @@ export function mountPromptEditor(host, { value, onChange, onError }) {
   }
   flushSync(paint);
   return {
-    setValue(next) {
+    setValue(next: PromptEditorValue) {
       if (destroyed) return;
       if (next.projectId !== current.projectId || next.scope !== current.scope)
         revision++;

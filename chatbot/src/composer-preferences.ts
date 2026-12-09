@@ -2,7 +2,13 @@ import { useRef, useState } from "react";
 
 const prefix = "loopforge.assistant.";
 
-export type ComposerOptionsRecord = Record<string, unknown>;
+export interface ComposerOptionsRecord {
+  mode?: string;
+  executor?: string;
+  model?: string | null;
+  effort?: string;
+  [key: string]: unknown;
+}
 
 export interface ComposerOptionsStore {
   readOptions: (scope: string) => ComposerOptionsRecord;

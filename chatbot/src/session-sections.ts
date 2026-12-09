@@ -18,7 +18,7 @@ import {
 import { unreadReply, type UnreadSessionLike } from "./session-unread.js";
 
 export interface SessionSectionParticipant {
-  id?: string | null;
+  id?: string | number | null;
 }
 
 export interface SessionSectionItem
@@ -33,7 +33,7 @@ export interface SessionSectionItem
   taskId?: string | null;
   executionTargetLocked?: boolean;
   archived?: boolean;
-  updatedAt: string;
+  updatedAt?: string;
 }
 
 export interface ScheduledJobLike {
@@ -41,6 +41,12 @@ export interface ScheduledJobLike {
   name?: string;
   projectId?: string;
   sessionMode?: string;
+  skipDispatch?: boolean;
+  enabled?: boolean;
+  intervalSec?: number;
+  cron?: string;
+  lastStatus?: string;
+  lastSessionId?: string;
 }
 
 export interface VisibleSessionsOptions {
@@ -244,7 +250,7 @@ export function splitSidebarSections<TSession extends SessionSectionItem>(
     .filter((session) => pinIds.has(session.id))
     .sort(
       (a, b) =>
-        (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0),
+        (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0),
     );
 
   const rest = visible.filter((session) => !pinIds.has(session.id));
@@ -284,7 +290,7 @@ export function groupScheduledSessionsByTask<TSession extends SessionSectionItem
     hideIdleRuns: false,
     bucket: "scheduled",
   });
-  const updated = (s: SessionSectionItem): number => Date.parse(s.updatedAt) || 0;
+  const updated = (s: SessionSectionItem): number => Date.parse(s.updatedAt || "") || 0;
   const groups = new Map<string, ScheduledSessionGroup<TSession>>();
   for (const session of visible) {
     const taskId = String(session.taskId || "").trim();

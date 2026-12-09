@@ -18,6 +18,7 @@ export interface ReferenceItem extends MentionReference, ElementTitleReference {
   type: string;
   id: string;
   name?: string;
+  projectId?: string;
 }
 
 export interface ReferenceInputChange {
@@ -27,7 +28,7 @@ export interface ReferenceInputChange {
 
 export interface ReferenceInputHandle {
   openReferences: (trigger?: HTMLElement | null) => void;
-  keyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => boolean | undefined;
+  keyDown: (event: ReactKeyboardEvent<HTMLElement>) => boolean | undefined;
 }
 
 export interface ReferenceInputProps {

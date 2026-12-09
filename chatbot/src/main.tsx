@@ -14,9 +14,9 @@ import "../../web/app/hui-tooltip.js";
 import "./navigation-motion.css";
 import "./composer-context.css";
 import "../../web/app/sliding-tabs.css";
-class Boundary extends React.Component {
-  state = { error: null };
-  static getDerivedStateFromError(error) {
+class Boundary extends React.Component<{ children?: React.ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error): { error: Error } {
     return { error };
   }
   render() {
@@ -31,8 +31,11 @@ class Boundary extends React.Component {
     );
   }
 }
-createRoot(document.getElementById("root")).render(
-  <Boundary>
-    {isDesignerSurface(location.search) ? <SopDesigner /> : <App />}
-  </Boundary>,
-);
+const rootEl = document.getElementById("root");
+if (rootEl) {
+  createRoot(rootEl).render(
+    <Boundary>
+      {isDesignerSurface(location.search) ? <SopDesigner /> : <App />}
+    </Boundary>,
+  );
+}

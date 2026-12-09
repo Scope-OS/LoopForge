@@ -123,7 +123,7 @@ export interface ZoomableImageProps {
 
 export interface AttachmentItem extends ApiAttachmentLike {
   id?: string;
-  name: string;
+  name?: string | null;
   mimeType?: string;
   localDataUrl?: string;
   size?: number;
@@ -901,7 +901,7 @@ export function Attachment({
               key={attempt}
               ref={img}
               src={src}
-              alt={attachment.name}
+              alt={attachment.name || undefined}
               onLoad={() => setStatus("loaded")}
               onError={() => {
                 if (local) {
@@ -949,8 +949,8 @@ export function Attachment({
       {zoom ? (
         <ImageLightbox
           src={local || url}
-          alt={attachment.name}
-          name={attachment.name}
+          alt={attachment.name || undefined}
+          name={attachment.name || undefined}
           onClose={() => setZoom(false)}
         />
       ) : null}

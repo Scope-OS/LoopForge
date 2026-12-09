@@ -62,7 +62,7 @@ export interface ActivityTraceProps {
   live?: boolean;
   interrupted?: boolean;
   outcome?: string;
-  approvals?: NativeApprovalItem[];
+  approvals?: ReadonlyArray<NativeApprovalItem>;
   narration?: ActivityBlock[] | null;
   citationProps?: ActivityCitationProps | null;
 }
@@ -75,7 +75,7 @@ export interface ReplyTimelineProps extends ActivityCitationProps {
   live?: boolean;
   interrupted?: boolean;
   outcome?: string;
-  approvals?: NativeApprovalItem[];
+  approvals?: ReadonlyArray<NativeApprovalItem>;
 }
 
 type TraceIconProps = Omit<HarnessIconProps, "name">;

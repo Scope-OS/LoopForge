@@ -8,7 +8,7 @@ export interface UnreadSessionLike {
 }
 
 export interface UnreadReplyOptions {
-  activeId?: string;
+  activeId?: string | null;
   read?: Record<string, string>;
 }
 
@@ -21,7 +21,7 @@ export interface UnreadGenerationLike {
 export interface UseReadRepliesOptions {
   enabled?: boolean;
   sessions?: ReadonlyArray<UnreadSessionLike> | null;
-  activeId?: string;
+  activeId?: string | null;
   generation?: UnreadGenerationLike | null;
 }
 
@@ -44,7 +44,7 @@ export function unreadReply(
 // the unread reply its list row names.
 function openReply(
   sessions: ReadonlyArray<UnreadSessionLike> | null | undefined,
-  activeId: string,
+  activeId: string | null | undefined,
   generation: UnreadGenerationLike | null | undefined,
 ): string {
   if (!activeId) return "";
@@ -70,7 +70,7 @@ export function useReadReplies({
   const reported = useRef<Set<string>>(new Set());
   const replyId = enabled ? openReply(sessions, activeId, generation) : "";
   useEffect(() => {
-    if (!replyId) return;
+    if (!replyId || !activeId) return;
     const key = `${activeId}\n${replyId}`;
     if (reported.current.has(key)) return;
     reported.current.add(key);

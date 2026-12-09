@@ -38,7 +38,7 @@ export interface DialogProps {
 
 export interface SelectOption {
   id: string;
-  label: string;
+  label?: string;
   icon?: string;
   description?: string;
   section?: string;
@@ -254,7 +254,7 @@ export function Dialog({
 const prefersReducedMotion = (): boolean =>
   !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-function Highlighted({ text, query }: { text: string; query: string }): React.ReactNode {
+function Highlighted({ text = "", query }: { text?: string; query: string }): React.ReactNode {
   const index = query ? text.toLowerCase().indexOf(query) : -1;
   if (index < 0) return text;
   return (

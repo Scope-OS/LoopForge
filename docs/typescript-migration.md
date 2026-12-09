@@ -18,7 +18,7 @@ This document tracks the gradual JavaScript-to-TypeScript migration in this fork
 
 ## 2. Current JavaScript / TypeScript Setup
 
-- **Active target (Sub-project 1):** `chatbot/src/` (83 first-party React 19 / Vite 6 / Vitest 4 modules, built into `web/native-chat/` and embedded by Go via `web/embed.go`).
+- **Completed target (Sub-project 1):** `chatbot/src/` (83/83 first-party React 19 / Vite 6 / Vitest 4 modules migrated to `.ts`/`.tsx`, built into `web/native-chat/` and embedded by Go via `web/embed.go`).
 - **Already TypeScript:** `local/tools/tcmcp/web/` (`vite.config.ts`, `src/*.ts`, `src/vite-env.d.ts`).
 - **Mixed JS/TS support in `chatbot/`:**
   - `chatbot/package.json` adds `typescript`, `@types/react`, `@types/react-dom`, and `"typecheck": "tsc --noEmit"`.
@@ -227,3 +227,6 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/SopDesigner.jsx` | `chatbot/src/SopDesigner.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 19 Wave 5 LOOP designer panel |
 | `chatbot/src/SopRunPanel.jsx` | `chatbot/src/SopRunPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 19 Wave 5 LOOP run panel; updated `harness-select.test.mjs` |
 | `chatbot/src/QuickAccessWizard.jsx` | `chatbot/src/QuickAccessWizard.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 20 Wave 5 quick-access wizard; updated `web/gongfeng_oauth_notify_test.go` |
+| `chatbot/src/App.jsx` | `chatbot/src/App.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 21 Wave 5 root app component; updated `web/theme_sync_test.go`, `chatbot/tests/harness-select.test.mjs`, `chatbot/tests/message-order.test.mjs`, `chatbot/tests/conversation-header-layout.test.mjs` |
+| `chatbot/src/main.jsx` | `chatbot/src/main.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 21 Wave 5 workbench entry point; updated `chatbot/index.html`, `chatbot/tests/harness-select.test.mjs` |
+| `chatbot/src/prompt-editor-entry.jsx` | `chatbot/src/prompt-editor-entry.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 21 Wave 5 prompt-editor Shadow DOM entry point; updated `chatbot/vite.config.js` (completes all 83/83 `chatbot/src/` modules) |

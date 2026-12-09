@@ -119,6 +119,7 @@ export interface QuickAccessWizardProps {
   user?: WizardUser | null;
   projects?: WizardProject[];
   projectId?: string;
+  defaultModel?: string;
   sponsoredModel?: string;
   sponsoredModels?: string[];
   onClose?: () => void;

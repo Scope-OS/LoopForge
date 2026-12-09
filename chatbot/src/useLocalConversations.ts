@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ApiAttachmentLike } from "./api";
 import { modelEffort, type EffortModelLike } from "./effort.js";
+import type { KnowledgeRead } from "./knowledge-citations.js";
 import {
   createLocalConversations,
   type LocalActivityItem,
@@ -8,10 +10,11 @@ import {
   type LocalConversationUser,
 } from "./local-conversation-fixtures.js";
 import { localId as newLocalId } from "./local-id.js";
+import type { ReferenceItem } from "./ReferenceInput";
+import type { ChatLiveState, ChatSession } from "./useChat";
 
 export interface LocalModelLike extends EffortModelLike {
   id: string;
-  [key: string]: unknown;
 }
 
 export interface LocalGenerationState {
@@ -19,36 +22,64 @@ export interface LocalGenerationState {
   status: string;
   startedAt: string;
   updatedAt: string;
+  error?: string;
+  failure?: { message?: string } | null;
+  sessionId?: string;
+  cancelRequested?: boolean;
 }
 
 export interface LocalSessionMessage extends LocalConversationMessage {
   startedAt?: string;
-  attachments?: unknown[];
-  references?: unknown[];
+  attachments?: ApiAttachmentLike[];
+  references?: ReferenceItem[];
+  generationId?: string;
+  activityRef?: string | null;
+  unfinished?: string | null;
+  failure?: { message?: string; summary?: string } | null;
+  knowledgeReads?: KnowledgeRead[] | null;
 }
 
 export interface LocalConversationSession
   extends Omit<LocalConversation, "generationStatus" | "messages"> {
   generationStatus: string;
   issueId?: string;
+  issueUnavailable?: boolean;
+  executor?: string;
   effort?: string;
+  shared?: boolean;
+  runId?: string | null;
+  workspaceRunId?: string | null;
+  ownWorkspaceRunIds?: readonly unknown[] | null;
+  messagesPartial?: boolean;
+  messagesOffset?: number;
+  projectName?: string;
+  taskId?: string;
+  source?: string;
+  runStatusLabel?: string;
+  knowledgeRestricted?: boolean;
+  knowledgeRefs?: unknown[];
   messages: LocalSessionMessage[];
 }
 
 export interface LocalSendOptions {
   text: string;
-  attachments?: unknown[];
-  references?: unknown[];
-  messagesOverride?: LocalSessionMessage[];
+  attachments?: ApiAttachmentLike[];
+  references?: ReferenceItem[];
+  messagesOverride?: LocalSessionMessage[] | null;
   approvalMode?: string;
+  approvalUserId?: string;
+  approvalProjectId?: string;
+  onSessionCreated?: (session: ChatSession) => void;
+  isDraftActive?: () => boolean;
+  fromQueue?: boolean;
 }
 
 export interface LocalChatControllerLike {
   ready?: boolean;
   user?: (LocalConversationUser & { loginName?: string }) | null;
   projectId?: string;
-  activeId?: string;
-  sessions: Array<Record<string, unknown> & { id: string }>;
+  activeId?: string | null;
+  sessions: Array<{ id: string }>;
   models?: LocalModelLike[];
   model?: string;
   open: (id: string) => unknown;
@@ -57,17 +88,17 @@ export interface LocalChatControllerLike {
   setError: (value: string) => void;
   setModel: (value: string) => unknown;
   setEffort: (value: string) => void;
-  setSession: (value: unknown) => void;
-  send: (options: LocalSendOptions) => Promise<unknown>;
+  setSession: (value: never) => void;
+  send: (options: never) => Promise<unknown>;
   stop: () => Promise<unknown>;
   rename: (id: string, title: string) => Promise<unknown>;
   archive: (id: string, archived: boolean) => Promise<unknown>;
   remove: (id: string) => Promise<unknown>;
-  edit: (index: number, content: string, fork?: boolean) => Promise<unknown>;
-  regenerate: (stored: { id?: string } & Record<string, unknown>, approvalMode?: string) => Promise<unknown>;
-  selectProject: (id: string, options?: unknown) => Promise<unknown>;
+  edit: (index: number, content: string, fork?: boolean) => Promise<LocalConversationSession | ChatSession | null>;
+  regenerate: (stored: never, approvalMode?: string) => Promise<unknown>;
+  selectProject: (id: string, options?: never) => Promise<unknown>;
   linkIssue: (id: string) => Promise<unknown>;
-  applyDraft: (...args: unknown[]) => Promise<unknown>;
+  applyDraft: (...args: never[]) => Promise<unknown>;
   refresh: () => Promise<unknown>;
 }
 
@@ -79,7 +110,7 @@ interface LocalStoreState {
 export const LOCAL_CONVERSATIONS_KEY = "agentflow.local-conversations.v1";
 export const isLocalConversation = (id: unknown): id is string =>
   typeof id === "string" && id.startsWith("local-preview-");
-const emptyLive = { answer: "", thinking: "", tools: [], activity: [] };
+const emptyLive: ChatLiveState = { answer: "", thinking: "", tools: [], activity: [] };
 const timestamp = (): string => new Date().toISOString();
 
 function localReply(text: string, title: string): string {
@@ -288,7 +319,9 @@ export function useLocalConversations<TReal extends LocalChatControllerLike>(rea
     ...real,
     local,
     localSessions: available && store.key === key,
-    sessions: available && store.key === key ? rows : real.sessions,
+    sessions: (available && store.key === key ? rows : real.sessions) as
+      | LocalConversationSession[]
+      | TReal["sessions"],
     ...(local ? {
       activeId: session.id,
       revealId: localRevealId,
@@ -337,11 +370,11 @@ export function useLocalConversations<TReal extends LocalChatControllerLike>(rea
       const current = selected();
       if (current) update(current.id, (row) => typeof value === "function" ? value(row) : { ...value, id: row.id, local: true });
       else if (!isLocalConversation(localIdRef.current) && !isLocalConversation(typeof value === "function" ? undefined : value?.id))
-        real.setSession(value);
+        real.setSession(value as never);
     },
     async send(options: LocalSendOptions) {
       const current = selected();
-      if (!current) return isLocalConversation(localIdRef.current) ? false : real.send(options);
+      if (!current) return isLocalConversation(localIdRef.current) ? false : real.send(options as never);
       if (!options.text.trim() && !options.attachments?.length) return false;
       if (generationsRef.current[current.id]?.status === "running") {
         setLocalError("当前回复仍在生成，可以先停止再发送。");
@@ -416,14 +449,14 @@ export function useLocalConversations<TReal extends LocalChatControllerLike>(rea
       return forked;
     },
     async regenerate(stored: { id?: string } & Record<string, unknown>, approvalMode?: string) {
-      if (!isLocalConversation(stored?.id)) return real.regenerate(stored, approvalMode);
+      if (!isLocalConversation(stored?.id)) return real.regenerate(stored as never, approvalMode);
       const localRow = stored as unknown as LocalConversationSession;
       selectLocal(localRow.id);
       return complete(localRow, [...localRow.messages].reverse().find((message) => message.role === "user")?.content || localRow.title);
     },
     async selectProject(id: string, options?: unknown) {
       const current = selected();
-      if (!current) return isLocalConversation(localIdRef.current) ? false : real.selectProject(id, options);
+      if (!current) return isLocalConversation(localIdRef.current) ? false : real.selectProject(id, options as never);
       update(current.id, (row) => ({ ...row, projectId: id, issueId: "" }));
       return true;
     },
@@ -434,7 +467,7 @@ export function useLocalConversations<TReal extends LocalChatControllerLike>(rea
       return true;
     },
     async applyDraft(...args: unknown[]) {
-      if (!selected() && !isLocalConversation(localIdRef.current)) return real.applyDraft(...args);
+      if (!selected() && !isLocalConversation(localIdRef.current)) return real.applyDraft(...(args as never[]));
       throw Error("当前本地会话中没有待保存的配置草稿。");
     },
     async refresh() {

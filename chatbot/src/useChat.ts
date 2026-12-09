@@ -10,6 +10,7 @@ import {
   canChatInProject,
   restoreStream,
   confirmationCaption,
+  type ApiAttachmentLike,
   type ApiMessageLike,
   type ApiProjectLike,
   type ApiSessionLike,
@@ -18,6 +19,8 @@ import {
   type MergedStreamState,
   type StreamSnapshot,
 } from "./api";
+import type { KnowledgeRead } from "./knowledge-citations.js";
+import type { ReferenceItem } from "./ReferenceInput";
 import {
   reviewedOperation,
   operationError,
@@ -66,6 +69,8 @@ export interface ChatUser extends ApiUserLike, EngineUserLike, CredentialUserLik
 
 export interface ChatProject extends ApiProjectLike {
   name: string;
+  workflowId?: string;
+  defaultRepositoryId?: string;
 }
 
 export interface ChatSandbox {
@@ -94,8 +99,10 @@ export interface ChatModelEntry extends EffortModelLike {
 
 export interface CatalogEngineEntry {
   id: string;
+  name?: string;
   configured?: boolean;
   serverMissing?: boolean;
+  serverInstallable?: boolean;
 }
 
 export interface AccountDefaults {
@@ -132,11 +139,13 @@ export interface ChatMessage extends ApiMessageLike {
   activity?: ActivityEventData[];
   unfinished?: string | null;
   failure?: { message?: string; summary?: string } | null;
-  authorId?: string;
+  authorId?: string | number;
   authorName?: string;
+  startedAt?: string;
   createdAt?: string;
-  attachments?: Array<{ id?: string; [key: string]: unknown }>;
-  references?: unknown[];
+  attachments?: ApiAttachmentLike[];
+  references?: ReferenceItem[];
+  knowledgeReads?: KnowledgeRead[] | null;
 }
 
 export interface ChatSessionTitleFields {
@@ -160,7 +169,14 @@ export interface ChatSession
   readOnly?: boolean;
   runtimeMode?: string;
   sandboxProfileId?: string;
+  knowledgeRestricted?: boolean;
   knowledgeRefs?: unknown[];
+  projectName?: string;
+  taskId?: string;
+  source?: string;
+  runStatusLabel?: string;
+  archived?: boolean;
+  createdAt?: string;
   participants?: Array<{ id: string | number; name?: string }>;
   executionTarget?: { pool?: string; runnerId?: string };
   executionTargetLocked?: boolean;
@@ -172,6 +188,9 @@ export interface ChatSession
 export interface ChatGeneration {
   id: string;
   status: string;
+  sessionId?: string;
+  startedAt?: string;
+  updatedAt?: string;
   error?: string;
   failure?: { message?: string } | null;
   sessionUpdatedAt?: string;
@@ -260,8 +279,8 @@ interface ResolvedComposerModel {
 
 export interface ChatSendOptions {
   text: string;
-  attachments?: unknown[];
-  references?: unknown[];
+  attachments?: ApiAttachmentLike[];
+  references?: ReferenceItem[];
   approvalMode?: string;
   approvalUserId?: string;
   approvalProjectId?: string;
@@ -1468,7 +1487,12 @@ export function useChat() {
     if (replyStatePending()) return;
     dispatchingRef.current = true;
     setQueues((old) => removeQueued(old, id, next.id));
-    void send({ ...next, fromQueue: true })
+    void send({
+      ...next,
+      attachments: next.attachments as ApiAttachmentLike[],
+      references: next.references as ReferenceItem[],
+      fromQueue: true,
+    })
       .then((ok) => {
         if (!ok) setQueues((old) => restoreQueued(old, id, next));
       })
@@ -1498,7 +1522,12 @@ export function useChat() {
       dispatchingRef.current = true;
       setQueues((old) => removeQueued(old, id, item.id));
       try {
-        const ok = await send({ ...item, fromQueue: true });
+        const ok = await send({
+          ...item,
+          attachments: item.attachments as ApiAttachmentLike[],
+          references: item.references as ReferenceItem[],
+          fromQueue: true,
+        });
         if (!ok) setQueues((old) => restoreQueued(old, id, item));
         return ok;
       } catch {
