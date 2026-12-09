@@ -17,31 +17,62 @@
   const doc = typeof document !== 'undefined' ? document : null;
   const supported = !!(doc && typeof doc.createElement === 'function' && typeof MutationObserver === 'function');
 
+  interface PopoverEntry {
+    close: (focusAnchor?: boolean) => void;
+    contains: ((target: EventTarget | null) => boolean) | null;
+  }
+  interface HuiOptionButton extends HTMLButtonElement {
+    huiIndex: number;
+    searchText: string;
+    huiLabel: HTMLSpanElement;
+    huiText: string;
+  }
+  interface HuiGroupHeader extends HTMLDivElement {
+    huiOptions: HuiOptionButton[];
+  }
+  interface HuiSelectorController {
+    id: string;
+    select: HTMLSelectElement;
+    panel: HTMLDivElement;
+    render: () => void;
+    show: (via?: string) => void;
+    close: (focusAnchor?: boolean) => void;
+    isOpen: () => boolean;
+    dispose: () => void;
+  }
+  interface HuiAutoRegistration {
+    selector: string;
+    enhance: (node: Element) => HuiAutoInstance | null;
+  }
+
   // Only one Harness popover (selector panel, date panel or heading menu) is
   // open at a time. Popovers that pass `contains` are also closed by outside
   // pointerdown, resize and outer scroll through the single set of listeners
   // below.
-  let active = null;
-  function claim(close, contains) {
+  let active: PopoverEntry | null = null;
+  function claim(
+    close: (focusAnchor?: boolean) => void,
+    contains?: ((target: EventTarget | null) => boolean) | null,
+  ): void {
     if (active && active.close !== close) active.close(false);
     active = { close, contains: typeof contains === 'function' ? contains : null };
   }
-  function release(close) {
+  function release(close: (focusAnchor?: boolean) => void): void {
     if (active && active.close === close) active = null;
   }
-  function closeAll() {
+  function closeAll(): void {
     active?.close(false);
   }
-  function viewport() {
+  function viewport(): { width: number; height: number } {
     const vv = window.visualViewport;
     return {
-      width: vv?.width || window.innerWidth || doc.documentElement?.clientWidth || 0,
-      height: vv?.height || window.innerHeight || doc.documentElement?.clientHeight || 0,
+      width: vv?.width || window.innerWidth || doc?.documentElement?.clientWidth || 0,
+      height: vv?.height || window.innerHeight || doc?.documentElement?.clientHeight || 0,
     };
   }
   // Fixed-position placement below the anchor, flipping above when there is
   // more room there, and clamped inside the viewport.
-  function place(anchor, panel, options) {
+  function place(anchor: Element, panel: HTMLElement, options?: HuiPopoverPlaceOptions): string {
     const opts = options || {};
     const gap = opts.gap ?? 6;
     const rect = anchor.getBoundingClientRect();
@@ -64,12 +95,12 @@
   }
   window.HuiPopover = Object.freeze({ claim, release, closeAll, place });
 
-  const instances = new WeakMap();
-  const live = new Set();
+  const instances = new WeakMap<HTMLSelectElement, HuiSelectInstance>();
+  const live = new Set<HuiAutoInstance>();
   let serial = 0;
 
-  function icon(name, extra) {
-    const svg = doc.createElementNS ? doc.createElementNS('http://www.w3.org/2000/svg', 'svg') : doc.createElement('svg');
+  function icon(name: string, extra?: string): Element {
+    const svg = typeof doc!.createElementNS === 'function' ? doc!.createElementNS('http://www.w3.org/2000/svg', 'svg') : doc!.createElement('svg');
     svg.setAttribute('class', 'agent-icon harness-icon' + (extra ? ' ' + extra : ''));
     svg.setAttribute('data-icon', name);
     svg.setAttribute('width', '14');
@@ -78,69 +109,73 @@
     svg.setAttribute('focusable', 'false');
     return svg;
   }
-  function hydrate(root) {
+  function hydrate(root: ParentNode | null): void {
     window.AgentFlowHarnessIcons?.hydrate?.(root);
   }
-  function el(tag, className, text) {
-    const node = doc.createElement(tag);
+  function el<K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    className?: string | null,
+    text?: string | null,
+  ): HTMLElementTagNameMap[K] {
+    const node = doc!.createElement(tag);
     if (className) node.className = className;
     if (text != null) node.textContent = text;
     return node;
   }
-  function descriptor(target, name) {
+  function descriptor(target: object, name: string): PropertyDescriptor | null {
     for (let proto = Object.getPrototypeOf(target); proto; proto = Object.getPrototypeOf(proto)) {
       const found = Object.getOwnPropertyDescriptor(proto, name);
       if (found) return found;
     }
     return null;
   }
-  function optionMeta(option) {
+  function optionMeta(option: HTMLOptionElement): string {
     return option.getAttribute?.('data-meta') || option.dataset?.meta || '';
   }
-  function optionSearch(option) {
+  function optionSearch(option: HTMLOptionElement): string {
     return option.getAttribute?.('data-search') || option.dataset?.search || '';
   }
   // i18n.js decides per element whether text is product copy: user data on an
   // <option> (data-i18n-skip / data-i18n-data) must keep that mark wherever
   // the panel or trigger re-renders the option text.
-  const I18N_MARKS = ['data-i18n-skip', 'data-i18n-data'];
-  function copyI18nMarks(option, node) {
+  const I18N_MARKS = ['data-i18n-skip', 'data-i18n-data'] as const;
+  function copyI18nMarks(option: HTMLOptionElement | undefined, node: HTMLElement): void {
     for (const name of I18N_MARKS) {
-      if (option?.hasAttribute?.(name)) node.setAttribute(name, option.getAttribute(name));
+      if (option?.hasAttribute?.(name)) node.setAttribute(name, option.getAttribute(name) || '');
       else node.removeAttribute?.(name);
     }
   }
-  function optionGroup(option) {
-    const parent = option.parentNode;
-    return parent && parent.tagName === 'OPTGROUP' ? parent : null;
+  function optionGroup(option: HTMLOptionElement): HTMLOptGroupElement | null {
+    const parent = option.parentNode as Element | null;
+    return parent && parent.tagName === 'OPTGROUP' ? (parent as HTMLOptGroupElement) : null;
   }
-  function connected(node) {
+  function connected(node: Node | null | undefined): boolean {
     if (!node) return false;
     if (typeof node.isConnected === 'boolean') return node.isConnected;
-    return !!doc.documentElement?.contains?.(node);
+    return !!doc?.documentElement?.contains?.(node);
   }
   // Label text without nested controls (a wrapping <label> also contains the
   // select's options or the Harness trigger).
-  function ownText(label) {
-    const walk = node => {
-      if (node.nodeType === 3) return node.textContent;
-      if (node.nodeType !== 1 || /^(select|button|textarea|input|svg)$/i.test(node.tagName)) return '';
+  function ownText(label: Node | null | undefined): string {
+    const walk = (node: Node): string => {
+      if (node.nodeType === 3) return node.textContent || '';
+      if (node.nodeType !== 1 || /^(select|button|textarea|input|svg)$/i.test((node as Element).tagName)) return '';
       return [...node.childNodes].map(walk).join('');
     };
     return label ? walk(label).replace(/\s+/g, ' ').trim() : '';
   }
-  function labelText(select) {
+  function labelText(select: HTMLSelectElement): string {
     const own = select.getAttribute('aria-label');
     if (own) return own;
     return ownText(select.labels?.[0]) || select.options?.[0]?.text || '';
   }
-  function nativeHidden(select) {
+  function nativeHidden(select: HTMLSelectElement): boolean {
     return !!select.hidden || select.style?.display === 'none';
   }
 
   // Panel + keyboard behaviour shared by both modes. `anchor` is the element
   // the panel hangs from and that gets focus back (trigger or select).
-  function createSelector(select, anchor, mode) {
+  function createSelector(select: HTMLSelectElement, anchor: HTMLElement, mode: 'inline' | 'trigger'): HuiSelectorController {
     const id = 'huiSelect' + (++serial);
     const panel = el('div', 'hui-select-panel');
     panel.id = id + 'Panel';
@@ -160,33 +195,33 @@
     panel.appendChild(list);
     panel.appendChild(empty);
 
-    let buttons = [];
-    let headers = [];
+    let buttons: HuiOptionButton[] = [];
+    let headers: HuiGroupHeader[] = [];
     let open = false;
-    let watcher = null;
-    let detachTimer = 0;
+    let watcher: MutationObserver | null = null;
+    let detachTimer: ReturnType<typeof setTimeout> | 0 = 0;
 
-    function selectedIndex() {
+    function selectedIndex(): number {
       return Math.max(0, select.selectedIndex);
     }
-    function visibleButtons() {
-      return buttons.filter(button => !button.hidden && !button.disabled);
+    function visibleButtons(): HuiOptionButton[] {
+      return buttons.filter((button) => !button.hidden && !button.disabled);
     }
-    function applyFilter() {
+    function applyFilter(): void {
       const query = String(search.value || '').trim().toLocaleLowerCase();
-      buttons.forEach(button => {
+      buttons.forEach((button) => {
         const text = (button.textContent + ' ' + (button.searchText || '')).toLocaleLowerCase();
         button.hidden = !!query && !text.includes(query);
       });
-      headers.forEach(header => { header.hidden = header.huiOptions.every(button => button.hidden); });
+      headers.forEach((header) => { header.hidden = header.huiOptions.every((button) => button.hidden); });
       empty.hidden = visibleButtons().length > 0;
     }
-    function render() {
-      const focused = buttons.indexOf(doc.activeElement);
+    function render(): void {
+      const focused = buttons.indexOf(doc!.activeElement as HuiOptionButton);
       const index = selectedIndex();
-      const nodes = [];
-      let group = null;
-      let header = null;
+      const nodes: HTMLElement[] = [];
+      let group: HTMLOptGroupElement | null = null;
+      let header: HuiGroupHeader | null = null;
       buttons = [];
       headers = [];
       [...select.options].forEach((option, i) => {
@@ -196,14 +231,14 @@
           group = owner;
           header = null;
           if (owner) {
-            header = el('div', 'hui-select-group', owner.label || owner.getAttribute?.('label') || '');
+            header = el('div', 'hui-select-group', owner.label || owner.getAttribute?.('label') || '') as HuiGroupHeader;
             header.setAttribute('role', 'presentation');
             header.huiOptions = [];
             headers.push(header);
             nodes.push(header);
           }
         }
-        const button = el('button', 'hui-select-option');
+        const button = el('button', 'hui-select-option') as HuiOptionButton;
         button.type = 'button';
         button.tabIndex = -1;
         button.setAttribute('role', 'option');
@@ -232,7 +267,7 @@
         const meta = el('span', 'hui-select-option-meta', optionMeta(option));
         if (i === index) meta.appendChild(icon('check', 'hui-select-check'));
         button.appendChild(meta);
-        button.addEventListener('click', event => { event.stopPropagation?.(); choose(i); });
+        button.addEventListener('click', (event) => { event.stopPropagation?.(); choose(i); });
         header?.huiOptions.push(button);
         buttons.push(button);
         nodes.push(button);
@@ -243,31 +278,31 @@
       hydrate(panel);
       if (!open) return;
       titleClipped();
-      if (focused >= 0) { (buttons[focused] || buttons.find(b => b.huiIndex === index))?.focus(); return; }
+      if (focused >= 0) { (buttons[focused] || buttons.find((b) => b.huiIndex === index))?.focus(); return; }
       // Focus outside the panel (or on a search box that just got hidden)
       // would leave Escape and the arrow keys without a target.
-      const current = doc.activeElement;
+      const current = doc!.activeElement;
       if (!panel.contains(current) || (current === search && searchBar.hidden)) focusOption();
     }
     // A label that overflows ends in an ellipsis; its title lets hover show all of it.
-    function titleClipped() {
-      buttons.forEach(button => { button.title = button.huiLabel.scrollWidth > button.huiLabel.clientWidth ? button.huiText : ''; });
+    function titleClipped(): void {
+      buttons.forEach((button) => { button.title = button.huiLabel.scrollWidth > button.huiLabel.clientWidth ? button.huiText : ''; });
     }
-    function focusOption() {
-      (buttons.find(b => b.huiIndex === selectedIndex() && !b.disabled && !b.hidden) || visibleButtons()[0])?.focus();
+    function focusOption(): void {
+      (buttons.find((b) => b.huiIndex === selectedIndex() && !b.disabled && !b.hidden) || visibleButtons()[0])?.focus();
     }
-    function attach() {
+    function attach(): void {
       if (detachTimer) clearTimeout(detachTimer);
       detachTimer = 0;
       // A native modal makes everything outside its dialog inert.
-      const container = anchor.closest?.('dialog[open]') || doc.body;
+      const container = anchor.closest?.('dialog[open]') || doc!.body;
       if (panel.parentNode !== container) container.appendChild(panel);
     }
     // `via` is 'touch' when opened by a tap: the search box is not focused
     // then, so the on-screen keyboard stays down.
-    function show(via) {
+    function show(via?: string): void {
       if (open || select.disabled) return;
-      claim(close, target => anchor.contains(target) || panel.contains(target));
+      claim(close, (target) => anchor.contains(target as Node | null) || panel.contains(target as Node | null));
       attach();
       open = true;
       search.value = '';
@@ -278,7 +313,7 @@
       panel.classList.add('is-open');
       anchor.setAttribute('aria-expanded', 'true');
       anchor.setAttribute('aria-controls', panel.id);
-      place(anchor, panel, {align: select.getAttribute('data-align'), minWidth: Number(select.getAttribute('data-min-width')) || undefined});
+      place(anchor, panel, { align: select.getAttribute('data-align'), minWidth: Number(select.getAttribute('data-min-width')) || undefined });
       titleClipped();
       if (mode === 'inline') {
         watcher = new MutationObserver(() => {
@@ -293,7 +328,7 @@
         search.focus({ preventScroll: true });
         // Keep a saved value visible in a long list while leaving search ready to type.
         if (select.getAttribute('data-reveal-selected') !== null) {
-          const selected = buttons.find(button => button.huiIndex === selectedIndex());
+          const selected = buttons.find((button) => button.huiIndex === selectedIndex());
           if (selected) {
             list.scrollTop += selected.getBoundingClientRect().top - list.getBoundingClientRect().top
               - (list.clientHeight - selected.offsetHeight) / 2;
@@ -301,7 +336,7 @@
         }
       }
     }
-    function close(focusAnchor) {
+    function close(focusAnchor?: boolean): void {
       if (!open) return;
       open = false;
       release(close);
@@ -316,7 +351,7 @@
         detachTimer = setTimeout(() => { if (!open) panel.remove(); }, 240);
       }
     }
-    function choose(index) {
+    function choose(index: number): void {
       const option = select.options[index];
       if (!option || option.disabled || optionGroup(option)?.disabled) return;
       const changed = select.selectedIndex !== index;
@@ -327,11 +362,11 @@
       }
       close(true);
     }
-    function move(step, edge) {
+    function move(step: number, edge?: 'start' | 'end'): void {
       const items = visibleButtons();
       if (!items.length) return;
-      const at = items.indexOf(doc.activeElement);
-      let next;
+      const at = items.indexOf(doc!.activeElement as HuiOptionButton);
+      let next: number;
       if (edge === 'start') next = 0;
       else if (edge === 'end') next = items.length - 1;
       else next = at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
@@ -340,15 +375,15 @@
     }
 
     search.addEventListener('input', applyFilter);
-    panel.addEventListener('keydown', event => {
+    panel.addEventListener('keydown', (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation?.(); close(true); return; }
       if (event.key === 'Tab') { close(false); anchor.focus(); return; }
       if (event.key === 'ArrowDown') { event.preventDefault(); move(1); return; }
       if (event.key === 'ArrowUp') { event.preventDefault(); move(-1); return; }
-      if (event.key === 'Home' && doc.activeElement !== search) { event.preventDefault(); move(0, 'start'); return; }
-      if (event.key === 'End' && doc.activeElement !== search) { event.preventDefault(); move(0, 'end'); return; }
-      if (event.key === 'Enter' && doc.activeElement === search) {
+      if (event.key === 'Home' && doc!.activeElement !== search) { event.preventDefault(); move(0, 'start'); return; }
+      if (event.key === 'End' && doc!.activeElement !== search) { event.preventDefault(); move(0, 'end'); return; }
+      if (event.key === 'Enter' && doc!.activeElement === search) {
         event.preventDefault();
         const first = visibleButtons()[0];
         if (first) choose(first.huiIndex);
@@ -372,9 +407,10 @@
   }
 
   // ---------- Trigger mode ----------
-  function enhanceSelect(select) {
-    if (!supported || !select) return null;
-    if (instances.has(select)) return instances.get(select);
+  function enhanceSelect(selectArg: HTMLSelectElement | null): HuiSelectInstance | null {
+    if (!supported || !selectArg) return null;
+    const select = selectArg;
+    if (instances.has(select)) return instances.get(select) || null;
     const trigger = el('button', 'hui-select-trigger');
     trigger.type = 'button';
     trigger.setAttribute('aria-haspopup', 'listbox');
@@ -400,9 +436,9 @@
     const tabIndex = select.tabIndex;
     select.tabIndex = -1;
     select.after(trigger);
-    doc.body.appendChild(panel);
+    doc!.body.appendChild(panel);
 
-    function sync() {
+    function sync(): void {
       const current = select.options[Math.max(0, select.selectedIndex)];
       copyI18nMarks(current, value);
       value.textContent = current ? current.text : '';
@@ -416,15 +452,15 @@
     // Existing code assigns select.value / disabled directly (e.g. after
     // re-rendering the assignee options); mirror those writes, which do not
     // always produce mutations.
-    const patched = [];
+    const patched: string[] = [];
     for (const name of ['value', 'selectedIndex', 'disabled']) {
       const base = descriptor(select, name);
       if (!base || !base.set) continue;
       Object.defineProperty(select, name, {
         configurable: true,
         enumerable: base.enumerable,
-        get() { return base.get.call(this); },
-        set(next) { base.set.call(this, next); sync(); },
+        get() { return base.get?.call(this); },
+        set(nextVal: unknown) { base.set?.call(this, nextVal); sync(); },
       });
       patched.push(name);
     }
@@ -435,19 +471,19 @@
     const observer = new MutationObserver(sync);
     observer.observe(select, { childList: true, subtree: true, attributes: true, characterData: true });
 
-    trigger.addEventListener('click', event => {
+    trigger.addEventListener('click', (event: MouseEvent) => {
       event.stopPropagation?.();
       if (selector.isOpen()) selector.close(true);
-      else selector.show(event.pointerType === 'touch' ? 'touch' : undefined);
+      else selector.show((event as MouseEvent & { pointerType?: string }).pointerType === 'touch' ? 'touch' : undefined);
     });
-    trigger.addEventListener('keydown', event => {
+    trigger.addEventListener('keydown', (event: KeyboardEvent) => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         selector.show();
       }
     });
 
-    const api = {
+    const api: HuiSelectInstance = {
       node: select,
       select,
       trigger,
@@ -461,7 +497,7 @@
         selector.dispose();
         observer.disconnect();
         select.removeEventListener?.('change', sync);
-        patched.forEach(name => { delete select[name]; });
+        patched.forEach((name) => { Reflect.deleteProperty(select, name); });
         select.classList.remove('hui-select-native');
         select.removeAttribute?.('aria-hidden');
         select.tabIndex = tabIndex;
@@ -479,15 +515,16 @@
   }
 
   // ---------- In-place mode ----------
-  const inline = new WeakMap();
-  let inlineOpen = null;
-  function eligible(target) {
-    if (!target || target.tagName !== 'SELECT') return false;
-    if (target.multiple || Number(target.size) > 1 || target.disabled) return false;
-    if (instances.has(target)) return false;
-    return !target.closest?.('[data-native]');
+  const inline = new WeakMap<HTMLSelectElement, HuiSelectorController>();
+  let inlineOpen: HuiSelectorController | null = null;
+  function eligible(target: EventTarget | null): target is HTMLSelectElement {
+    const elNode = target as HTMLSelectElement | null;
+    if (!elNode || elNode.tagName !== 'SELECT') return false;
+    if (elNode.multiple || Number(elNode.size) > 1 || elNode.disabled) return false;
+    if (instances.has(elNode)) return false;
+    return !elNode.closest?.('[data-native]');
   }
-  function inlineSelector(select) {
+  function inlineSelector(select: HTMLSelectElement): HuiSelectorController {
     let selector = inline.get(select);
     if (!selector) {
       selector = createSelector(select, select, 'inline');
@@ -495,49 +532,50 @@
     }
     return selector;
   }
-  function toggleInline(select, via) {
+  function toggleInline(select: HTMLSelectElement, via?: string): void {
     const selector = inlineSelector(select);
     if (selector.isOpen()) { selector.close(true); return; }
-    if (doc.activeElement !== select) select.focus?.({ preventScroll: true });
+    if (doc!.activeElement !== select) select.focus?.({ preventScroll: true });
     selector.show(via);
     inlineOpen = selector.isOpen() ? selector : null;
     if (inlineOpen) watchRemovals();
   }
   const openKeys = new Set(['ArrowDown', 'ArrowUp', 'Enter', ' ', 'F4']);
-  let touch = null;
+  let touch: { target: HTMLSelectElement; x: number; y: number } | null = null;
 
   // ---------- Auto-enhance and removal cleanup ----------
   // One document observer serves every Harness control: registered selectors
   // are enhanced when inserted, tracked instances are destroyed once their
   // native element leaves the document. Batches are merged per microtask.
-  const autos = [];
-  let observer = null;
-  let added = [];
+  const autos: HuiAutoRegistration[] = [];
+  let observer: MutationObserver | null = null;
+  let added: Node[] = [];
   let removed = false;
   let scheduled = false;
-  function enhanceWithin(nodes) {
+  function enhanceWithin(nodes: ReadonlyArray<Node | null>): void {
     for (const node of nodes) {
       if (!node || node.nodeType !== 1 || !connected(node)) continue;
+      const elem = node as Element;
       for (const { selector, enhance } of autos) {
-        if (node.matches?.(selector)) enhance(node);
-        node.querySelectorAll?.(selector).forEach(enhance);
+        if (elem.matches?.(selector)) enhance(elem);
+        elem.querySelectorAll?.(selector).forEach(enhance);
       }
     }
   }
-  function flush() {
+  function flush(): void {
     scheduled = false;
     const nodes = added;
     added = [];
     if (nodes.length && autos.length) enhanceWithin(nodes);
     if (!removed) return;
     removed = false;
-    live.forEach(api => { if (!connected(api.node)) api.destroy(); });
+    live.forEach((api) => { if (!connected(api.node)) api.destroy(); });
     if (inlineOpen && inlineOpen.isOpen() && !connected(inlineOpen.select)) inlineOpen.close(false);
     if (inlineOpen && !inlineOpen.isOpen()) inlineOpen = null;
   }
-  function watchRemovals() {
-    if (observer || !doc.documentElement) return;
-    observer = new MutationObserver(records => {
+  function watchRemovals(): void {
+    if (observer || !doc?.documentElement) return;
+    observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.removedNodes?.length) removed = true;
         if (autos.length && record.addedNodes?.length) added.push(...record.addedNodes);
@@ -548,37 +586,37 @@
     });
     observer.observe(doc.documentElement, { childList: true, subtree: true });
   }
-  function track(api) {
+  function track(api: HuiAutoInstance): void {
     live.add(api);
     watchRemovals();
   }
-  function untrack(api) {
+  function untrack(api: HuiAutoInstance): void {
     live.delete(api);
   }
-  function whenReady(fn) {
-    if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', fn, { once: true });
+  function whenReady(fn: () => void): void {
+    if (doc!.readyState === 'loading') doc!.addEventListener('DOMContentLoaded', fn, { once: true });
     else fn();
   }
-  function auto(selector, enhance) {
+  function auto(selector: string, enhance: (node: Element) => HuiAutoInstance | null): void {
     if (!supported) return;
     autos.push({ selector, enhance });
     watchRemovals();
-    whenReady(() => enhanceWithin([doc.documentElement]));
+    whenReady(() => enhanceWithin([doc!.documentElement]));
   }
   window.HuiAuto = Object.freeze({ auto, track, untrack, flush });
 
-  if (supported && typeof doc.addEventListener === 'function') {
-    doc.addEventListener('mousedown', event => {
+  if (supported && typeof doc!.addEventListener === 'function') {
+    doc!.addEventListener('mousedown', (event: MouseEvent) => {
       const target = event.target;
       if (event.button !== 0 || !eligible(target)) return;
       event.preventDefault();
       toggleInline(target);
     }, true);
-    doc.addEventListener('touchstart', event => {
+    doc!.addEventListener('touchstart', (event: TouchEvent) => {
       const point = event.touches?.[0];
       touch = eligible(event.target) && point ? { target: event.target, x: point.clientX, y: point.clientY } : null;
     }, { capture: true, passive: true });
-    doc.addEventListener('touchend', event => {
+    doc!.addEventListener('touchend', (event: TouchEvent) => {
       const start = touch;
       touch = null;
       const point = event.changedTouches?.[0];
@@ -587,27 +625,28 @@
       event.preventDefault();
       toggleInline(start.target, 'touch');
     }, true);
-    doc.addEventListener('keydown', event => {
+    doc!.addEventListener('keydown', (event: KeyboardEvent) => {
       const target = event.target;
-      if (!eligible(target) || !openKeys.has(event.key) || event.altKey && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      if (!eligible(target) || !openKeys.has(event.key) || (event.altKey && event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
       if (inline.get(target)?.isOpen()) return;
       event.preventDefault();
       toggleInline(target);
     }, true);
     // A label click focuses its control; a hidden trigger-mode select cannot
     // take focus, so hand it to the trigger.
-    doc.addEventListener('click', event => {
-      const label = event.target?.closest?.('label');
-      const api = label?.control && instances.get(label.control);
-      if (!api || api.trigger.contains(event.target) || api.trigger.disabled) return;
+    doc!.addEventListener('click', (event: MouseEvent) => {
+      const label = (event.target as Element | null)?.closest?.<HTMLLabelElement>('label');
+      const control = label?.control as HTMLSelectElement | null | undefined;
+      const api = control && instances.get(control);
+      if (!api || api.trigger.contains(event.target as Node | null) || api.trigger.disabled) return;
       event.preventDefault();
       api.trigger.focus();
     });
-    doc.addEventListener('pointerdown', event => {
+    doc!.addEventListener('pointerdown', (event: PointerEvent) => {
       if (active?.contains && !active.contains(event.target)) active.close(false);
     });
     window.addEventListener?.('resize', () => { if (active?.contains) active.close(false); }, { passive: true });
-    window.addEventListener?.('scroll', event => {
+    window.addEventListener?.('scroll', (event: Event) => {
       if (active?.contains && !active.contains(event.target)) active.close(false);
     }, { passive: true, capture: true });
   }
@@ -618,7 +657,7 @@
     claim,
     release,
     closeAll,
-    destroy(select) { instances.get(select)?.destroy(); },
-    instanceCount: () => [...live].filter(api => instances.get(api.node) === api).length,
+    destroy(select: HTMLSelectElement) { instances.get(select)?.destroy(); },
+    instanceCount: () => [...live].filter((api) => instances.get(api.node as HTMLSelectElement) === api).length,
   });
 })();

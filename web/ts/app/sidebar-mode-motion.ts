@@ -2,13 +2,15 @@
   'use strict';
 
   const cloneAttribute = 'data-af-sidebar-motion-clone';
+  let svgPropertiesCache: string[] | null = null;
+  let cssPropertiesCache: string[] | null = null;
 
-  function globalRect(element) {
+  function globalRect(element: HTMLElement): { left: number; top: number; width: number; height: number } {
     const bounds = element.getBoundingClientRect();
     const rect = { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height };
-    let view = element.ownerDocument.defaultView;
+    let view: (Window & typeof globalThis) | null = element.ownerDocument.defaultView;
     while (view && view !== window && view.frameElement) {
-      const frame = view.frameElement;
+      const frame = view.frameElement as HTMLElement;
       const frameRect = frame.getBoundingClientRect();
       const scaleX = frame.offsetWidth ? frameRect.width / frame.offsetWidth : 1;
       const scaleY = frame.offsetHeight ? frameRect.height / frame.offsetHeight : 1;
@@ -21,14 +23,14 @@
     return rect;
   }
 
-  function copyStyle(target, computed) {
-    const declarations = [];
+  function copyStyle(target: HTMLElement | SVGElement, computed: CSSStyleDeclaration): void {
+    const declarations: string[] = [];
     // Resolved shorthands preserve the navigation's painted layout without
     // serializing hundreds of unrelated browser defaults on every icon path.
     const svg = target.namespaceURI === 'http://www.w3.org/2000/svg';
     const properties = svg
-      ? (copyStyle.svgProperties ||= ('display position inset width height min-width min-height max-width max-height box-sizing margin padding flex flex-shrink align-self vertical-align color visibility opacity transform transform-origin transform-box clip-path filter overflow fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset paint-order vector-effect shape-rendering').split(' '))
-      : (copyStyle.properties ||= ('display position inset z-index float clear box-sizing width height min-width min-height max-width max-height aspect-ratio margin padding border-width border-style border-color border-radius border-image background box-shadow outline outline-offset opacity visibility color font font-variant font-feature-settings font-variation-settings font-kerning line-height letter-spacing word-spacing text-align text-align-last text-indent text-transform text-decoration text-shadow text-overflow text-rendering white-space word-break overflow-wrap hyphens tab-size direction writing-mode unicode-bidi vertical-align -webkit-text-fill-color -webkit-text-stroke -webkit-line-clamp -webkit-box-orient list-style overflow overflow-clip-margin scrollbar-gutter scrollbar-width scrollbar-color overscroll-behavior flex flex-direction flex-wrap order align-items align-content align-self justify-content justify-items justify-self gap grid-template-columns grid-template-rows grid-auto-flow grid-auto-columns grid-auto-rows grid-column grid-row transform transform-origin transform-box clip-path filter backdrop-filter mix-blend-mode isolation contain content-visibility appearance accent-color object-fit object-position').split(' '));
+      ? (svgPropertiesCache ||= ('display position inset width height min-width min-height max-width max-height box-sizing margin padding flex flex-shrink align-self vertical-align color visibility opacity transform transform-origin transform-box clip-path filter overflow fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset paint-order vector-effect shape-rendering').split(' '))
+      : (cssPropertiesCache ||= ('display position inset z-index float clear box-sizing width height min-width min-height max-width max-height aspect-ratio margin padding border-width border-style border-color border-radius border-image background box-shadow outline outline-offset opacity visibility color font font-variant font-feature-settings font-variation-settings font-kerning line-height letter-spacing word-spacing text-align text-align-last text-indent text-transform text-decoration text-shadow text-overflow text-rendering white-space word-break overflow-wrap hyphens tab-size direction writing-mode unicode-bidi vertical-align -webkit-text-fill-color -webkit-text-stroke -webkit-line-clamp -webkit-box-orient list-style overflow overflow-clip-margin scrollbar-gutter scrollbar-width scrollbar-color overscroll-behavior flex flex-direction flex-wrap order align-items align-content align-self justify-content justify-items justify-self gap grid-template-columns grid-template-rows grid-auto-flow grid-auto-columns grid-auto-rows grid-column grid-row transform transform-origin transform-box clip-path filter backdrop-filter mix-blend-mode isolation contain content-visibility appearance accent-color object-fit object-position').split(' '));
     for (const property of properties) {
       const value = computed.getPropertyValue(property);
       if (value) declarations.push(property + ':' + value + '!important');
@@ -37,22 +39,22 @@
     target.style.cssText = declarations.join(';');
   }
 
-  function pseudoText(content) {
+  function pseudoText(content: string): string {
     // Tree connectors use empty content; retain literal labels used by other pseudo elements.
     return content.replace(/^(['"])([\s\S]*)\1$/, '$2').replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gi,
-      (_, hex, character) => hex ? String.fromCodePoint(parseInt(hex, 16)) : character);
+      (_: string, hex: string, character: string) => hex ? String.fromCodePoint(parseInt(hex, 16)) : character);
   }
 
-  function capture(nav, geometry) {
+  function capture(nav: HTMLElement | null, geometry?: Partial<SidebarMotionGeometry>): SidebarMotionSnapshot | null {
     if (!nav) return null;
     const rect = globalRect(nav);
-    const element = nav.cloneNode(true);
+    const element = nav.cloneNode(true) as HTMLElement;
     const originals = [nav, ...nav.querySelectorAll('*')];
     const copies = [element, ...element.querySelectorAll('*')];
-    const scrollPositions = [];
+    const scrollPositions: SidebarMotionScrollPosition[] = [];
     originals.forEach((original, index) => {
-      const copy = copies[index];
-      const view = original.ownerDocument.defaultView;
+      const copy = copies[index] as HTMLElement | SVGElement;
+      const view = original.ownerDocument.defaultView!;
       copyStyle(copy, view.getComputedStyle(original));
       copy.setAttribute(cloneAttribute, '');
       for (const attribute of [...copy.attributes]) {
@@ -61,7 +63,7 @@
       if (original === nav || original.scrollHeight > original.clientHeight || original.scrollWidth > original.clientWidth || original.scrollTop || original.scrollLeft) {
         scrollPositions.push({ element: copy, top: original.scrollTop, left: original.scrollLeft });
       }
-      if ('value' in original && 'value' in copy) copy.value = original.value;
+      if ('value' in original && 'value' in copy) (copy as HTMLInputElement).value = (original as HTMLInputElement).value;
       for (const pseudo of ['::before', '::after']) {
         const style = view.getComputedStyle(original, pseudo);
         const content = style.content;
@@ -80,7 +82,11 @@
     return { element, rect, geometry: { ...rect, ...geometry }, scrollPositions };
   }
 
-  function play(from, to, options = {}) {
+  function play(
+    from: SidebarMotionSnapshot | null,
+    to: SidebarMotionSnapshot | null,
+    options: { direction?: string; duration?: number } = {},
+  ): SidebarMotionPlayback {
     if (!from || !to) return { finished: Promise.resolve(), cancel() {}, reverse() {} };
     const geometry = to.geometry;
     const viewport = document.createElement('div');
@@ -97,7 +103,7 @@
     style.textContent = `[${cloneAttribute}]::before,[${cloneAttribute}]::after{content:none!important;display:none!important}`;
     viewport.append(style);
 
-    function pane(snapshot, name) {
+    function pane(snapshot: SidebarMotionSnapshot, name: string): HTMLDivElement {
       const wrapper = document.createElement('div');
       wrapper.setAttribute('data-mode-pane', name);
       Object.assign(wrapper.style, { position: 'absolute', inset: '0', pointerEvents: 'none', willChange: 'transform, opacity' });
@@ -108,7 +114,7 @@
         width: snapshot.rect.width + 'px', height: snapshot.rect.height + 'px',
         margin: '0', boxSizing: 'border-box', transform: 'none',
       };
-      for (const [property, value] of Object.entries(layout)) root.style.setProperty(property.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()), value, 'important');
+      for (const [property, value] of Object.entries(layout)) root.style.setProperty(property.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()), value, 'important');
       wrapper.append(root);
       viewport.append(wrapper);
       return wrapper;
@@ -123,8 +129,8 @@
     }
     const sign = options.direction === 'settings' ? -1 : 1;
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : (options.duration ?? 320);
-    const transforms = { duration, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' };
-    const opacity = { duration, easing: 'ease', fill: 'both' };
+    const transforms: KeyframeAnimationOptions = { duration, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' };
+    const opacity: KeyframeAnimationOptions = { duration, easing: 'ease', fill: 'both' };
     const animations = [
       outgoing.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${sign * 100}%)` }], transforms),
       incoming.animate([{ transform: `translateX(${-sign * 100}%)` }, { transform: 'translateX(0)' }], transforms),
@@ -132,15 +138,15 @@
       incoming.animate([{ opacity: .4 }, { opacity: 1 }], opacity),
     ];
     let cleaned = false;
-    function cancel() {
+    function cancel(): void {
       if (cleaned) return;
       cleaned = true;
-      animations.forEach(animation => animation.cancel());
+      animations.forEach((animation) => animation.cancel());
       viewport.remove();
     }
-    const finished = Promise.allSettled(animations.map(animation => animation.finished)).then(cancel);
-    function reverse() {
-      if (!cleaned) animations.forEach(animation => animation.reverse());
+    const finished = Promise.allSettled(animations.map((animation) => animation.finished)).then(cancel);
+    function reverse(): void {
+      if (!cleaned) animations.forEach((animation) => animation.reverse());
     }
     return { finished, cancel, reverse };
   }

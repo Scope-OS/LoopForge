@@ -29,6 +29,10 @@ web/native-chat/
 /web/app/hui-tooltip.js
 /web/app/hover-ink.js
 /web/app/sliding-tabs.js
+/web/app/hui-upload.js
+/web/app/hui-date.js
+/web/app/hui-select.js
+/web/app/sidebar-mode-motion.js
 __pycache__/
 *.pyc
 .venv/

@@ -265,3 +265,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `web/app/hui-tooltip.js` | `web/ts/app/hui-tooltip.ts` | `/web/app/hui-tooltip.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 Wave 2 shared HUI tooltip delegation widget |
 | `web/app/hover-ink.js` | `web/ts/app/hover-ink.ts` | `/web/app/hover-ink.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 Wave 2 shared hover ink interaction directive |
 | `web/app/sliding-tabs.js` | `web/ts/app/sliding-tabs.ts` | `/web/app/sliding-tabs.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 Wave 2 shared sliding-tabs indicator widget |
+| `web/app/hui-upload.js` | `web/ts/app/hui-upload.ts` | `/web/app/hui-upload.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 Wave 2 HUI upload zone control |
+| `web/app/hui-date.js` | `web/ts/app/hui-date.ts` | `/web/app/hui-date.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 Wave 2 HUI date picker control |
+| `web/app/hui-select.js` | `web/ts/app/hui-select.ts` | `/web/app/hui-select.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 Wave 2 HUI select & HuiPopover/HuiAuto registry |
+| `web/app/sidebar-mode-motion.js` | `web/ts/app/sidebar-mode-motion.ts` | `/web/app/sidebar-mode-motion.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 Wave 2 sidebar mode transition snapshot/animation helper |
