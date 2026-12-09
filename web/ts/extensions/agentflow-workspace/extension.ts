@@ -2,29 +2,131 @@
 
 const vscode = require('vscode');
 
-const FileType = { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 };
+const FileType = { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 } as const;
 const BASE_SCHEME = 'agentflow-base';
 
-function origin() {
-  try { return self.location.origin; } catch (e) { return ''; }
+interface WorkspaceError extends Error {
+  workspaceGone?: boolean;
 }
 
-async function fetchJSON(path) {
+interface GitChangeEntry {
+  path: string;
+  repository?: string;
+  index?: string;
+  worktree?: string;
+}
+
+interface RepoChangesGroup {
+  path: string;
+  name: string;
+  changes: GitChangeEntry[];
+}
+
+interface WorkspaceTreeEntry {
+  path: string;
+  name: string;
+  type: string;
+  size?: number;
+  modifiedAt?: string;
+}
+
+interface WorkspaceLogCommit {
+  id: string;
+  parentIds?: string[];
+  message?: string;
+  author?: string;
+  timestamp?: number;
+}
+
+interface WorkspaceSearchResultItem {
+  path: string;
+  line?: number;
+  preview?: string;
+}
+
+interface WorkspaceApiPayload {
+  error?: string;
+  gitUnavailable?: boolean;
+  available?: boolean;
+  warning?: string;
+  entries?: WorkspaceTreeEntry[];
+  sha256?: string;
+  content?: string;
+  original?: string;
+  branch?: string;
+  commits?: WorkspaceLogCommit[];
+  files?: Array<{ path: string }>;
+  reason?: string;
+  unavailableStatus?: number;
+  restorable?: boolean;
+  changes?: GitChangeEntry[];
+  results?: WorkspaceSearchResultItem[];
+  truncated?: boolean;
+}
+
+interface WorkspaceInfoResponse extends WorkspaceApiPayload {
+  available?: boolean;
+  reason?: string;
+  unavailableStatus?: number;
+  restorable?: boolean;
+  changes?: GitChangeEntry[];
+  gitUnavailable?: boolean;
+  warning?: string;
+}
+
+interface WorkspaceLogResponse {
+  branch?: string;
+  commits?: WorkspaceLogCommit[];
+}
+
+interface RepoControl {
+  name: string;
+  scm: VscodeApi.SourceControl;
+  history: AgentFlowHistoryProvider | null;
+  index: VscodeApi.SourceControlResourceGroup | null;
+  workingTree: VscodeApi.SourceControlResourceGroup | null;
+  untracked: VscodeApi.SourceControlResourceGroup | null;
+}
+
+interface RefreshWorkspaceOptions {
+  force?: boolean;
+  history?: boolean;
+}
+
+interface TerminalRpcExtra {
+  cols?: number;
+  rows?: number;
+  data?: string;
+}
+
+interface TerminalRpcResponse {
+  id?: string;
+  data?: string;
+  exited?: boolean;
+  code?: string;
+  error?: string;
+}
+
+function origin(): string {
+  try { return self.location.origin; } catch (_e) { return ''; }
+}
+
+async function fetchJSON(path: string): Promise<WorkspaceApiPayload> {
   const signal = globalThis.AbortSignal?.timeout?.(18000);
   const res = await fetch(`${origin()}${path}`, { credentials: 'same-origin', headers: { Accept: 'application/json' }, signal });
-  const body = await res.json().catch(() => ({}));
-  if (res.status === 401) throw vscode.FileSystemError.Unavailable(workspaceText('请先登录平台后再打开工作区','Sign in to open the workspace.'));
+  const body = (await res.json().catch(() => ({}))) as WorkspaceApiPayload;
+  if (res.status === 401) throw vscode.FileSystemError.Unavailable(workspaceText('请先登录平台后再打开工作区', 'Sign in to open the workspace.'));
   if (res.status === 404) throw vscode.FileSystemError.FileNotFound();
   if (!res.ok) throw vscode.FileSystemError.Unavailable(body.error || `HTTP ${res.status}`);
   if (body?.gitUnavailable && !body.available) throw vscode.FileSystemError.Unavailable(body.warning);
   return body;
 }
 
-function uriQuery(uri) {
+function uriQuery(uri: VscodeApi.Uri | undefined): URLSearchParams {
   const raw = String(uri && uri.query || '');
   if (!raw) return new URLSearchParams();
   try {
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(parsed)) {
@@ -32,31 +134,31 @@ function uriQuery(uri) {
       }
       return params;
     }
-  } catch (err) {}
+  } catch (_err) {}
   return new URLSearchParams(raw);
 }
 
-function workspaceText(zh,en) {
+function workspaceText(zh: string, en: string): string {
   return uriQuery(vscode.workspace?.workspaceFolders?.[0]?.uri).get('lang') === 'en' ? en : zh;
 }
 
-function gitRefQuery(ref) {
+function gitRefQuery(ref: string): string {
   return JSON.stringify({ ref: String(ref || '') });
 }
 
-function uriPath(uri) {
+function uriPath(uri: VscodeApi.Uri): string {
   return String(uri.path || '/').replace(/^\/+/, '').replace(/\/+$/, '');
 }
 
-function File(name, size, mtime) {
+function File(name: string, size: number, mtime: number): VscodeApi.FileStat {
   return { type: FileType.File, ctime: mtime, mtime, size, name };
 }
 
-function Dir(name, mtime) {
+function Dir(name: string, mtime: number): VscodeApi.FileStat {
   return { type: FileType.Directory, ctime: mtime, mtime, size: 0, name };
 }
 
-function changeCode(change) {
+function changeCode(change: GitChangeEntry | null | undefined): string {
   const index = String(change?.index || ' ');
   const worktree = String(change?.worktree || ' ');
   if (index === 'R' || worktree === 'R' || index === 'C' || worktree === 'C') return 'R';
@@ -66,7 +168,7 @@ function changeCode(change) {
   return 'M';
 }
 
-function changeDecoration(code) {
+function changeDecoration(code: string): { strikeThrough?: boolean; tooltip: string; color: VscodeApi.ThemeColor } {
   switch (code) {
     case 'D':
       return { strikeThrough: true, tooltip: 'Deleted', color: new vscode.ThemeColor('gitDecoration.deletedResourceForeground') };
@@ -81,29 +183,34 @@ function changeDecoration(code) {
   }
 }
 
-function workspaceRepoName(name) {
+function workspaceRepoName(name: string | undefined): string {
   const key = String(name || '').trim();
   if (!key || key === '.') return 'workspace';
   return key;
 }
 
-function changeRepositoryName(change) {
-  return workspaceRepoName(change && change.repository);
+function changeRepositoryName(change: GitChangeEntry | null | undefined): string {
+  return workspaceRepoName(change ? change.repository : undefined);
 }
 
-function sourceControlRootPath(name) {
+function sourceControlRootPath(name: string | undefined): string {
   const key = workspaceRepoName(name);
   return key === 'workspace' ? '/' : '/' + key;
 }
 
-function repositoriesFromChanges(changes, tree, names) {
-  const byRepo = new Map();
-  const ensure = (path) => {
+function repositoriesFromChanges(
+  changes: GitChangeEntry[] | null | undefined,
+  _tree?: unknown,
+  names?: string[] | null
+): RepoChangesGroup[] {
+  const byRepo = new Map<string, RepoChangesGroup>();
+  const ensure = (path: string): RepoChangesGroup => {
     const key = workspaceRepoName(path);
-    if (!byRepo.has(key)) {
-      byRepo.set(key, { path: key === 'workspace' ? '' : key, name: key, changes: [] });
-    }
-    return byRepo.get(key);
+    const existing = byRepo.get(key);
+    if (existing) return existing;
+    const created: RepoChangesGroup = { path: key === 'workspace' ? '' : key, name: key, changes: [] };
+    byRepo.set(key, created);
+    return created;
   };
   for (const name of names || []) ensure(name);
   for (const change of changes || []) {
@@ -116,30 +223,39 @@ function repositoriesFromChanges(changes, tree, names) {
 // workspaceGone marks an error for a workspace the platform reports as
 // unavailable (cleaned after the run, runner uninstalled): a final state,
 // not a failure to retry.
-function workspaceGone(err) {
+function workspaceGone(err: WorkspaceError): WorkspaceError {
   err.workspaceGone = true;
   return err;
 }
 
-class AgentFlowFS {
-  constructor(runId) {
+class AgentFlowFS implements VscodeApi.FileSystemProvider {
+  runId: string;
+  _tree: WorkspaceTreeEntry[] | null;
+  _versions: Map<string, string>;
+  _changes: GitChangeEntry[];
+  _gitUnavailable?: boolean;
+  _pending?: Promise<WorkspaceTreeEntry[]> | null;
+  _emitter: VscodeApi.EventEmitter<VscodeApi.FileChangeEvent[]>;
+  onDidChangeFile: VscodeApi.Event<VscodeApi.FileChangeEvent[]>;
+
+  constructor(runId: string) {
     this.runId = runId;
     this._tree = null;
     this._versions = new Map();
     this._changes = [];
-    this._emitter = new vscode.EventEmitter();
+    this._emitter = new vscode.EventEmitter<VscodeApi.FileChangeEvent[]>();
     this.onDidChangeFile = this._emitter.event;
   }
 
-  watch() {
+  watch(): VscodeApi.Disposable {
     return new vscode.Disposable(() => {});
   }
 
-  async _api(path) {
+  async _api(path: string): Promise<WorkspaceApiPayload> {
     return fetchJSON(path);
   }
 
-  async _entries() {
+  async _entries(): Promise<WorkspaceTreeEntry[]> {
     if (this._tree) return this._tree;
     if (this._pending) return this._pending;
     this._pending = (async () => {
@@ -155,16 +271,16 @@ class AgentFlowFS {
     }
   }
 
-  changeFor(path) {
+  changeFor(path: string): GitChangeEntry | undefined {
     return (this._changes || []).find(item => item.path === path);
   }
 
-  invalidate() {
+  invalidate(): void {
     this._tree = null;
     this._pending = null;
   }
 
-  async stat(uri) {
+  async stat(uri: VscodeApi.Uri): Promise<VscodeApi.FileStat> {
     const path = uriPath(uri);
     const ref = uriQuery(uri).get('ref');
     const now = Date.now();
@@ -179,15 +295,15 @@ class AgentFlowFS {
       const mtime = exact.modifiedAt ? Date.parse(exact.modifiedAt) || now : now;
       return exact.type === 'directory' ? Dir(exact.name, mtime) : File(exact.name, exact.size || 0, mtime);
     }
-    if (entries.some(item => item.path.startsWith(path + '/'))) return Dir(path.split('/').pop(), now);
+    if (entries.some(item => item.path.startsWith(path + '/'))) return Dir(path.split('/').pop() || path, now);
     throw vscode.FileSystemError.FileNotFound(uri);
   }
 
-  async readDirectory(uri) {
+  async readDirectory(uri: VscodeApi.Uri): Promise<Array<[string, number]>> {
     const path = uriPath(uri);
     const prefix = path ? path + '/' : '';
     const entries = await this._entries();
-    const seen = new Map();
+    const seen = new Map<string, number>();
     for (const entry of entries) {
       if (prefix && !entry.path.startsWith(prefix)) continue;
       if (!prefix && entry.path === '') continue;
@@ -201,77 +317,91 @@ class AgentFlowFS {
     return [...seen.entries()];
   }
 
-  async readFile(uri) {
+  async readFile(uri: VscodeApi.Uri): Promise<Uint8Array> {
     const path = uriPath(uri);
     if (!path) throw vscode.FileSystemError.FileIsADirectory(uri);
     const ref = uriQuery(uri).get('ref');
     if (ref === 'empty') return new TextEncoder().encode('');
     const q = ref ? `&ref=${encodeURIComponent(ref)}` : '';
     const file = await this._api(`/api/runs/${encodeURIComponent(this.runId)}/workspace/file?path=${encodeURIComponent(path)}${q}`);
-    if(!ref && file.sha256)this._versions.set(path,file.sha256);
+    if (!ref && file.sha256) this._versions.set(path, file.sha256);
     return new TextEncoder().encode(file.content || '');
   }
 
-  async writeFile(uri,content,options) {
-    if(uriQuery(uri).get('ref'))throw vscode.FileSystemError.NoPermissions();
-    const path=uriPath(uri),expected=this._versions.get(path);
-    if(!expected&&!options?.create)throw vscode.FileSystemError.Unavailable(workspaceText('请先读取文件后保存','Read the file before saving.'));
-    const res=await fetch(`${origin()}/api/runs/${encodeURIComponent(this.runId)}/workspace/file`,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({path,content:new TextDecoder().decode(content),expectedSha256:expected||"missing"})});
-    const body=await res.json().catch(()=>({}));
-    if(!res.ok)throw vscode.FileSystemError.Unavailable(body.error||workspaceText('保存失败','Could not save the file.'));
-    this._versions.set(path,body.sha256);this.invalidate();
-    this._emitter.fire([{type:vscode.FileChangeType.Changed,uri}]);
+  async writeFile(uri: VscodeApi.Uri, content: Uint8Array, options?: { create?: boolean; overwrite?: boolean }): Promise<void> {
+    if (uriQuery(uri).get('ref')) throw vscode.FileSystemError.NoPermissions();
+    const path = uriPath(uri), expected = this._versions.get(path);
+    if (!expected && !options?.create) throw vscode.FileSystemError.Unavailable(workspaceText('请先读取文件后保存', 'Read the file before saving.'));
+    const res = await fetch(`${origin()}/api/runs/${encodeURIComponent(this.runId)}/workspace/file`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, content: new TextDecoder().decode(content), expectedSha256: expected || 'missing' })
+    });
+    const body = (await res.json().catch(() => ({}))) as WorkspaceApiPayload;
+    if (!res.ok) throw vscode.FileSystemError.Unavailable(body.error || workspaceText('保存失败', 'Could not save the file.'));
+    if (body.sha256) this._versions.set(path, body.sha256);
+    else this._versions.delete(path);
+    this.invalidate();
+    this._emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
   }
-  createDirectory() { throw vscode.FileSystemError.NoPermissions(); }
-  delete() { throw vscode.FileSystemError.NoPermissions(); }
-  rename() { throw vscode.FileSystemError.NoPermissions(); }
+
+  createDirectory(): void { throw vscode.FileSystemError.NoPermissions(); }
+  delete(): void { throw vscode.FileSystemError.NoPermissions(); }
+  rename(): void { throw vscode.FileSystemError.NoPermissions(); }
 }
 
-class AgentFlowBaseFS {
-  constructor(runId) {
+class AgentFlowBaseFS implements VscodeApi.FileSystemProvider {
+  runId: string;
+  _originals: Map<string, string>;
+  _emitter: VscodeApi.EventEmitter<VscodeApi.FileChangeEvent[]>;
+  onDidChangeFile: VscodeApi.Event<VscodeApi.FileChangeEvent[]>;
+
+  constructor(runId: string) {
     this.runId = runId;
     this._originals = new Map();
-    this._emitter = new vscode.EventEmitter();
+    this._emitter = new vscode.EventEmitter<VscodeApi.FileChangeEvent[]>();
     this.onDidChangeFile = this._emitter.event;
   }
 
-  watch() {
+  watch(): VscodeApi.Disposable {
     return new vscode.Disposable(() => {});
   }
 
-  async _load(path) {
-    if (this._originals.has(path)) return this._originals.get(path);
+  async _load(path: string): Promise<string> {
+    const cached = this._originals.get(path);
+    if (cached !== undefined) return cached;
     const body = await fetchJSON(`/api/runs/${encodeURIComponent(this.runId)}/workspace/diff?path=${encodeURIComponent(path)}`);
     const content = typeof body.original === 'string' ? body.original : '';
     this._originals.set(path, content);
     return content;
   }
 
-  invalidate() {
+  invalidate(): void {
     this._originals.clear();
   }
 
-  async stat(uri) {
+  async stat(uri: VscodeApi.Uri): Promise<VscodeApi.FileStat> {
     const path = uriPath(uri);
     if (!path) return Dir('', Date.now());
     const content = await this._load(path);
-    return File(path.split('/').pop(), new TextEncoder().encode(content).length, Date.now());
+    return File(path.split('/').pop() || path, new TextEncoder().encode(content).length, Date.now());
   }
 
-  async readFile(uri) {
+  async readFile(uri: VscodeApi.Uri): Promise<Uint8Array> {
     const path = uriPath(uri);
     if (!path) throw vscode.FileSystemError.FileIsADirectory(uri);
     return new TextEncoder().encode(await this._load(path));
   }
 
-  async readDirectory() { return []; }
-  writeFile() { throw vscode.FileSystemError.NoPermissions(); }
-  createDirectory() { throw vscode.FileSystemError.NoPermissions(); }
-  delete() { throw vscode.FileSystemError.NoPermissions(); }
-  rename() { throw vscode.FileSystemError.NoPermissions(); }
+  async readDirectory(): Promise<Array<[string, number]>> { return []; }
+  writeFile(): void { throw vscode.FileSystemError.NoPermissions(); }
+  createDirectory(): void { throw vscode.FileSystemError.NoPermissions(); }
+  delete(): void { throw vscode.FileSystemError.NoPermissions(); }
+  rename(): void { throw vscode.FileSystemError.NoPermissions(); }
 }
 
-function workspaceUri(runId, path, scheme) {
+function workspaceUri(runId: string, path: string, scheme?: string): VscodeApi.Uri {
   return vscode.Uri.from({
     scheme: scheme || 'agentflow',
     authority: runId,
@@ -279,7 +409,7 @@ function workspaceUri(runId, path, scheme) {
   });
 }
 
-function changeResourceDecorations(code) {
+function changeResourceDecorations(code: string): VscodeApi.SourceControlResourceDecorations {
   switch (code) {
     case 'D':
       return { strikeThrough: true, faded: true, tooltip: 'Deleted' };
@@ -294,11 +424,11 @@ function changeResourceDecorations(code) {
   }
 }
 
-function shouldDiffChange(change) {
+function shouldDiffChange(change: GitChangeEntry | null | undefined): boolean {
   return changeCode(change) !== 'U';
 }
 
-function changeResourceState(runId, change) {
+function changeResourceState(runId: string, change: GitChangeEntry): VscodeApi.SourceControlResourceState {
   const code = changeCode(change);
   return {
     resourceUri: workspaceUri(runId, change.path, 'agentflow'),
@@ -311,7 +441,7 @@ function changeResourceState(runId, change) {
   };
 }
 
-async function openChange(path, code) {
+async function openChange(path?: string, code?: string): Promise<void> {
   const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   const runId = folder && folder.uri.authority ? decodeURIComponent(folder.uri.authority) : '';
   if (!runId || !path) return;
@@ -330,20 +460,20 @@ async function openChange(path, code) {
   }
 }
 
-function folderQueryValue(key) {
+function folderQueryValue(key: string): unknown {
   const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   const query = folder && folder.uri && folder.uri.query ? String(folder.uri.query) : '';
   if (!query) return null;
   try {
-    const parsed = JSON.parse(new URLSearchParams(query).get(key) || 'null');
+    const parsed: unknown = JSON.parse(new URLSearchParams(query).get(key) || 'null');
     return parsed;
-  } catch (err) {
+  } catch (_err) {
     return null;
   }
 }
 
-function repositoryNames(context) {
-  const configured = vscode.workspace.getConfiguration('agentflow').get('repositories');
+function repositoryNames(context: VscodeApi.ExtensionContext): string[] {
+  const configured = vscode.workspace.getConfiguration('agentflow').get<unknown>('repositories');
   if (Array.isArray(configured) && configured.length) {
     return configured.map(name => String(name || '').trim()).filter(Boolean);
   }
@@ -355,19 +485,26 @@ function repositoryNames(context) {
   const fragment = uri && uri.fragment ? String(uri.fragment) : '';
   if (!fragment) return [];
   try {
-    const parsed = JSON.parse(decodeURIComponent(fragment));
-    return Array.isArray(parsed) ? parsed.map(name => String(name || '').trim()).filter(Boolean) : [];
-  } catch (err) {
+    const fragParsed: unknown = JSON.parse(decodeURIComponent(fragment));
+    return Array.isArray(fragParsed) ? fragParsed.map(name => String(name || '').trim()).filter(Boolean) : [];
+  } catch (_err) {
     return [];
   }
 }
 
-class AgentFlowHistoryProvider {
-  constructor(runId, repoName) {
+class AgentFlowHistoryProvider implements VscodeApi.SourceControlHistoryProvider {
+  runId: string;
+  repoName: string;
+  _log: WorkspaceLogResponse | null;
+  _emitter: VscodeApi.EventEmitter<void>;
+  onDidChangeCurrentHistoryItemGroup: VscodeApi.Event<void>;
+  currentHistoryItemGroup: VscodeApi.SourceControlHistoryItemGroup;
+
+  constructor(runId: string, repoName: string) {
     this.runId = runId;
     this.repoName = repoName;
     this._log = null;
-    this._emitter = new vscode.EventEmitter();
+    this._emitter = new vscode.EventEmitter<void>();
     this.onDidChangeCurrentHistoryItemGroup = this._emitter.event;
     this.currentHistoryItemGroup = {
       id: 'refs/heads/' + (repoName || 'HEAD'),
@@ -375,12 +512,12 @@ class AgentFlowHistoryProvider {
     };
   }
 
-  invalidate() {
+  invalidate(): void {
     this._log = null;
     this._emitter.fire();
   }
 
-  async load() {
+  async load(): Promise<WorkspaceLogResponse> {
     if (this._log) return this._log;
     const q = this.repoName && this.repoName !== 'workspace' ? `?repository=${encodeURIComponent(this.repoName)}` : '';
     try {
@@ -394,7 +531,7 @@ class AgentFlowHistoryProvider {
     return this._log;
   }
 
-  toHistoryItem(commit) {
+  toHistoryItem(commit: WorkspaceLogCommit): VscodeApi.SourceControlHistoryItem {
     return {
       id: commit.id,
       parentIds: Array.isArray(commit.parentIds) ? commit.parentIds : [],
@@ -404,21 +541,21 @@ class AgentFlowHistoryProvider {
     };
   }
 
-  async provideHistoryItems() {
+  async provideHistoryItems(): Promise<VscodeApi.SourceControlHistoryItem[]> {
     const log = await this.load();
     return (log.commits || []).map(commit => this.toHistoryItem(commit));
   }
 
-  async provideHistoryItems2() {
+  async provideHistoryItems2(): Promise<VscodeApi.SourceControlHistoryItem[]> {
     return this.provideHistoryItems();
   }
 
-  async provideHistoryItemChanges(historyItemId, historyItemParentId) {
+  async provideHistoryItemChanges(historyItemId: string, historyItemParentId: string | undefined): Promise<VscodeApi.SourceControlHistoryItemChange[]> {
     const q = [
       this.repoName && this.repoName !== 'workspace' ? `repository=${encodeURIComponent(this.repoName)}` : '',
       `id=${encodeURIComponent(historyItemId)}`
     ].filter(Boolean).join('&');
-    let files = [];
+    let files: Array<{ path: string }> = [];
     try {
       const body = await fetchJSON(`/api/runs/${encodeURIComponent(this.runId)}/workspace/commit?${q}`);
       files = Array.isArray(body.files) ? body.files : [];
@@ -434,7 +571,7 @@ class AgentFlowHistoryProvider {
     });
   }
 
-  async resolveHistoryItemGroupCommonAncestor() {
+  async resolveHistoryItemGroupCommonAncestor(): Promise<{ id: string; ahead: number; behind: number }> {
     const log = await this.load();
     const commits = Array.isArray(log.commits) ? log.commits : [];
     if (!commits.length) {
@@ -448,26 +585,26 @@ class AgentFlowHistoryProvider {
   }
 }
 
-function hideInput(scm) {
+function hideInput(scm: VscodeApi.SourceControl): void {
   if (!scm.inputBox) return;
   scm.inputBox.enabled = false;
   scm.inputBox.placeholder = '';
   if ('visible' in scm.inputBox) scm.inputBox.visible = false;
 }
 
-function createRepoSourceControl(context, runId, name) {
+function createRepoSourceControl(context: VscodeApi.ExtensionContext, runId: string, name: string): RepoControl {
   const key = workspaceRepoName(name);
   const id = 'agentflow-' + key.replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '');
   const root = vscode.Uri.from({ scheme: 'agentflow', authority: runId, path: sourceControlRootPath(key) });
   const scm = vscode.scm.createSourceControl(id, 'Git', root);
   hideInput(scm);
   scm.quickDiffProvider = {
-    provideOriginalResource(uri) {
+    provideOriginalResource(uri: VscodeApi.Uri): VscodeApi.Uri | undefined {
       if (!uri || uri.scheme !== 'agentflow') return;
       return uri.with({ scheme: BASE_SCHEME, query: '' });
     }
   };
-  let history = null;
+  let history: AgentFlowHistoryProvider | null = null;
   try {
     history = new AgentFlowHistoryProvider(runId, key);
     scm.historyProvider = history;
@@ -479,8 +616,8 @@ function createRepoSourceControl(context, runId, name) {
   return { name: key, scm, history, index: null, workingTree: null, untracked: null };
 }
 
-function attachRepoGroups(control) {
-  if (control.index) return control;
+function attachRepoGroups(control: RepoControl): RepoControl {
+  if (control.index && control.workingTree && control.untracked) return control;
   control.index = control.scm.createResourceGroup('index', 'Staged Changes');
   control.workingTree = control.scm.createResourceGroup('workingTree', 'Changes');
   control.untracked = control.scm.createResourceGroup('untracked', 'Untracked Files');
@@ -490,12 +627,12 @@ function attachRepoGroups(control) {
   return control;
 }
 
-function changesForRepo(changes, name) {
+function changesForRepo(changes: GitChangeEntry[] | null | undefined, name: string): GitChangeEntry[] {
   const key = workspaceRepoName(name);
   return (changes || []).filter(item => changeRepositoryName(item) === key);
 }
 
-function changesSignature(changes) {
+function changesSignature(changes: GitChangeEntry[] | null | undefined): string {
   return (changes || []).map(item => [
     String(item.path || ''),
     String(item.repository || ''),
@@ -504,11 +641,12 @@ function changesSignature(changes) {
   ].join('\t')).sort().join('\n');
 }
 
-function applyRepoChanges(control, runId, changes) {
-  if (!control.index) attachRepoGroups(control);
-  const indexStates = [];
-  const workStates = [];
-  const untrackedStates = [];
+function applyRepoChanges(control: RepoControl, runId: string, changes: GitChangeEntry[]): void {
+  if (!control.index || !control.workingTree || !control.untracked) attachRepoGroups(control);
+  if (!control.index || !control.workingTree || !control.untracked) return;
+  const indexStates: VscodeApi.SourceControlResourceState[] = [];
+  const workStates: VscodeApi.SourceControlResourceState[] = [];
+  const untrackedStates: VscodeApi.SourceControlResourceState[] = [];
   for (const change of changes || []) {
     const state = changeResourceState(runId, change);
     const idx = String(change.index || ' ');
@@ -529,17 +667,24 @@ function applyRepoChanges(control, runId, changes) {
   control.scm.count = indexStates.length + workStates.length + untrackedStates.length;
 }
 
-async function refreshWorkspace(runId, fs, baseFs, controls, decorations, options = {}) {
-  const info = await fetchJSON(`/api/runs/${encodeURIComponent(runId)}/workspace`);
+async function refreshWorkspace(
+  runId: string,
+  fs: AgentFlowFS,
+  baseFs: AgentFlowBaseFS,
+  controls: RepoControl[],
+  decorations: VscodeApi.EventEmitter<VscodeApi.Uri | VscodeApi.Uri[] | undefined>,
+  options: RefreshWorkspaceOptions = {}
+): Promise<WorkspaceInfoResponse> {
+  const info: WorkspaceInfoResponse = await fetchJSON(`/api/runs/${encodeURIComponent(runId)}/workspace`);
   if (!info.available) {
-    const err = new Error(info.reason || workspaceText('工作区不可用','Workspace unavailable'));
+    const err: WorkspaceError = new Error(info.reason || workspaceText('工作区不可用', 'Workspace unavailable'));
     throw info.unavailableStatus === 410 && !info.restorable ? workspaceGone(err) : err;
   }
   const changes = Array.isArray(info.changes) ? info.changes : [];
   const force = !!options.force;
   const gitUnavailable = Boolean(info.gitUnavailable);
   const gitStateChanged = Boolean(fs._gitUnavailable) !== gitUnavailable;
-  if (gitStateChanged && gitUnavailable) vscode.window.setStatusBarMessage(info.warning, 8000);
+  if (gitStateChanged && gitUnavailable) vscode.window.setStatusBarMessage(info.warning || '', 8000);
   fs._gitUnavailable = gitUnavailable;
   const refreshHistory = force || options.history === true || gitStateChanged;
   if (!force && !gitStateChanged && changesSignature(changes) === changesSignature(fs._changes)) {
@@ -558,20 +703,27 @@ async function refreshWorkspace(runId, fs, baseFs, controls, decorations, option
   return info;
 }
 
-function startStatusAutoRefresh(context, runId, fs, baseFs, controls, decorations) {
-  let inflight = null;
+function startStatusAutoRefresh(
+  context: VscodeApi.ExtensionContext,
+  runId: string,
+  fs: AgentFlowFS,
+  baseFs: AgentFlowBaseFS,
+  controls: RepoControl[],
+  decorations: VscodeApi.EventEmitter<VscodeApi.Uri | VscodeApi.Uri[] | undefined>
+): void {
+  let inflight: Promise<void> | null = null;
   let timer = 0;
   let disposed = false;
-  let connected;
-  const tick = (force) => {
+  let connected: boolean | undefined;
+  const tick = (force?: boolean): Promise<void> => {
     if (inflight) return inflight;
     inflight = refreshWorkspace(runId, fs, baseFs, controls, decorations, { force: !!force || connected === false }).then(() => {
-      if (connected === false) vscode.window.setStatusBarMessage(workspaceText('工作区已重新连接','Workspace reconnected'), 5000);
+      if (connected === false) vscode.window.setStatusBarMessage(workspaceText('工作区已重新连接', 'Workspace reconnected'), 5000);
       connected = true;
-    }).catch(err => {
+    }).catch((err: WorkspaceError) => {
       if (connected) {
-        const retry = workspaceText('刷新工作区','Refresh workspace');
-        const message = workspaceText('工作区连接已断开。','Workspace disconnected.');
+        const retry = workspaceText('刷新工作区', 'Refresh workspace');
+        const message = workspaceText('工作区连接已断开。', 'Workspace disconnected.');
         vscode.window.showWarningMessage(`${message} ${err.message || ''}`, retry).then(choice => {
           if (choice === retry) tick(true);
         });
@@ -583,7 +735,7 @@ function startStatusAutoRefresh(context, runId, fs, baseFs, controls, decoration
     });
     return inflight;
   };
-  const schedule = () => {
+  const schedule = (): void => {
     if (disposed) return;
     timer = setTimeout(() => {
       Promise.resolve(tick(false)).finally(schedule);
@@ -601,84 +753,121 @@ function startStatusAutoRefresh(context, runId, fs, baseFs, controls, decoration
   }
 }
 
-function configuredChanges() {
+function configuredChanges(): GitChangeEntry[] {
   const parsed = folderQueryValue('changes');
-  if (Array.isArray(parsed)) return parsed;
-  const raw = vscode.workspace.getConfiguration('agentflow').get('changes');
-  return Array.isArray(raw) ? raw : [];
+  if (Array.isArray(parsed)) return parsed as GitChangeEntry[];
+  const raw = vscode.workspace.getConfiguration('agentflow').get<unknown>('changes');
+  return Array.isArray(raw) ? (raw as GitChangeEntry[]) : [];
 }
 
 // A VS Code Pseudoterminal backed by a real PTY on the workspace owner.
-function registerWorkspaceTerminal(context,runId){
-  context.subscriptions.push(vscode.commands.registerCommand('agentflow.newTerminal',()=>{
-    let id='',closed=false,timer,inputChain=Promise.resolve(),queue=Promise.resolve(),closeRequested=false;
-    const write=new vscode.EventEmitter(),exit=new vscode.EventEmitter(),decoder=new TextDecoder();
-    async function request(operation,extra){
-      for(let attempt=0;;attempt++){
-        if(closed&&operation!=='close')throw new Error(workspaceText('终端已关闭','The terminal is closed.'));
-        const res=await fetch(`${origin()}/api/runs/${encodeURIComponent(runId)}/workspace/terminal`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,id,...extra})});
-        const body=await res.json().catch(()=>({}));
-        if(res.ok)return body;
+function registerWorkspaceTerminal(context: VscodeApi.ExtensionContext, runId: string): void {
+  context.subscriptions.push(vscode.commands.registerCommand('agentflow.newTerminal', () => {
+    let id = '', closed = false, timer: number | undefined, inputChain: Promise<void> = Promise.resolve(), queue: Promise<unknown> = Promise.resolve(), closeRequested = false;
+    const write = new vscode.EventEmitter<string>(), exit = new vscode.EventEmitter<number | void>(), decoder = new TextDecoder();
+    async function request(operation: string, extra?: TerminalRpcExtra): Promise<TerminalRpcResponse> {
+      for (let attempt = 0; ; attempt++) {
+        if (closed && operation !== 'close') throw new Error(workspaceText('终端已关闭', 'The terminal is closed.'));
+        const res = await fetch(`${origin()}/api/runs/${encodeURIComponent(runId)}/workspace/terminal`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ operation, id, ...extra })
+        });
+        const body = (await res.json().catch(() => ({}))) as TerminalRpcResponse;
+        if (res.ok) return body;
         // Only a refused lease is safe to replay, including input/open.
         // Network failures and all other errors may already have taken effect.
-        if(res.status===409&&body.code==='workspace_busy'&&attempt<6){
-          await new Promise(resolve=>setTimeout(resolve,Math.min(1000,125*2**attempt)));
+        if (res.status === 409 && body.code === 'workspace_busy' && attempt < 6) {
+          await new Promise(resolve => setTimeout(resolve, Math.min(1000, 125 * 2 ** attempt)));
           continue;
         }
-        throw new Error(body.error||workspaceText(`终端连接失败（HTTP ${res.status}）`,`Terminal connection failed (HTTP ${res.status}).`));
+        throw new Error(body.error || workspaceText(`终端连接失败（HTTP ${res.status}）`, `Terminal connection failed (HTTP ${res.status}).`));
       }
     }
-    function rpc(operation,extra={}){
+    function rpc(operation: string, extra: TerminalRpcExtra = {}): Promise<TerminalRpcResponse> {
       // Poll, resize, input and close all share one queue; window resizing
       // must not compete with the first read for the workspace-use lease.
-      const pending=queue.then(()=>request(operation,extra));queue=pending.catch(()=>{});return pending;
+      const pending = queue.then(() => request(operation, extra));
+      queue = pending.catch(() => {});
+      return pending;
     }
-    function closeRemote(){if(id&&!closeRequested){closeRequested=true;rpc('close').catch(()=>{})}}
-    function fail(err){
-      if(closed)return;
-      closed=true;clearTimeout(timer);const message=err?.message||String(err);
-      write.fire('\r\n'+workspaceText('[终端连接失败]','[Terminal connection failed]')+' '+message+'\r\n'+workspaceText('请关闭此终端后重新打开。','Close this terminal and open a new one.')+'\r\n');
-      vscode.window.showErrorMessage(workspaceText('任务终端：','Task terminal: ')+message);
+    function closeRemote(): void { if (id && !closeRequested) { closeRequested = true; rpc('close').catch(() => {}); } }
+    function fail(err: unknown): void {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      const message = err instanceof Error ? err.message : String(err);
+      write.fire('\r\n' + workspaceText('[终端连接失败]', '[Terminal connection failed]') + ' ' + message + '\r\n' + workspaceText('请关闭此终端后重新打开。', 'Close this terminal and open a new one.') + '\r\n');
+      vscode.window.showErrorMessage(workspaceText('任务终端：', 'Task terminal: ') + message);
       closeRemote();
       // This was an API/connection error, not a shell exit. Keep its real
       // reason visible instead of replacing it with VS Code's exit-code toast.
     }
-    async function poll(){
-      if(closed)return;
-      try{
-        const data=await rpc('read');if(closed)return;
-        if(data.data){const raw=atob(data.data),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));write.fire(decoder.decode(bytes,{stream:true}))}
-        if(data.exited){closed=true;write.fire(decoder.decode());exit.fire(0);return}
-        timer=setTimeout(poll,150);
-      }catch(err){fail(err)}
+    async function poll(): Promise<void> {
+      if (closed) return;
+      try {
+        const data = await rpc('read');
+        if (closed) return;
+        if (data.data) {
+          const raw = atob(data.data), bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
+          write.fire(decoder.decode(bytes, { stream: true }));
+        }
+        if (data.exited) {
+          closed = true;
+          write.fire(decoder.decode());
+          exit.fire(0);
+          return;
+        }
+        timer = setTimeout(poll, 150);
+      } catch (err) { fail(err); }
     }
-    const pty={onDidWrite:write.event,onDidClose:exit.event,
-      open:async dimensions=>{try{const data=await rpc('open',{cols:dimensions?.columns,rows:dimensions?.rows});id=data.id;if(closed){closeRemote();return}poll()}catch(err){fail(err)}},
-      close:()=>{closed=true;clearTimeout(timer);closeRemote()},
-      handleInput:data=>{if(!id||closed)return;inputChain=inputChain.then(async()=>{for(let i=0;i<data.length;i+=4096)await rpc('input',{data:data.slice(i,i+4096)})}).catch(fail)},
-      setDimensions:dimensions=>{if(id&&!closed)rpc('resize',{cols:dimensions.columns,rows:dimensions.rows}).catch(fail)}
-    };const term=vscode.window.createTerminal({name:workspaceText('任务终端','Task terminal'),pty});context.subscriptions.push(term,write,exit);term.show();
+    const pty: VscodeApi.Pseudoterminal = {
+      onDidWrite: write.event,
+      onDidClose: exit.event,
+      open: async (dimensions: VscodeApi.TerminalDimensions | undefined): Promise<void> => {
+        try {
+          const data = await rpc('open', { cols: dimensions?.columns, rows: dimensions?.rows });
+          id = data.id || '';
+          if (closed) { closeRemote(); return; }
+          poll();
+        } catch (err) { fail(err); }
+      },
+      close: (): void => { closed = true; clearTimeout(timer); closeRemote(); },
+      handleInput: (data: string): void => {
+        if (!id || closed) return;
+        inputChain = inputChain.then(async () => {
+          for (let i = 0; i < data.length; i += 4096) await rpc('input', { data: data.slice(i, i + 4096) });
+        }).catch(fail);
+      },
+      setDimensions: (dimensions: VscodeApi.TerminalDimensions): void => {
+        if (id && !closed) rpc('resize', { cols: dimensions.columns, rows: dimensions.rows }).catch(fail);
+      }
+    };
+    const term = vscode.window.createTerminal({ name: workspaceText('任务终端', 'Task terminal'), pty });
+    context.subscriptions.push(term, write, exit);
+    term.show();
   }));
 }
 
-function activate(context) {
+function activate(context: VscodeApi.ExtensionContext): void {
   const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   const runId = folder && folder.uri.authority ? decodeURIComponent(folder.uri.authority) : '';
   if (!runId) {
-    vscode.window.showErrorMessage(workspaceText('缺少 Run ID，无法打开 LOOP 工作区','No run ID was provided for the LOOP workspace.'));
+    vscode.window.showErrorMessage(workspaceText('缺少 Run ID，无法打开 LOOP 工作区', 'No run ID was provided for the LOOP workspace.'));
     return;
   }
-  registerWorkspaceTerminal(context,runId);
+  registerWorkspaceTerminal(context, runId);
   const names = repositoryNames(context);
   const initialChanges = configuredChanges();
-  const controls = [];
+  const controls: RepoControl[] = [];
   context.subscriptions.push(vscode.commands.registerCommand('agentflow.openChange', openChange));
   context.subscriptions.push(vscode.commands.registerCommand('agentflow.refresh', async () => {
     try {
       await refreshWorkspace(runId, fs, baseFs, controls, decorations, { force: true });
     } catch (err) {
       console.error('[agentflow] refresh failed', err);
-      vscode.window.showErrorMessage(workspaceText('刷新工作区失败','Could not refresh the workspace.'));
+      vscode.window.showErrorMessage(workspaceText('刷新工作区失败', 'Could not refresh the workspace.'));
     }
   }));
   for (const name of (names.length ? names : ['workspace'])) {
@@ -693,23 +882,29 @@ function activate(context) {
   const fs = new AgentFlowFS(runId);
   if (initialChanges.length) fs._changes = initialChanges;
   const baseFs = new AgentFlowBaseFS(runId);
-  const decorations = new vscode.EventEmitter();
+  const decorations = new vscode.EventEmitter<VscodeApi.Uri | VscodeApi.Uri[] | undefined>();
   context.subscriptions.push(decorations);
-  context.subscriptions.push(vscode.workspace.registerFileSystemProvider('agentflow', fs, { isCaseSensitive: true, isReadonly: uriQuery(folder.uri).get('writable') !== '1' }));
+  context.subscriptions.push(vscode.workspace.registerFileSystemProvider('agentflow', fs, { isCaseSensitive: true, isReadonly: uriQuery(folder?.uri).get('writable') !== '1' }));
   context.subscriptions.push(vscode.workspace.registerFileSystemProvider(BASE_SCHEME, baseFs, { isCaseSensitive: true, isReadonly: true }));
   context.subscriptions.push(vscode.commands.registerCommand('agentflow.workspaceReady', async () => { await fs._entries(); }));
   if (typeof vscode.workspace.registerFileSearchProvider === 'function') {
     context.subscriptions.push(vscode.workspace.registerFileSearchProvider('agentflow', {
-      async provideFileSearchResults(query) {
+      async provideFileSearchResults(query: VscodeApi.FileSearchQuery): Promise<VscodeApi.Uri[]> {
         const needle = String(query.pattern || '').toLowerCase();
         const entries = await fs._entries();
-        return entries.filter(item => item.type === 'file' && (!needle || item.path.toLowerCase().includes(needle))).map(item => vscode.Uri.from({ scheme: 'agentflow', authority: runId, path: '/' + item.path }));
+        return entries
+          .filter(item => item.type === 'file' && (!needle || item.path.toLowerCase().includes(needle)))
+          .map(item => vscode.Uri.from({ scheme: 'agentflow', authority: runId, path: '/' + item.path }));
       }
     }));
   }
   if (typeof vscode.workspace.registerTextSearchProvider === 'function') {
     context.subscriptions.push(vscode.workspace.registerTextSearchProvider('agentflow', {
-      async provideTextSearchResults(query, options, progress) {
+      async provideTextSearchResults(
+        query: VscodeApi.TextSearchQuery,
+        _options: unknown,
+        progress: VscodeApi.TextSearchProgress
+      ): Promise<VscodeApi.TextSearchComplete> {
         const q = String(query.pattern || '').trim();
         if (q.length < 2) return { limitHit: false };
         const result = await fs._api(`/api/runs/${encodeURIComponent(runId)}/workspace/search?q=${encodeURIComponent(q)}`);
@@ -726,7 +921,7 @@ function activate(context) {
   }
   context.subscriptions.push(vscode.window.registerFileDecorationProvider({
     onDidChangeFileDecorations: decorations.event,
-    provideFileDecoration(uri) {
+    provideFileDecoration(uri: VscodeApi.Uri): VscodeApi.FileDecoration | undefined {
       if (uri.scheme !== 'agentflow') return;
       const path = uriPath(uri);
       const exact = fs.changeFor(path);
@@ -745,7 +940,7 @@ function activate(context) {
 }
 
 exports.activate = activate;
-exports.deactivate = function () {};
+exports.deactivate = function (): void {};
 exports.changeCode = changeCode;
 exports.shouldDiffChange = shouldDiffChange;
 exports.repositoriesFromChanges = repositoriesFromChanges;

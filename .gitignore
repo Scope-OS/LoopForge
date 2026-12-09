@@ -94,6 +94,7 @@ web/native-chat/
 /web/app/evolution-sop.js
 /web/app/workbench.js
 /web/app/runs.js
+/web/extensions/agentflow-workspace/extension.js
 __pycache__/
 *.pyc
 .venv/

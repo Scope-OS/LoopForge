@@ -21,3 +21,4 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 
 "$tsc_bin" -p "$repo_root/web/tsconfig.json"
+"$tsc_bin" -p "$repo_root/web/tsconfig.extension.json"

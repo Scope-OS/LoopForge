@@ -8,11 +8,11 @@ WORKDIR /src
 COPY chatbot/package.json chatbot/package-lock.json chatbot/
 RUN --mount=type=cache,target=/root/.npm npm --prefix chatbot ci --include=dev --no-audit --no-fund
 COPY chatbot/ chatbot/
-COPY web/tsconfig.json web/
+COPY web/tsconfig.json web/tsconfig.extension.json web/
 COPY web/ts/ web/ts/
 COPY web/app/ web/app/
 COPY scripts/build-web.sh scripts/
-RUN mkdir -p /out/web-js && ./chatbot/node_modules/.bin/tsc -p web/tsconfig.json --outDir /out/web-js && bash scripts/build-web.sh && npm --prefix chatbot run build && test -f web/native-chat/index.html
+RUN mkdir -p /out/web-js && ./chatbot/node_modules/.bin/tsc -p web/tsconfig.json --outDir /out/web-js && ./chatbot/node_modules/.bin/tsc -p web/tsconfig.extension.json --outDir /out/web-js/extensions && bash scripts/build-web.sh && npm --prefix chatbot run build && test -f web/native-chat/index.html
 FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm AS build
 ARG TARGETOS
 ARG TARGETARCH
