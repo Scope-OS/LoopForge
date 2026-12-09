@@ -1,12 +1,39 @@
 import { useEffect, useRef, useState } from "react";
 import { sessionPath, write } from "./api.js";
 
+export interface UnreadSessionLike {
+  id: string;
+  unread?: boolean | null;
+  generationId?: string | null;
+}
+
+export interface UnreadReplyOptions {
+  activeId?: string;
+  read?: Record<string, string>;
+}
+
+export interface UnreadGenerationLike {
+  id?: string | null;
+  status?: string | null;
+  sessionId?: string | null;
+}
+
+export interface UseReadRepliesOptions {
+  enabled?: boolean;
+  sessions?: ReadonlyArray<UnreadSessionLike> | null;
+  activeId?: string;
+  generation?: UnreadGenerationLike | null;
+}
+
 // The history list marks a reply that completed after the reader last opened
 // its conversation with a blue dot, as Codex does. The server keeps which
 // reply each reader has seen and flags the rest `unread` in the list, so a
 // conversation that finished while nobody had the page open is dotted too,
 // on every device.
-export function unreadReply(session, { activeId = "", read = {} } = {}) {
+export function unreadReply(
+  session?: UnreadSessionLike | null,
+  { activeId = "", read = {} }: UnreadReplyOptions = {},
+): boolean {
   if (!session?.unread || !session.generationId || session.id === activeId)
     return false;
   // Read on this page; the next list refresh agrees.
@@ -15,7 +42,11 @@ export function unreadReply(session, { activeId = "", read = {} } = {}) {
 
 // The completed reply on screen: the open conversation's live generation, or
 // the unread reply its list row names.
-function openReply(sessions, activeId, generation) {
+function openReply(
+  sessions: ReadonlyArray<UnreadSessionLike> | null | undefined,
+  activeId: string,
+  generation: UnreadGenerationLike | null | undefined,
+): string {
   if (!activeId) return "";
   if (
     generation?.id &&
@@ -34,9 +65,9 @@ export function useReadReplies({
   sessions,
   activeId = "",
   generation = null,
-}) {
-  const [read, setRead] = useState({});
-  const reported = useRef(new Set());
+}: UseReadRepliesOptions): Record<string, string> {
+  const [read, setRead] = useState<Record<string, string>>({});
+  const reported = useRef<Set<string>>(new Set());
   const replyId = enabled ? openReply(sessions, activeId, generation) : "";
   useEffect(() => {
     if (!replyId) return;

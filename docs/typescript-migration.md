@@ -166,3 +166,8 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/node-conversation.js` | `chatbot/src/node-conversation.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 leaf utility |
 | `chatbot/src/code-block.js` | `chatbot/src/code-block.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 leaf utility (completes Wave 1) |
 | `chatbot/src/knowledge-citations.js` | `chatbot/src/knowledge-citations.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 leaf utility (completes Wave 1) |
+| `chatbot/src/platform.js` | `chatbot/src/platform.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 domain helper |
+| `chatbot/src/engines.js` | `chatbot/src/engines.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 domain helper |
+| `chatbot/src/session-status.js` | `chatbot/src/session-status.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 domain helper |
+| `chatbot/src/session-unread.js` | `chatbot/src/session-unread.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 domain helper |
+| `chatbot/src/message-info.js` | `chatbot/src/message-info.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 2 domain helper |

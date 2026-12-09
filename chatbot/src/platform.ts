@@ -1,8 +1,61 @@
 import { uiText } from "./display-copy.js";
 
-export const isWorkflowDocument = (name) => /\.(?:md|markdown|txt|ya?ml|json)$/i.test(name || "");
+export interface PlatformDraftBody {
+  id?: string;
+  name?: string;
+  title?: string;
+  projectId?: string;
+  nodeId?: string;
+}
 
-export const actionNames = {
+export interface PlatformSavedResultData {
+  id?: string;
+  name?: string;
+  projectId?: string;
+}
+
+export interface PlatformSavedResult extends PlatformSavedResultData {
+  data?: PlatformSavedResultData;
+}
+
+export interface PlatformDraftLike {
+  tool?: string;
+  body?: PlatformDraftBody;
+  path?: { id?: string };
+  saved?: boolean;
+  resolved?: boolean;
+  inherited?: boolean;
+  decision?: string;
+  savedResult?: PlatformSavedResult;
+}
+
+export interface PlatformArtifactLike {
+  kind?: string;
+  source?: string;
+  asset?: { id?: string; projectId?: string };
+  draft?: PlatformDraftLike;
+}
+
+export interface DefinitionTarget {
+  id: string;
+  href: string;
+  label: string;
+}
+
+export interface ProjectEntryTarget {
+  href: string;
+  label: string;
+}
+
+export interface PlatformRunLike {
+  id: string;
+  nodes?: Record<string, { status?: string } | undefined>;
+}
+
+export const isWorkflowDocument = (name?: string | null): boolean =>
+  /\.(?:md|markdown|txt|ya?ml|json)$/i.test(name || "");
+
+export const actionNames: Record<string, string> = {
   runs_start: "启动 LOOP",
   runs_approve: "批准节点",
   runs_reject: "退回节点",
@@ -24,7 +77,8 @@ export const actionNames = {
   agents_save: "保存角色",
   assistant_tasks_save: "保存定时任务",
 };
-const entities = {
+
+const entities: Record<string, string> = {
   agents: "角色",
   workflows: "LOOP",
   projects: "项目",
@@ -39,7 +93,8 @@ const entities = {
   sandboxes: "沙箱",
   executors: "执行器",
 };
-const verbs = {
+
+const verbs: Record<string, string> = {
   save: "保存",
   delete: "删除",
   publish: "发布",
@@ -53,8 +108,9 @@ const verbs = {
   import: "导入",
   restore: "恢复",
 };
-export const actionName = (tool) => {
-  if (actionNames[tool]) return actionNames[tool];
+
+export const actionName = (tool?: string | null): string => {
+  if (tool && actionNames[tool]) return actionNames[tool];
   const match = tool?.match(/^(.*)_([^_]+)$/);
   return match && entities[match[1]] && verbs[match[2]]
     ? verbs[match[2]] + entities[match[1]]
@@ -62,13 +118,15 @@ export const actionName = (tool) => {
       ? `执行 ${tool}`
       : "未指定操作";
 };
+
 // The name a draft saves. A requirement's name is its title: an issue has no
 // name field, so a "name" a model adds to an issues_* body is never stored.
-export const draftName = (draft) => {
+export const draftName = (draft?: PlatformDraftLike | null): string | undefined => {
   const body = draft?.body || {};
   return draft?.tool?.startsWith("issues_") ? body.title : body.name || body.title;
 };
-export const visibleSidebarArtifact = (a) =>
+
+export const visibleSidebarArtifact = (a: PlatformArtifactLike): boolean =>
   !a.draft ||
   !!definitionTarget(a) ||
   (!a.draft.saved &&
@@ -76,8 +134,11 @@ export const visibleSidebarArtifact = (a) =>
     !a.draft.inherited &&
     a.draft.decision !== "rejected");
 
-export function definitionTarget(artifact, projectId = "") {
-  if (!["sop", "role"].includes(artifact?.kind)) return null;
+export function definitionTarget(
+  artifact?: PlatformArtifactLike | null,
+  projectId = "",
+): DefinitionTarget | null {
+  if (!artifact?.kind || !["sop", "role"].includes(artifact.kind)) return null;
   if (artifact.draft && !artifact.draft.saved) return null;
   const saved =
     artifact.draft?.savedResult?.data || artifact.draft?.savedResult;
@@ -95,7 +156,10 @@ export function definitionTarget(artifact, projectId = "") {
 // After a new project is created from a chat the user wants to keep working in
 // it, but the chat stays bound to its own project and the assistant cannot
 // switch it. Link to the Studio with the new project selected.
-export function projectEntryTarget(draft, currentProjectId = "") {
+export function projectEntryTarget(
+  draft?: PlatformDraftLike | null,
+  currentProjectId = "",
+): ProjectEntryTarget | null {
   if (draft?.tool !== "projects_save" || !draft.saved) return null;
   const saved = draft.savedResult?.data || draft.savedResult || {};
   const id = saved.id || draft.body?.id;
@@ -108,12 +172,16 @@ export function projectEntryTarget(draft, currentProjectId = "") {
 
 // A historical approval draft may already have been approved in a later turn.
 // Derive its current display state without rewriting its execution receipt.
-export function reconcileOperation(artifact, runs) {
+export function reconcileOperation<T extends PlatformArtifactLike>(
+  artifact: T,
+  runs: ReadonlyArray<PlatformRunLike>,
+): T {
   const draft = artifact.draft;
   if (!draft || draft.saved || draft.inherited || draft.tool !== "runs_approve")
     return artifact;
   const run = runs.find((r) => r.id === draft.path?.id);
-  const node = run?.nodes?.[draft.body?.nodeId];
-  if (!["succeeded", "skipped"].includes(node?.status)) return artifact;
+  const nodeId = draft.body?.nodeId;
+  const node = nodeId ? run?.nodes?.[nodeId] : undefined;
+  if (!node?.status || !["succeeded", "skipped"].includes(node.status)) return artifact;
   return { ...artifact, source: "已完成", draft: { ...draft, resolved: true } };
 }

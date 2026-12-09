@@ -1,6 +1,49 @@
 import { uiText } from "./display-copy.js";
 
-const states = {
+export interface ReplyStatusInfo {
+  state: string;
+  label: string;
+  icon?: string;
+  busy?: boolean;
+  dot?: boolean;
+}
+
+export interface SessionGenerationLike {
+  sessionId?: string | null;
+  status?: string | null;
+}
+
+export interface SessionStatusLike {
+  id?: string;
+  generationStatus?: string | null;
+  shared?: boolean | null;
+  runId?: string | null;
+  runStatus?: string | null;
+  runStatusLabel?: string | null;
+  title?: string | null;
+  displayTitle?: string | null;
+  titleEdited?: boolean | null;
+  parentSessionId?: string | null;
+  sopName?: string | null;
+}
+
+export interface SessionReplyStatusOptions {
+  generation?: SessionGenerationLike | null;
+  busy?: boolean;
+  approvalCount?: number;
+}
+
+export interface RunSessionStateInfo {
+  state: string;
+  label: string;
+}
+
+export interface SessionTooltipOptions {
+  projectName?: string;
+  replyLabel?: string;
+}
+
+const states: Record<string, ReplyStatusInfo> = {
   running: { state: "running", label: "正在回复", icon: "arc-spinner", busy: true },
   // An external write is paused until the speaker answers: a still clock, not
   // a spinner, because nothing is running while the turn waits for a person.
@@ -20,43 +63,52 @@ const states = {
 // Only the selected session supplies live generation/submission information.
 // Pending external writes only count while a turn is still running: once it
 // ends there is nothing left to approve.
-export function sessionReplyStatus(session, { generation, busy = false, approvalCount = 0 } = {}) {
+export function sessionReplyStatus(
+  session: SessionStatusLike,
+  { generation, busy = false, approvalCount = 0 }: SessionReplyStatusOptions = {},
+): ReplyStatusInfo {
   const matching = generation && (!generation.sessionId || generation.sessionId === session.id);
   const value = busy
     ? approvalCount > 0
       ? "waiting_approval"
       : "running"
     : (matching && generation.status) || session.generationStatus;
-  return states[value === "canceled" ? "cancelled" : value] || states.idle;
+  const key = value === "canceled" ? "cancelled" : value;
+  return (key && states[key]) || states.idle;
 }
 
 // A completed reply the reader has not opened yet carries a blue dot, as in
 // Codex; once read, a completed row is quiet again.
-const unreadState = { state: "unread", label: "有新回复未读", dot: true };
+const unreadState: ReplyStatusInfo = { state: "unread", label: "有新回复未读", dot: true };
 
-export function sidebarReplyStatus(status, unread = false) {
+export function sidebarReplyStatus(
+  status: ReplyStatusInfo,
+  unread = false,
+): ReplyStatusInfo {
   return unread && status.state === "completed" ? unreadState : status;
 }
 
 // Run sessions only earn a chip while something needs the reader: a running
 // LOOP, a run waiting for a person, or a failure. Finished runs stay quiet; the
 // title already says which LOOP they belong to.
-const runStates = {
+const runStates: Record<string, RunSessionStateInfo> = {
   running: { state: "running", label: "运行中" },
   waiting: { state: "waiting", label: "待处理" },
   failed: { state: "failed", label: "失败" },
 };
 
-export function runSessionState(session) {
+export function runSessionState(
+  session?: SessionStatusLike | null,
+): RunSessionStateInfo | null {
   if (!session?.shared || !session?.runId) return null;
-  const state = runStates[session.runStatus];
+  const state = session.runStatus ? runStates[session.runStatus] : undefined;
   if (!state) return null;
   return { ...state, label: session.runStatusLabel || state.label };
 }
 
 // The title someone gave the conversation, or "" while it still carries the
 // default 新对话 the server stores on creation. Only a given title is user text.
-export function sessionName(session) {
+export function sessionName(session?: SessionStatusLike | null): string {
   const title = session?.displayTitle || session?.title || "";
   if (session?.parentSessionId && !session.titleEdited && title.startsWith("分支 · ")) {
     return `${uiText("分支", "Branch")}${title.slice("分支".length)}`;
@@ -66,11 +118,14 @@ export function sessionName(session) {
 
 // The hover text of a history row. A run conversation's title says what the
 // run does, so its LOOP and run state are named here instead of in the row.
-export function sessionTooltip(session, { projectName = "", replyLabel = "" } = {}) {
+export function sessionTooltip(
+  session?: SessionStatusLike | null,
+  { projectName = "", replyLabel = "" }: SessionTooltipOptions = {},
+): string {
   const run = Boolean(session?.shared && session?.runId);
   const title = sessionName(session) || "新对话";
-  const sop = run && session.sopName && !title.includes(session.sopName) ? session.sopName : "";
-  return [title, projectName, sop, run ? session.runStatusLabel || replyLabel : replyLabel]
+  const sop = run && session?.sopName && !title.includes(session.sopName) ? session.sopName : "";
+  return [title, projectName, sop, run ? session?.runStatusLabel || replyLabel : replyLabel]
     .filter(Boolean)
     .join(" · ");
 }
