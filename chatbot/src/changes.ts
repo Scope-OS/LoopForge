@@ -8,9 +8,69 @@
 
 import "../../web/app/git-ssh.js";
 
+export type ChangeStatusCode = "A" | "M" | "D" | "R" | "C" | "U";
+
+export interface ChangeStatusInfo {
+  code: ChangeStatusCode;
+  label: string;
+}
+
+export type DiffLineKind = "add" | "del" | "ctx";
+
+export interface DiffLine {
+  kind: DiffLineKind;
+  text: string;
+  oldNo: number;
+  newNo: number;
+}
+
+export interface DiffHunk {
+  header: string;
+  section: string;
+  lines: DiffLine[];
+}
+
+export interface ParsedDiffFile {
+  path: string;
+  oldPath: string;
+  status: ChangeStatusCode | string;
+  binary: boolean;
+  hunks: DiffHunk[];
+  additions: number;
+  deletions: number;
+}
+
+export interface WorkspaceChangeInput {
+  index?: string;
+  worktree?: string;
+  path?: string;
+  repository?: string;
+}
+
+export interface MergedChangeFile {
+  path: string;
+  name: string;
+  dir: string;
+  repository: string;
+  status: ChangeStatusCode | string;
+  label: string;
+  additions: number;
+  deletions: number;
+  patch: ParsedDiffFile | null;
+  untracked: boolean;
+}
+
+export interface WorkspaceRepositoryLike {
+  workBranch?: string;
+  baseBranch?: string;
+  cloneUrl?: string;
+  webUrl?: string;
+  provider?: string;
+}
+
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/;
 
-const STATUS = {
+const STATUS: Record<ChangeStatusCode, ChangeStatusInfo> = {
   A: { code: "A", label: "新增" },
   M: { code: "M", label: "修改" },
   D: { code: "D", label: "删除" },
@@ -19,13 +79,13 @@ const STATUS = {
   U: { code: "U", label: "冲突" },
 };
 
-export function statusLabel(code) {
-  return (STATUS[code] || STATUS.M).label;
+export function statusLabel(code: string): string {
+  return (STATUS[code as ChangeStatusCode] || STATUS.M).label;
 }
 
 // Collapse the two porcelain status columns (index + worktree) into the one
 // letter the panel shows next to a file.
-export function changeState(change = {}) {
+export function changeState(change: WorkspaceChangeInput = {}): ChangeStatusInfo {
   const both = `${change.index || " "}${change.worktree || " "}`;
   if (both.includes("?")) return STATUS.A;
   if (both.includes("U")) return STATUS.U;
@@ -36,7 +96,7 @@ export function changeState(change = {}) {
   return STATUS.M;
 }
 
-export function pathParts(path) {
+export function pathParts(path?: string | null): { dir: string; name: string } {
   const parts = String(path || "").split("/").filter(Boolean);
   const name = parts.pop() || String(path || "");
   return { dir: parts.join("/"), name };
@@ -45,13 +105,13 @@ export function pathParts(path) {
 // Parse a unified diff, including several files concatenated into one patch
 // (one `git diff` per repository). Unknown header lines are ignored so a
 // truncated or extended diff still renders.
-export function parseUnifiedDiff(text = "") {
-  const files = [];
-  let file = null;
-  let hunk = null;
+export function parseUnifiedDiff(text = ""): ParsedDiffFile[] {
+  const files: ParsedDiffFile[] = [];
+  let file: ParsedDiffFile | null = null;
+  let hunk: DiffHunk | null = null;
   let oldNo = 0;
   let newNo = 0;
-  const flush = () => {
+  const flush = (): void => {
     if (file) files.push(file);
     file = null;
     hunk = null;
@@ -144,7 +204,7 @@ export function parseUnifiedDiff(text = "") {
 
 // Untracked files have no patch: `git diff HEAD` ignores them. The panel shows
 // their current content as a fully added file instead of an empty diff.
-export function addedFileDiff(path, content = "") {
+export function addedFileDiff(path: string, content = ""): ParsedDiffFile {
   const lines = String(content).replace(/\r\n/g, "\n").split("\n");
   if (lines.at(-1) === "") lines.pop();
   return {
@@ -173,7 +233,10 @@ export function addedFileDiff(path, content = "") {
 
 // Workspace paths may carry a repository label prefix (multi-repo workspaces)
 // while `git diff` paths are always repository-relative.
-export function findPatch(files = [], path = "") {
+export function findPatch(
+  files: ParsedDiffFile[] = [],
+  path = "",
+): ParsedDiffFile | null {
   const target = String(path || "").replace(/^\.\//, "");
   if (!target) return null;
   return (
@@ -184,7 +247,10 @@ export function findPatch(files = [], path = "") {
   );
 }
 
-export function diffTotals(files = []) {
+export function diffTotals(files: ParsedDiffFile[] = []): {
+  additions: number;
+  deletions: number;
+} {
   return files.reduce(
     (total, file) => ({
       additions: total.additions + (file.additions || 0),
@@ -196,16 +262,20 @@ export function diffTotals(files = []) {
 
 // Merge the porcelain file list with the parsed patch: the list gives paths and
 // statuses (including untracked files), the patch gives line counts and hunks.
-export function mergeChanges(changes = [], patches = []) {
-  const used = new Set();
-  const files = [];
+export function mergeChanges(
+  changes: WorkspaceChangeInput[] = [],
+  patches: ParsedDiffFile[] = [],
+): MergedChangeFile[] {
+  const used = new Set<ParsedDiffFile>();
+  const files: MergedChangeFile[] = [];
   for (const change of changes) {
     const state = changeState(change);
     const patch = findPatch(patches, change.path);
     if (patch) used.add(patch);
-    const { dir, name } = pathParts(change.path);
+    const changePath = change.path || "";
+    const { dir, name } = pathParts(changePath);
     files.push({
-      path: change.path,
+      path: changePath,
       name,
       dir,
       repository: change.repository || "",
@@ -242,9 +312,9 @@ export function mergeChanges(changes = [], patches = []) {
 // session reachable instead of leaving a bare "no changes" that reads like a bug.
 // Branch names keep their slashes, as both hosts write them in their own
 // links; an encoded %2F in the path depends on the gateway and can 404.
-const refPath = (ref) => encodeURIComponent(ref).replace(/%2F/gi, "/");
+const refPath = (ref: string): string => encodeURIComponent(ref).replace(/%2F/gi, "/");
 
-export function branchCompareUrl(repository) {
+export function branchCompareUrl(repository: WorkspaceRepositoryLike | null | undefined): string {
   const work = String(repository?.workBranch || "").trim();
   if (!work) return "";
   const base = String(repository?.baseBranch || "").trim();
@@ -266,7 +336,7 @@ export function branchCompareUrl(repository) {
   return `${managed.webUrl}/-/compare/${refPath(base)}...${refPath(work)}`;
 }
 
-export function githubRepoPath(remote) {
+export function githubRepoPath(remote?: string | null): string {
   const raw = String(remote || "").trim();
   const match =
     /^(?:git@|ssh:\/\/git@)github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(raw) ||
@@ -274,6 +344,6 @@ export function githubRepoPath(remote) {
   return match ? match[1] : "";
 }
 
-export function gongfengProjectPath(remote) {
+export function gongfengProjectPath(remote?: string | null): string {
   return globalThis.LoopForgeGongfengRepository(remote)?.project || "";
 }

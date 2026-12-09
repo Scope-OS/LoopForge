@@ -176,3 +176,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/message-queue.js` | `chatbot/src/message-queue.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 7 Wave 2 domain helper |
 | `chatbot/src/operations.js` | `chatbot/src/operations.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 7 Wave 2 domain helper |
 | `chatbot/src/presentation.js` | `chatbot/src/presentation.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 7 Wave 2 domain helper |
+| `chatbot/src/runs.js` | `chatbot/src/runs.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 2 domain helper |
+| `chatbot/src/changes.js` | `chatbot/src/changes.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 2 domain helper |
+| `chatbot/src/sop-designer.js` | `chatbot/src/sop-designer.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 2 domain helper |
+| `chatbot/src/turn-navigator.js` | `chatbot/src/turn-navigator.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 2 domain helper |

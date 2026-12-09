@@ -10,31 +10,100 @@ import {
   hasTextSegments,
   streamingAnswerOpen,
 } from "./activity.js";
-import { actionName, draftName } from "./platform.js";
+import { actionName, draftName, type PlatformDraftLike } from "./platform.js";
 import { knowledgeCitePattern } from "./knowledge-citations.js";
 import { uiText } from "./display-copy.js";
+
+export interface TurnMessageLike {
+  role?: string;
+  content?: unknown;
+  attachments?: Array<{ name?: string | null }>;
+  references?: Array<{ name?: string | null; id?: string | null }>;
+  failure?: { summary?: string; message?: string } | null;
+  unfinished?: string | null;
+}
+
+export interface TurnSummaryTextResult {
+  text: string;
+  fallback: boolean;
+}
+
+interface ReplySummaryResult extends TurnSummaryTextResult {
+  isProse: boolean;
+}
+
+export interface TurnLiveReplyLike {
+  activity?: unknown[];
+  draftMessage?: string;
+  answer?: string;
+}
+
+export interface TurnGenerationLike {
+  status?: string;
+}
+
+export interface ConversationTurn {
+  id: string;
+  turnNumber: number;
+  localIndex: number;
+  messageIndex: number;
+  endMessageIndex: number;
+  promptText: string;
+  promptFallback: boolean;
+  replyPreview: string;
+  replyFallback: boolean;
+  replyPending: boolean;
+}
+
+export interface ExtractConversationTurnsOptions {
+  messageBase?: number;
+  live?: TurnLiveReplyLike | null;
+  busy?: boolean;
+  generation?: TurnGenerationLike | null;
+}
+
+export interface TurnPosition {
+  top: number;
+}
+
+export interface FindActiveTurnIndexOptions {
+  scrollTop?: number;
+  scrollHeight?: number;
+  clientHeight?: number;
+}
+
+interface ParsedTurnDraft extends PlatformDraftLike {
+  proposal?: boolean;
+  decision?: string;
+}
+
+interface ParsedReplyPayloadResult {
+  message: string;
+  drafts: ParsedTurnDraft[];
+  stopped: boolean;
+}
 
 const MAX_PROMPT_CHARS = 220;
 const MAX_PREVIEW_CHARS = 320;
 
-function truncateChars(text, limit) {
+function truncateChars(text: string, limit: number): string {
   const chars = Array.from(text);
   if (chars.length <= limit) return text;
   return `${chars.slice(0, limit).join("")}…`;
 }
 
-function collapseWhitespace(text) {
+function collapseWhitespace(text?: string | null): string {
   return String(text || "").replace(/\s+/g, " ").trim();
 }
 
-export function stripMarkdownForPreview(source = "") {
+export function stripMarkdownForPreview(source = ""): string {
   let text = String(source || "");
   if (!text.trim()) return "";
   text = text
     .replace(knowledgeCitePattern, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/!\[[^\]]*\]\)/g, "")
-    .replace(/```[^\n]*\n?([\s\S]*?)```/g, (_, body) => ` ${body} `)
+    .replace(/```[^\n]*\n?([\s\S]*?)```/g, (_, body: string) => ` ${body} `)
     .replace(/\[([^\]]+)\]\((?:[^()\s]+|\([^)]*\))*\)/g, "$1")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/^\s{0,3}>\s?/gm, "")
@@ -48,8 +117,12 @@ export function stripMarkdownForPreview(source = "") {
   return collapseWhitespace(text);
 }
 
-export function summarizeUserPrompt(message) {
-  const cleaned = collapseWhitespace(message?.content || "");
+export function summarizeUserPrompt(
+  message: TurnMessageLike | null | undefined,
+): TurnSummaryTextResult {
+  const cleaned = collapseWhitespace(
+    typeof message?.content === "string" ? message.content : String(message?.content || ""),
+  );
   if (cleaned) return { text: truncateChars(cleaned, MAX_PROMPT_CHARS), fallback: false };
 
   const attachmentNames = (message?.attachments || [])
@@ -71,35 +144,40 @@ export function summarizeUserPrompt(message) {
   return { text: "（空消息）", fallback: true };
 }
 
-function parseReplyPayload(message) {
+function parseReplyPayload(message: TurnMessageLike): ParsedReplyPayloadResult {
   const raw = typeof message?.content === "string" ? message.content.trim() : "";
   if (raw.startsWith("{")) {
     try {
-      const value = JSON.parse(raw);
+      const value: unknown = JSON.parse(raw);
       if (value && typeof value === "object" && !Array.isArray(value)) {
+        const record = value as { message?: unknown; drafts?: unknown; stopped?: unknown };
         return {
-          message: typeof value.message === "string" ? value.message : "",
-          drafts: Array.isArray(value.drafts) ? value.drafts : [],
-          stopped: !!value.stopped,
+          message: typeof record.message === "string" ? record.message : "",
+          drafts: Array.isArray(record.drafts) ? (record.drafts as ParsedTurnDraft[]) : [],
+          stopped: !!record.stopped,
         };
       }
     } catch {
       // Malformed JSON falls through to parseReply's plain-text fallback.
     }
   }
-  return parseReply(message);
+  return parseReply(message) as ParsedReplyPayloadResult;
 }
 
-function summarizeReplyMessage(message, generation, live) {
+function summarizeReplyMessage(
+  message: TurnMessageLike | null | undefined,
+  generation: TurnGenerationLike | null | undefined,
+  live: TurnLiveReplyLike | null | undefined,
+): ReplySummaryResult {
   if (!message || message.role !== "assistant") {
     return { text: "", fallback: false, isProse: false };
   }
   const reply = parseReplyPayload(message);
   const steps = activityForReply(message, generation, live?.activity);
-  const prose = hasTextSegments(steps)
+  const prose: unknown = hasTextSegments(steps)
     ? finalReply(reply.message, steps)
     : visibleText({ ...message, content: reply.message });
-  const stripped = stripMarkdownForPreview(prose || "");
+  const stripped = stripMarkdownForPreview(typeof prose === "string" ? prose : "");
   if (stripped) {
     return { text: truncateChars(stripped, MAX_PREVIEW_CHARS), fallback: false, isProse: true };
   }
@@ -108,7 +186,7 @@ function summarizeReplyMessage(message, generation, live) {
     return { text: "已停止，以上是停止前的内容。", fallback: true, isProse: false };
   }
   const firstDraft = (reply.drafts || []).find(
-    (d) => !d.proposal || !["expired", "declined", "muted"].includes(d.decision),
+    (d) => !d.proposal || !["expired", "declined", "muted"].includes(d.decision || ""),
   );
   if (firstDraft) {
     const label =
@@ -143,7 +221,7 @@ function summarizeReplyMessage(message, generation, live) {
   return { text: "", fallback: false, isProse: false };
 }
 
-function summarizeLiveReply(live) {
+function summarizeLiveReply(live: TurnLiveReplyLike | null | undefined): string {
   if (!live) return "";
   const steps = live.activity || [];
   const textual = hasTextSegments(steps);
@@ -151,7 +229,7 @@ function summarizeLiveReply(live) {
     live.draftMessage ||
     (textual
       ? streamingAnswerOpen(steps)
-        ? finalReply(live.answer, steps)
+        ? (finalReply(live.answer, steps) as string)
         : ""
       : live.answer);
   const stripped = stripMarkdownForPreview(answer || "");
@@ -159,10 +237,10 @@ function summarizeLiveReply(live) {
 }
 
 export function extractConversationTurns(
-  messages = [],
-  { messageBase = 0, live = null, busy = false, generation = null } = {},
-) {
-  const turns = [];
+  messages: ReadonlyArray<TurnMessageLike> = [],
+  { messageBase = 0, live = null, busy = false, generation = null }: ExtractConversationTurnsOptions = {},
+): ConversationTurn[] {
+  const turns: ConversationTurn[] = [];
   for (let i = 0; i < messages.length; i += 1) {
     const message = messages[i];
     if (message?.role !== "user") continue;
@@ -184,7 +262,7 @@ export function extractConversationTurns(
       }
     }
 
-    const assistantParts = [];
+    const assistantParts: ReplySummaryResult[] = [];
     for (let j = i + 1; j < nextUserIndex; j += 1) {
       if (messages[j]?.role === "assistant") {
         const summary = summarizeReplyMessage(messages[j], generation, live);
@@ -201,7 +279,7 @@ export function extractConversationTurns(
       assistantParts.at(-1) ||
       { text: "", fallback: false };
     let replyPreview = replyEntry.text;
-    let replyFallback = replyEntry.fallback;
+    const replyFallback = replyEntry.fallback;
     let replyPending = false;
     if (!replyPreview && isLastTurn && streaming) {
       replyPreview = summarizeLiveReply(live);
@@ -224,20 +302,20 @@ export function extractConversationTurns(
   return turns;
 }
 
-export function tickProximity(index, focalIndex) {
+export function tickProximity(index: number, focalIndex: number): number {
   if (focalIndex < 0) return 3;
   return Math.min(3, Math.abs(index - focalIndex));
 }
 
 export function findActiveTurnIndex(
-  turns,
-  positions,
-  { scrollTop = 0, scrollHeight = 0, clientHeight = 0 } = {},
-) {
+  turns: ReadonlyArray<ConversationTurn> | null | undefined,
+  positions: Map<number, TurnPosition>,
+  { scrollTop = 0, scrollHeight = 0, clientHeight = 0 }: FindActiveTurnIndexOptions = {},
+): number {
   if (!turns?.length) return -1;
   if (turns.length === 1) return 0;
 
-  const rendered = [];
+  const rendered: Array<{ turnIndex: number; top: number }> = [];
   for (let i = 0; i < turns.length; i += 1) {
     const pos = positions.get(turns[i].localIndex);
     if (pos && Number.isFinite(pos.top)) {

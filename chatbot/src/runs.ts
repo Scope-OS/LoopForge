@@ -2,14 +2,107 @@ import { useEffect, useMemo, useState } from "react";
 import { api, parseReply } from "./api.js";
 import { isEnglishUI, uiText } from "./display-copy.js";
 
-export const loopRunStatus = {
+export interface RunStatusItemLike {
+  status?: string;
+  pauseRequested?: boolean;
+  activity?: string;
+}
+
+export interface RunGateResult {
+  reason?: string;
+  actionRequired?: string;
+}
+
+export interface RunNodeLike {
+  status?: string;
+  error?: string;
+  recoveryState?: string;
+  failureKind?: string;
+  gateResult?: RunGateResult | null;
+  attempt?: number;
+  reworkCount?: number;
+}
+
+export interface RunWorkflowNodeLike {
+  id: string;
+  name?: string;
+  type?: string;
+  taskPrompt?: string;
+  rejectTo?: string;
+}
+
+export interface RunWorkflowEdgeLike {
+  source?: string;
+  target?: string;
+}
+
+export interface RunWorkflowSnapshot {
+  name?: string;
+  nodes?: RunWorkflowNodeLike[];
+  edges?: RunWorkflowEdgeLike[];
+}
+
+export interface RunLike {
+  id: string;
+  status?: string;
+  pauseRequested?: boolean;
+  workflowId?: string;
+  kind?: string;
+  executionContext?: { projectId?: string };
+  workflowSnapshot?: RunWorkflowSnapshot;
+  nodes?: Record<string, RunNodeLike>;
+}
+
+export interface RunFailureGuidance {
+  kind: string;
+  reason: string;
+  next: string;
+}
+
+export interface RunProblem {
+  key: string;
+  runId: string;
+  nodeId: string;
+  nodeName: string;
+  kind: "waiting_approval" | "failed";
+  gate?: "approval" | "agent";
+  reason: string;
+  recovery?: RunFailureGuidance;
+  technicalDetail?: string;
+  expected: {
+    status: string;
+    attempt: number;
+    reworkCount: number;
+  };
+}
+
+export interface ConversationRunMessageLike {
+  role?: string;
+  content?: unknown;
+  runIds?: string[];
+  assets?: Array<{ kind?: string; id?: string }>;
+  references?: Array<{ type?: string; id?: string }>;
+}
+
+export interface ConversationRunSessionLike {
+  id?: string;
+  projectId?: string;
+  runId?: string;
+  updatedAt?: string;
+  messages?: ConversationRunMessageLike[];
+}
+
+export const loopRunStatus: Record<string, string> = {
   succeeded: "已完成", running: "运行中", waiting: "待确认",
   waiting_approval: "待确认", pending: "待执行", queued: "排队中",
   failed: "失败", canceled: "已取消", cancelled: "已取消",
   skipped: "已跳过", paused: "已暂停",
 };
 
-export function loopRunStatusLabel(item, { step = false } = {}) {
+export function loopRunStatusLabel(
+  item: RunStatusItemLike | null | undefined,
+  { step = false }: { step?: boolean } = {},
+): string | undefined {
   if (item?.pauseRequested) return loopRunStatus.paused;
   if (step && item?.status === "waiting_approval" && /用户暂停|paused by user/i.test(item.activity || ""))
     return loopRunStatus.paused;
@@ -17,10 +110,10 @@ export function loopRunStatusLabel(item, { step = false } = {}) {
     return /^(?:人工(?:通过|跳过)|已人工跳过|manually passed|passed by operator|skipped by operator)/i.test(item.activity || "")
       ? uiText("人工跳过", "Skipped manually")
       : uiText("执行完成", "Execution finished");
-  return loopRunStatus[item?.status] || item?.status;
+  return (item?.status ? loopRunStatus[item.status] : undefined) || item?.status;
 }
 
-export function openLoopRun(runId) {
+export function openLoopRun(runId: string): void {
   if (window.parent !== window) {
     window.parent.postMessage(
       { type: "agentflow-chat-open-view", view: "runs", runId },
@@ -29,8 +122,8 @@ export function openLoopRun(runId) {
   } else location.href = `/#/runs/${encodeURIComponent(runId)}`;
 }
 
-export function runFailureGuidance(node) {
-  if (!["failed", "waiting_approval"].includes(node?.status)) return null;
+export function runFailureGuidance(node: RunNodeLike | null | undefined): RunFailureGuidance | null {
+  if (!node?.status || !["failed", "waiting_approval"].includes(node.status)) return null;
   const error = node.error || "";
   const kind = node.recoveryState || node.failureKind || (/origin differs from the frozen clone url/i.test(error)
     ? "repository_snapshot_mismatch"
@@ -53,9 +146,10 @@ export function runFailureGuidance(node) {
 // runProblems lists what a person has to act on: failed nodes with their
 // error and human gates with what they wait for. Mirrors assistantRunProblems
 // in internal/httpapi/assistant_run_view.go.
-export function runProblems(run) {
+export function runProblems(run: RunLike | null | undefined): RunProblem[] {
   if (
     !run?.nodes ||
+    !run.status ||
     ["succeeded", "canceled", "cancelled"].includes(run.status)
   )
     return [];
@@ -66,12 +160,12 @@ export function runProblems(run) {
       .filter((id) => !defs.some((n) => n.id === id))
       .sort(),
   ];
-  const out = [];
+  const out: RunProblem[] = [];
   for (const id of ids) {
     const node = run.nodes[id];
-    if (!node || !["failed", "waiting_approval"].includes(node.status))
+    if (!node || !node.status || !["failed", "waiting_approval"].includes(node.status))
       continue;
-    const def = defs.find((n) => n.id === id) || {};
+    const def: RunWorkflowNodeLike = defs.find((n) => n.id === id) || { id };
     const gate = node.gateResult || {};
     const recovery = run.pauseRequested ? null : runFailureGuidance(node);
     let reason = "";
@@ -116,21 +210,22 @@ export function runProblems(run) {
   }
   return out;
 }
+
 // approvalWaitReason explains why an approval (人工门禁) node stops the run.
 // Mirrors domain.ApprovalWaitReason in internal/domain/approval_reason.go.
-export function approvalWaitReason(run, nodeId) {
+export function approvalWaitReason(run: RunLike | null | undefined, nodeId: string): string {
   const wf = run?.workflowSnapshot || {};
   const nodes = wf.nodes || [];
   const edges = wf.edges || [];
   const index = nodes.findIndex((n) => n.id === nodeId);
   if (index < 0) return uiText("等待人工确认", "Waiting for human approval");
   const node = nodes[index];
-  const name = (id) => nodes.find((n) => n.id === id)?.name || id;
+  const name = (id: string): string => nodes.find((n) => n.id === id)?.name || id;
   let upstream = edges
-    .filter((e) => e.target === nodeId && e.source)
+    .filter((e): e is { source: string; target?: string } => e.target === nodeId && Boolean(e.source))
     .map((e) => e.source);
   let downstream = edges
-    .filter((e) => e.source === nodeId && e.target)
+    .filter((e): e is { source?: string; target: string } => e.source === nodeId && Boolean(e.target))
     .map((e) => e.target);
   if (!edges.length) {
     upstream = index > 0 ? [nodes[index - 1].id] : [];
@@ -141,7 +236,7 @@ export function approvalWaitReason(run, nodeId) {
   const title = (wf.name || "").trim();
   const instructions = (node.taskPrompt || "").trim();
   if (isEnglishUI()) {
-    const quote = (id) => `“${name(id)}”`;
+    const quote = (id: string): string => `“${name(id)}”`;
     const workflow = title ? `The LOOP “${title}”` : "This LOOP";
     const ready = completedUpstream.length
       ? ` Review the results from ${completedUpstream.map(quote).join(", ")}.`
@@ -153,7 +248,7 @@ export function approvalWaitReason(run, nodeId) {
     const requirements = instructions ? ` Approval requirements: ${instructions}` : "";
     return `${workflow} is waiting for approval at this step.${ready}${next}${rework}${requirements}`;
   }
-  const quote = (id) => `「${name(id)}」`;
+  const quote = (id: string): string => `「${name(id)}」`;
   const sop = title ? `LOOP「${title}」` : "该 LOOP";
   let text = `${sop}在这一步设置了人工门禁`;
   text += completedUpstream.length
@@ -167,9 +262,10 @@ export function approvalWaitReason(run, nodeId) {
   if (instructions) text += `确认要求：${instructions}`;
   return text;
 }
-export function conversationRunIDs(session) {
-  const ids = new Set();
-  const add = (id) => {
+
+export function conversationRunIDs(session: ConversationRunSessionLike | null | undefined): string[] {
+  const ids = new Set<string>();
+  const add = (id: unknown): void => {
     if (typeof id === "string" && /^run-[\w-]+$/.test(id)) ids.add(id);
   };
   add(session?.runId);
@@ -180,10 +276,18 @@ export function conversationRunIDs(session) {
     for (const ref of message.references || [])
       if (ref.type === "run") add(ref.id);
     if (message.role !== "assistant") continue;
-    const reply = parseReply(message);
+    const reply = parseReply(message) as {
+      message?: string;
+      drafts?: Array<{
+        saved?: boolean;
+        tool?: string;
+        savedResult?: { data?: { runId?: unknown; id?: unknown }; runId?: unknown; id?: unknown };
+      }>;
+    };
     for (const draft of reply.drafts || []) {
       if (
         !draft.saved ||
+        !draft.tool ||
         !["runs_start", "issues_dispatch", "runs_retry"].includes(draft.tool)
       )
         continue;
@@ -203,7 +307,7 @@ export function conversationRunIDs(session) {
 // files, not a LOOP: it has no nodes and never finishes, so the panel's
 // 「LOOP 运行」 list showed it as "待确认 · 0/0 节点" — even for a conversation
 // that is itself such a run. None of them are listed.
-export function isConversationWorkspaceRun(run) {
+export function isConversationWorkspaceRun(run: RunLike | null | undefined): boolean {
   return Boolean(
     run &&
       (run.workflowId === "free-collaboration" ||
@@ -212,13 +316,19 @@ export function isConversationWorkspaceRun(run) {
   );
 }
 
-export function useConversationRuns(session, refreshKey = 0) {
-  const [state, setState] = useState({ sessionId: null, runs: [] });
+export function useConversationRuns(
+  session: ConversationRunSessionLike | null | undefined,
+  refreshKey = 0,
+): RunLike[] {
+  const [state, setState] = useState<{ sessionId: string | null | undefined; runs: RunLike[] }>({
+    sessionId: null,
+    runs: [],
+  });
   const ids = useMemo(() => conversationRunIDs(session), [session]);
   const key = ids.join(",");
   useEffect(() => {
-    let current = true,
-      timer;
+    let current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setState((old) => ({
       sessionId: session?.id,
       runs:
@@ -226,13 +336,13 @@ export function useConversationRuns(session, refreshKey = 0) {
           ? old.runs.filter((r) => ids.includes(r.id))
           : [],
     }));
-    const load = async () => {
+    const load = async (): Promise<void> => {
       const rows = await Promise.allSettled(
-        ids.map((id) => api(`/api/runs/${encodeURIComponent(id)}`)),
+        ids.map((id) => api(`/api/runs/${encodeURIComponent(id)}`) as Promise<RunLike>),
       );
       if (!current) return;
       const runs = rows
-        .filter((r) => r.status === "fulfilled")
+        .filter((r): r is PromiseFulfilledResult<RunLike> => r.status === "fulfilled")
         .map((r) => r.value)
         .filter(
           (run) =>
@@ -244,6 +354,7 @@ export function useConversationRuns(session, refreshKey = 0) {
       if (
         runs.some(
           (run) =>
+            !run.status ||
             !["succeeded", "failed", "canceled", "cancelled"].includes(
               run.status,
             ),
