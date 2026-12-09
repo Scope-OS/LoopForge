@@ -1,30 +1,53 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { type Ref, useEffect, useMemo, useRef, useState } from "react";
 import HarnessIcon from "./HarnessIcon";
-import { buildKnowledgeSummary } from "./knowledge-citations.js";
+import {
+  buildKnowledgeSummary,
+  type KnowledgeDocSummary,
+  type KnowledgeRead,
+  type KnowledgeSummary,
+} from "./knowledge-citations.js";
 import { uiText } from "./display-copy.js";
 
 const DEFAULT_REF_LIMIT = 6;
 
-function formatDocMeta(doc, useCitedLocators = false) {
+interface EmptyUsedMessageOptions {
+  allContentFailed: boolean;
+  hasUnstructuredOnly: boolean;
+  referencedCount: number;
+  hasCatalogOnly: boolean;
+}
+
+export interface KnowledgeSourcesProps {
+  knowledgeReads?: KnowledgeRead[] | null;
+  text?: string;
+  summary?: KnowledgeSummary | null;
+  highlightedIndex?: number | null;
+  containerRef?: Ref<HTMLElement | null>;
+  title?: string;
+  usedLabel?: string;
+  defaultOpen?: boolean;
+}
+
+function formatDocMeta(doc: KnowledgeDocSummary, useCitedLocators = false): string {
   const source = doc.sourceName || doc.sourceId;
   const locators = useCitedLocators
     ? doc.citedLocators?.length
       ? doc.citedLocators
       : doc.locators
     : doc.locators;
-  const parts = [];
+  const parts: string[] = [];
   if (source && source !== doc.label) parts.push(uiText(`知识库：${source}`, `Knowledge base: ${source}`));
   if (locators?.length) parts.push(uiText(`片段：${locators.join("、")}`, `Excerpts: ${locators.join(", ")}`));
   return parts.join(" · ");
 }
 
-function docStatusLabel(doc) {
+function docStatusLabel(doc: KnowledgeDocSummary): string {
   if (doc.used) return uiText(`[${doc.citeIndex}] 已用于回答`, `[${doc.citeIndex}] Cited in the reply`);
   if (doc.readFull) return uiText("已读正文 · 未引用", "Read in full · Uncited");
   return uiText("仅检索未采用", "Retrieved · Unused");
 }
 
-function docStatusClass(doc) {
+function docStatusClass(doc: KnowledgeDocSummary): string {
   if (doc.used) return "is-used";
   if (doc.readFull) return "is-read";
   return "is-retrieved";
@@ -35,7 +58,7 @@ function emptyUsedMessage({
   hasUnstructuredOnly,
   referencedCount,
   hasCatalogOnly,
-}) {
+}: EmptyUsedMessageOptions): string {
   if (allContentFailed) return uiText("知识库检索调用失败，未能获取可用文档", "The knowledge search failed and returned no usable documents.");
   if (referencedCount > 0) {
     return uiText("未显式标注具体引用文档（以下为本轮检索/读取的候选文档）", "The reply contains no explicit citations. The retrieved documents are listed below.");
@@ -56,15 +79,15 @@ export default function KnowledgeSources({
   title = uiText("知识库来源", "Knowledge sources"),
   usedLabel = uiText("实际用于回答", "Cited in the reply"),
   defaultOpen = false,
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  const [expandedRefs, setExpandedRefs] = useState(false);
-  const localRef = useRef(null);
-  const setSectionRef = (node) => {
+}: KnowledgeSourcesProps): React.JSX.Element | null {
+  const [open, setOpen] = useState<boolean>(defaultOpen);
+  const [expandedRefs, setExpandedRefs] = useState<boolean>(false);
+  const localRef = useRef<HTMLElement | null>(null);
+  const setSectionRef = (node: HTMLElement | null): void => {
     localRef.current = node;
     if (typeof containerRef === "function") {
       containerRef(node);
-    } else if (containerRef && typeof containerRef === "object") {
+    } else if (containerRef && typeof containerRef === "object" && "current" in containerRef) {
       containerRef.current = node;
     }
   };
@@ -241,7 +264,7 @@ export default function KnowledgeSources({
           <details className="knowledge-reads knowledge-reads-trace">
             <summary>{uiText(`检索调用明细 · ${knowledgeReads.length}`, `Search calls (${knowledgeReads.length})`)}</summary>
             {knowledgeReads.map((read) => {
-              const citedEvs = (read.evidences || []).filter((ev) => ev.cited);
+              const citedEvs = (read.evidences || []).filter((ev) => Boolean(ev?.cited));
               const evText = citedEvs.length
                 ? uiText(`引用 ${citedEvs.length} 条`, `Cited: ${citedEvs.length}`)
                 : read.evidences?.length

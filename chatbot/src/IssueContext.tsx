@@ -3,20 +3,45 @@ import HarnessIcon from "./HarnessIcon";
 import { api } from "./api";
 import { uiText } from "./display-copy.js";
 import { Dialog } from "./ui";
-export function issueHref(id, projectId) {
+
+export interface IssueRow {
+  id: string;
+  title?: string;
+  name?: string;
+}
+
+export interface IssueContextChatLike {
+  projectId?: string;
+  issueId?: string;
+  activeId?: string | null;
+  busy?: boolean;
+  readOnly?: boolean;
+  session?: { id?: string; issueUnavailable?: boolean; shared?: boolean } | null;
+  linkIssue: (id: string) => Promise<unknown>;
+}
+
+export interface IssueContextProps {
+  chat: IssueContextChatLike;
+  open?: boolean;
+  onClose?: () => void;
+  hideTrigger?: boolean;
+}
+
+export function issueHref(id: string, projectId = ""): string {
   return `/?projectId=${encodeURIComponent(projectId)}&issueId=${encodeURIComponent(id)}#/issues`;
 }
+
 export default function IssueContext({
   chat,
   open: controlledOpen,
   onClose,
   hideTrigger = false,
-}) {
-  const [issue, setIssue] = useState(null),
+}: IssueContextProps): React.JSX.Element {
+  const [issue, setIssue] = useState<IssueRow | null>(null),
     [lookupUnavailable, setLookupUnavailable] = useState(false),
     [internalOpen, setInternalOpen] = useState(false),
     [query, setQuery] = useState(""),
-    [rows, setRows] = useState([]),
+    [rows, setRows] = useState<IssueRow[]>([]),
     [next, setNext] = useState(0),
     [loading, setLoading] = useState(false),
     [saving, setSaving] = useState(false),
@@ -26,13 +51,14 @@ export default function IssueContext({
     (!!chat.session?.issueUnavailable &&
       (!chat.activeId || chat.session?.id === chat.activeId)) ||
     lookupUnavailable;
-  const unavailable =
+  const unavailable = Boolean(
     !chat.projectId ||
     chat.busy ||
     (chat.activeId && !chat.session) ||
     chat.session?.shared ||
-    chat.readOnly;
-  function close() {
+    chat.readOnly,
+  );
+  function close(): void {
     setInternalOpen(false);
     setQuery("");
     onClose?.();
@@ -45,12 +71,15 @@ export default function IssueContext({
     setIssue(null);
     setLookupUnavailable(false);
     if (chat.issueId && !chat.session?.issueUnavailable && (open || !hideTrigger))
-      api(`/api/issues/${encodeURIComponent(chat.issueId)}`)
+      api<{ issue?: IssueRow } | IssueRow>(`/api/issues/${encodeURIComponent(chat.issueId)}`)
         .then((data) => {
-          if (current) setIssue(data.issue || data);
+          if (current) setIssue(("issue" in data && data.issue) ? data.issue : (data as IssueRow));
         })
         .catch((err) => {
-          if (current && (err?.status === 404 || err?.status === 403))
+          const status = typeof err === "object" && err !== null && "status" in err
+            ? (err as { status?: unknown }).status
+            : undefined;
+          if (current && (status === 404 || status === 403))
             setLookupUnavailable(true);
         });
     return () => {
@@ -58,29 +87,29 @@ export default function IssueContext({
     };
   }, [chat.issueId, chat.activeId, chat.session?.issueUnavailable, open, hideTrigger]);
   useEffect(() => {
-    if (!open || unavailable) return;
+    if (!open || unavailable) return undefined;
     let current = true;
     setRows([]);
     setError("");
     setNext(0);
     setLoading(true);
     const timer = setTimeout(() => {
-      api(
+      api<{ items?: IssueRow[]; nextOffset?: number } | IssueRow[]>(
         "/api/assistant/references?" +
           new URLSearchParams({
-            projectId: chat.projectId,
+            projectId: chat.projectId || "",
             type: "issue",
             q: query,
           }),
       )
         .then((data) => {
           if (current) {
-            setRows(data.items || data);
-            setNext(data.nextOffset || 0);
+            setRows(Array.isArray(data) ? data : (data.items || []));
+            setNext(Array.isArray(data) ? 0 : (data.nextOffset || 0));
           }
         })
         .catch((e) => {
-          if (current) setError(e.message);
+          if (current) setError(e instanceof Error ? e.message : String(e));
         })
         .finally(() => {
           if (current) setLoading(false);
@@ -91,7 +120,7 @@ export default function IssueContext({
       clearTimeout(timer);
     };
   }, [open, chat.projectId, query, unavailable]);
-  async function choose(id) {
+  async function choose(id: string): Promise<void> {
     if (unavailable || saving) return;
     setSaving(true);
     try {
@@ -103,23 +132,23 @@ export default function IssueContext({
       setSaving(false);
     }
   }
-  async function more() {
+  async function more(): Promise<void> {
     if (unavailable || loading) return;
     setLoading(true);
     try {
-      const data = await api(
+      const data = await api<{ items?: IssueRow[]; nextOffset?: number } | IssueRow[]>(
         "/api/assistant/references?" +
           new URLSearchParams({
-            projectId: chat.projectId,
+            projectId: chat.projectId || "",
             type: "issue",
             q: query,
             offset: String(next),
           }),
       );
-      setRows((old) => [...old, ...(data.items || data)]);
-      setNext(data.nextOffset || 0);
+      setRows((old) => [...old, ...(Array.isArray(data) ? data : (data.items || []))]);
+      setNext(Array.isArray(data) ? 0 : (data.nextOffset || 0));
     } catch (e) {
-      setError(e.message);
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }

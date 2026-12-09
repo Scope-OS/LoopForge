@@ -38,6 +38,7 @@ export interface KnowledgeRead {
   query?: string | null;
   serverId?: string | null;
   status?: string | null;
+  warning?: string | null;
   attempt?: number | string | null;
   cited?: boolean | null;
   readFull?: boolean | null;

@@ -96,7 +96,7 @@ export function Menu({ label, children, className = "", onClose }) {
     </div>
   );
 }
-export function Dialog({ title, children, onClose, footer }) {
+export function Dialog({ title, children, onClose, footer = null }) {
   const ref = useRef();
   useEffect(() => {
     const previous = document.activeElement;

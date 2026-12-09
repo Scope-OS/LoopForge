@@ -13,24 +13,54 @@ import {
   credentialHint,
   credentialFieldConfigured,
   openCredentialSettings,
+  type CredentialOwnerLike,
+  type CredentialUserLike,
 } from "./credentials";
-import { openLoopRun, runProblems } from "./runs.js";
+import { openLoopRun, runProblems, type RunLike, type RunProblem } from "./runs.js";
 import { displayCopy, uiText } from "./display-copy.js";
 import { IconButton } from "./ui";
 import "./run-alerts.css";
 
+export interface RunAlertUserLike extends CredentialUserLike, CredentialOwnerLike {
+  id?: string | number | null;
+  chineseName?: string | null;
+  name?: string | null;
+  loginName?: string | null;
+}
+
+export interface RunAlertRunLike extends RunLike {
+  executionContext?: {
+    projectId?: string;
+    responsibleUserId?: string | number | null;
+  };
+}
+
+export interface RunAlertItem extends RunProblem {
+  run: RunAlertRunLike;
+}
+
+export interface RunAlertsProps {
+  runs: RunAlertRunLike[];
+  user?: RunAlertUserLike | null;
+  users?: RunAlertUserLike[];
+  readOnly?: boolean;
+  onOpenNode?: (run: RunAlertRunLike, nodeId: string) => void;
+  onAsk?: (item: RunAlertItem) => void;
+  onChanged?: () => void;
+}
+
 const DISMISSED_KEY = "agentflow.native-chat.run-alerts.dismissed";
 // Fade-out (180ms) followed by the height collapse (260ms); see run-alerts.css.
 const LEAVE_MS = 440;
-function readDismissed() {
+function readDismissed(): string[] {
   try {
-    const value = JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]");
-    return Array.isArray(value) ? value : [];
+    const value: unknown = JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]");
+    return Array.isArray(value) ? (value as string[]) : [];
   } catch {
     return [];
   }
 }
-const prefersReducedMotion = () =>
+const prefersReducedMotion = (): boolean =>
   !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 // RunAlerts surfaces failed and waiting LOOP nodes of this conversation in the
@@ -44,26 +74,26 @@ export default function RunAlerts({
   onOpenNode,
   onAsk,
   onChanged,
-}) {
-  const [dismissed, setDismissed] = useState(readDismissed);
-  const [leaving, setLeaving] = useState(() => new Set());
+}: RunAlertsProps): React.JSX.Element | null {
+  const [dismissed, setDismissed] = useState<string[]>(readDismissed);
+  const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
   // Keys whose entrance already played; polling re-renders and remounts must
   // not replay it.
-  const settled = useRef(new Set());
+  const settled = useRef(new Set<string>());
   // Stagger slot fixed when a key is first seen, so re-renders mid-entrance
   // do not shift the delay.
-  const slots = useRef(new Map());
-  const timers = useRef(new Map());
+  const slots = useRef(new Map<string, number>());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const pending = timers.current;
     return () => pending.forEach((timer) => clearTimeout(timer));
   }, []);
-  const persist = (key) => {
+  const persist = (key: string): string[] => {
     const next = [...readDismissed().filter((k) => k !== key), key].slice(-200);
     localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
     return next;
   };
-  const finish = useCallback((key) => {
+  const finish = useCallback((key: string): void => {
     clearTimeout(timers.current.get(key));
     timers.current.delete(key);
     // Only this key: others still leaving are already persisted and must
@@ -76,7 +106,7 @@ export default function RunAlerts({
       return rest;
     });
   }, []);
-  const dismiss = (key) => {
+  const dismiss = (key: string): void => {
     if (timers.current.has(key)) return;
     // Stored right away so an unmount mid-animation cannot lose it.
     persist(key);
@@ -87,7 +117,7 @@ export default function RunAlerts({
       setTimeout(() => finish(key), LEAVE_MS + 60),
     );
   };
-  const items = runs
+  const items: RunAlertItem[] = runs
     .flatMap((run) => runProblems(run).map((problem) => ({ ...problem, run })))
     .filter((item) => !dismissed.includes(item.key));
   if (!items.length) return null;
@@ -148,7 +178,19 @@ function RunAlert({
   onOpenNode,
   onAsk,
   onChanged,
-}) {
+}: {
+  item: RunAlertItem;
+  user?: RunAlertUserLike | null;
+  users: RunAlertUserLike[];
+  readOnly?: boolean;
+  settled: boolean;
+  order: number;
+  onEntered: () => void;
+  onDismiss: () => void;
+  onOpenNode?: (run: RunAlertRunLike, nodeId: string) => void;
+  onAsk?: (item: RunAlertItem) => void;
+  onChanged?: () => void;
+}): React.JSX.Element {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const { run } = item;
@@ -166,7 +208,9 @@ function RunAlert({
     : null;
   const ownerName =
     owner?.chineseName || owner?.name || owner?.loginName || uiText("运行责任人", "run owner");
-  const configured = mine && hint && credentialFieldConfigured(users.find((u) => u.id === user?.id) || user, hint.field);
+  const configured = Boolean(
+    mine && hint && credentialFieldConfigured(users.find((u) => u.id === user?.id) || user, hint.field),
+  );
   // The engine says 未配置 when the token was absent at failure time; a token
   // present now was then added afterwards and a retry is all that is left.
   const fixedSince = configured && /未配置/.test(item.reason);
@@ -180,7 +224,7 @@ function RunAlert({
       : item.gate === "approval"
         ? "人工门禁"
         : "待确认";
-  async function retry() {
+  async function retry(): Promise<void> {
     setBusy(true);
     setError("");
     try {
@@ -190,7 +234,7 @@ function RunAlert({
       });
       onChanged?.();
     } catch (e) {
-      setError(e.message);
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -205,7 +249,7 @@ function RunAlert({
       ]
         .filter(Boolean)
         .join(" ")}
-      style={{ "--ra-i": order }}
+      style={{ "--ra-i": order } as React.CSSProperties}
       role="status"
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget) onEntered();
@@ -234,7 +278,7 @@ function RunAlert({
         <RunAlertReason text={item.reason} />
         {item.recovery ? <p className="muted">{item.recovery.next}</p> : null}
         {item.technicalDetail ? <details><summary>技术诊断</summary><pre data-i18n-skip="">{item.technicalDetail}</pre></details> : null}
-        {showFix ? (
+        {showFix && hint && guide ? (
           <div className={`run-alert-fix${fixedSince ? " is-ok" : ""}`}>
             <div className="run-alert-fix-title">
               <HarnessIcon
@@ -324,7 +368,7 @@ function RunAlert({
           <button
             type="button"
             className="run-alert-btn"
-            onClick={() => onOpenNode(run, item.nodeId)}
+            onClick={() => onOpenNode?.(run, item.nodeId)}
           >
             <HarnessIcon name="chat-artifacts" size={14} aria-hidden="true" />
             查看节点
@@ -333,7 +377,7 @@ function RunAlert({
             <button
               type="button"
               className="run-alert-btn"
-              onClick={() => onAsk(item)}
+              onClick={() => onAsk?.(item)}
             >
               <HarnessIcon name="chat" size={14} aria-hidden="true" />让 AI 分析
             </button>
@@ -357,21 +401,21 @@ function RunAlert({
 
 // The reason shows three lines; the toggle appears only when the text is
 // really clipped at the current width.
-function RunAlertReason({ text }) {
+function RunAlertReason({ text }: { text: string }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [clipped, setClipped] = useState(false);
-  const clamp = useRef(null);
+  const clamp = useRef<HTMLDivElement | null>(null);
   const id = useId();
   useLayoutEffect(() => {
     const node = clamp.current;
-    if (!node) return;
-    const measure = () => {
+    if (!node) return undefined;
+    const measure = (): void => {
       // Hidden while open; keep the last answer.
       if (!node.clientHeight) return;
       setClipped(node.scrollHeight > node.clientHeight + 1);
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();

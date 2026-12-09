@@ -209,3 +209,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/NativeApprovalPanel.jsx` | `chatbot/src/NativeApprovalPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |
 | `chatbot/src/ReferenceInput.jsx` | `chatbot/src/ReferenceInput.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |
 | `chatbot/src/MentionPicker.jsx` | `chatbot/src/MentionPicker.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 14 Wave 4 UI component |
+| `chatbot/src/IssueContext.jsx` | `chatbot/src/IssueContext.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 15 Wave 4 UI component |
+| `chatbot/src/KnowledgeSources.jsx` | `chatbot/src/KnowledgeSources.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 15 Wave 4 UI component |
+| `chatbot/src/cli-install.jsx` | `chatbot/src/cli-install.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 15 Wave 4 UI component |
+| `chatbot/src/RunAlerts.jsx` | `chatbot/src/RunAlerts.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 15 Wave 4 UI component |

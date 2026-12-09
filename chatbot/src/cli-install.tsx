@@ -1,12 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, elapsedSeconds, formatElapsed, formatFileSize } from "./api.js";
 import HarnessIcon from "./HarnessIcon";
 import { uiText } from "./display-copy.js";
 
+export interface CLIInstallHint {
+  label: string;
+  engine: string;
+}
+
+export interface CLIInstallStatusView {
+  status: string;
+  error?: string;
+  phase?: string;
+  syncing?: boolean;
+  startedAt?: string;
+  updatedAt?: string;
+  totalBytes?: number;
+  downloadedBytes?: number;
+  installed?: boolean;
+}
+
+export interface CLIInstallActionProps {
+  text?: string | null;
+  executor?: CLIInstallHint | null;
+  onResult?: (notice: string, engine: string) => void;
+}
+
 const installPath = "/api/assistant/cli-install";
 const installNoticeSuffix = " 已安装，请重新发送。";
 const installNoticeSuffixEn = " installed. Send your message again.";
-const statusMessages = {
+const statusMessages: Record<string, [string, string]> = {
   checking: ["正在检查安装状态…", "Checking installation status…"],
   submitting: ["正在提交安装…", "Starting installation…"],
   recovering: ["正在确认安装状态…", "Confirming installation status…"],
@@ -17,33 +40,33 @@ const statusMessages = {
 const missingCLI =
   /^(.+)（([a-z0-9-]+)）没有安装在当前服务器上。安装后即可在对话里使用。/;
 
-export function cliInstallHint(text) {
+export function cliInstallHint(text?: string | null): CLIInstallHint | null {
   const value = String(text || "").trim();
   const match = missingCLI.exec(value) || /^(.+) \(([a-z0-9-]+)\) is not installed on this server\. Install it to use it in this conversation\./.exec(value);
   if (!match) return null;
   return { label: match[1], engine: match[2] };
 }
 
-export function cliInstallNotice(label) {
+export function cliInstallNotice(label: string): string {
   return label + installNoticeSuffix;
 }
 
-export function isCLIInstallNotice(text) {
+export function isCLIInstallNotice(text?: string | null): boolean {
   const value = String(text || "");
   return value.endsWith(installNoticeSuffix) || value.endsWith(installNoticeSuffixEn);
 }
 
-export function displayCLIInstallNotice(text) {
+export function displayCLIInstallNotice(text: string): string {
   if (!String(text || "").endsWith(installNoticeSuffix)) return text;
   const label = text.slice(0, -installNoticeSuffix.length);
   return uiText(text, `${label} is installed. Send your message again.`);
 }
 
-function installMemory(engine) {
+function installMemory(engine: string): string {
   return `loopforge.cli-install.${engine}`;
 }
 
-function rememberedInstall(engine) {
+function rememberedInstall(engine: string): boolean {
   try {
     return sessionStorage.getItem(installMemory(engine)) === "installing";
   } catch {
@@ -51,7 +74,7 @@ function rememberedInstall(engine) {
   }
 }
 
-function rememberInstall(engine, installing) {
+function rememberInstall(engine: string, installing: boolean): void {
   try {
     if (installing) sessionStorage.setItem(installMemory(engine), "installing");
     else sessionStorage.removeItem(installMemory(engine));
@@ -62,7 +85,11 @@ function rememberInstall(engine, installing) {
 
 // A finished install replaces the missing-CLI sentence and the generic
 // generation failure that the same turn may have kept.
-export function cliFailureSettles(text, engine, sameEngine) {
+export function cliFailureSettles(
+  text: string | null | undefined,
+  engine: string,
+  sameEngine: boolean,
+): boolean {
   const value = String(text || "").trim();
   const missing = cliInstallHint(value);
   if (missing) return missing.engine === engine;
@@ -73,36 +100,57 @@ export function cliFailureSettles(text, engine, sameEngine) {
   );
 }
 
-async function requestCLIInstall(engine, signal, start = false) {
+async function requestCLIInstall(
+  engine: string,
+  signal: AbortSignal,
+  start = false,
+): Promise<CLIInstallStatusView> {
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
   const result = start
-    ? await api(installPath, {
+    ? await api<CLIInstallStatusView | null>(installPath, {
         method: "POST",
         body: JSON.stringify({ engine }),
         headers: { Prefer: "respond-async" },
         signal: requestSignal,
       })
-    : await api(`${installPath}?engine=${encodeURIComponent(engine)}`, {
+    : await api<CLIInstallStatusView | null>(`${installPath}?engine=${encodeURIComponent(engine)}`, {
         signal: requestSignal,
         cache: "no-store",
       });
   if (result?.installed === true) return { status: "installed" };
-  if (["missing", "installing", "installed", "failed"].includes(result?.status))
+  if (result?.status && ["missing", "installing", "installed", "failed"].includes(result.status))
     return result;
   throw new Error(uiText("无法读取安装状态", "Could not read the installation status."));
 }
 
-function installRequestRejected(error) {
-  return error.status >= 400 && error.status < 500 && error.status !== 408;
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error ?? "");
 }
 
-const nextStatusCheck = () => new Promise((resolve) => setTimeout(resolve, 1000));
+function installRequestRejected(error: unknown): boolean {
+  const status =
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof (error as { status?: unknown }).status === "number"
+      ? (error as { status: number }).status
+      : 0;
+  return status >= 400 && status < 500 && status !== 408;
+}
 
-async function followCLIInstall(engine, start, signal, update) {
+const nextStatusCheck = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 1000));
+
+async function followCLIInstall(
+  engine: string,
+  start: boolean,
+  signal: AbortSignal,
+  update: (view: CLIInstallStatusView) => void,
+): Promise<void> {
   let pending = start || rememberedInstall(engine);
-  let result;
-  let lastProgress;
-  let submitError;
+  let result: CLIInstallStatusView | null = null;
+  let lastProgress: CLIInstallStatusView | undefined;
+  let submitError: string | undefined;
   if (start) {
     try {
       result = await requestCLIInstall(engine, signal, true);
@@ -110,10 +158,10 @@ async function followCLIInstall(engine, start, signal, update) {
       if (signal.aborted) return;
       if (installRequestRejected(error)) {
         rememberInstall(engine, false);
-        update({ status: "failed", error: error.message });
+        update({ status: "failed", error: errorMessage(error) });
         return;
       }
-      submitError = error.message;
+      submitError = errorMessage(error);
       update({ status: "recovering" });
     }
   }
@@ -132,7 +180,7 @@ async function followCLIInstall(engine, start, signal, update) {
       if (!pending || rejected || connectionErrors >= 3) {
         update({
           status: "unavailable",
-          error: rejected ? error.message : uiText("暂时无法查询安装状态。", "The installation status is temporarily unavailable."),
+          error: rejected ? errorMessage(error) : uiText("暂时无法查询安装状态。", "The installation status is temporarily unavailable."),
         });
         return;
       }
@@ -161,21 +209,31 @@ async function followCLIInstall(engine, start, signal, update) {
   }
 }
 
-export function CLIInstallAction({ text, executor, onResult }) {
+export function CLIInstallAction({
+  text,
+  executor,
+  onResult,
+}: CLIInstallActionProps): React.JSX.Element | null {
   const hint = executor || cliInstallHint(text);
   if (!hint) return null;
   return <CLIInstallControl key={hint.engine} {...hint} onResult={onResult} />;
 }
 
-function CLIInstallControl({ engine, label, onResult }) {
+function CLIInstallControl({
+  engine,
+  label,
+  onResult,
+}: CLIInstallHint & {
+  onResult?: (notice: string, engine: string) => void;
+}): React.JSX.Element {
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
-  const operation = useRef(null);
-  const [view, setView] = useState(() =>
+  const operation = useRef<AbortController | null>(null);
+  const [view, setView] = useState<CLIInstallStatusView>(() =>
     ({ status: rememberedInstall(engine) ? "recovering" : "checking" }),
   );
 
-  const follow = useCallback((start = false) => {
+  const follow = useCallback((start = false): void => {
     operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
@@ -204,7 +262,7 @@ function CLIInstallControl({ engine, label, onResult }) {
       {statusMessages[status] ? (
         <span className="cli-install-status" role="status">
           <HarnessIcon name="spinner" size={14} motion="busy" />
-          {uiText(...statusMessages[status])}
+          {uiText(statusMessages[status][0], statusMessages[status][1])}
         </span>
       ) : null}
       {status === "installed" ? (
@@ -231,7 +289,7 @@ function CLIInstallControl({ engine, label, onResult }) {
   );
 }
 
-function phaseDescription(phase, label) {
+function phaseDescription(phase: string | undefined, label: string): [number, string] {
   switch (phase) {
     case "waiting": return [0, uiText("正在等待安装…", "Waiting to install…")];
     case "preparing": return [0, uiText("正在准备安装…", "Preparing to install…")];
@@ -241,7 +299,13 @@ function phaseDescription(phase, label) {
   }
 }
 
-function CLIInstallProgress({ label, view }) {
+function CLIInstallProgress({
+  label,
+  view,
+}: {
+  label: string;
+  view: CLIInstallStatusView;
+}): React.JSX.Element {
   const installStages = uiText(["准备", "下载与安装", "验证"], ["Preparation", "Download and installation", "Verification"]);
   const failed = view.status === "failed";
   const [step, description] = phaseDescription(view.phase, label);
