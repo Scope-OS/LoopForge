@@ -18,10 +18,10 @@ func readThemeSource(t *testing.T, path string) string {
 func TestShellAndChatShareThemePreference(t *testing.T) {
 	app := readThemeSource(t, "app.js")
 	flows := readThemeSource(t, "app/flows.js")
-	theme := readThemeSource(t, "../chatbot/src/theme.js")
+	theme := readThemeSource(t, "../chatbot/src/theme.ts")
 	chat := readThemeSource(t, "../chatbot/src/App.jsx")
 
-	for name, src := range map[string]string{"app.js": app, "chatbot/src/theme.js": theme} {
+	for name, src := range map[string]string{"app.js": app, "chatbot/src/theme.ts": theme} {
 		if !strings.Contains(src, `"agentflow.theme.v3"`) && !strings.Contains(src, `'agentflow.theme.v3'`) {
 			t.Errorf("%s should define the shared agentflow.theme.v3 key", name)
 		}

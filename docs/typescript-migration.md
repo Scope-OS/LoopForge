@@ -156,3 +156,8 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/composer-preferences.js` | `chatbot/src/composer-preferences.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 leaf hook/storage utility |
 | `chatbot/src/effort.js` | `chatbot/src/effort.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 leaf utility |
 | `chatbot/src/mentions.js` | `chatbot/src/mentions.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 leaf utility |
+| `chatbot/src/display-copy.js` | `chatbot/src/display-copy.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 leaf utility; added `chatbot/src/types/web-globals.d.ts` for `window.lfTranslate` |
+| `chatbot/src/harness-select-model.js` | `chatbot/src/harness-select-model.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 leaf utility |
+| `chatbot/src/agent-browser-links.js` | `chatbot/src/agent-browser-links.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 leaf utility |
+| `chatbot/src/session-history.js` | `chatbot/src/session-history.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 leaf utility |
+| `chatbot/src/theme.js` | `chatbot/src/theme.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 leaf utility; updated `web/theme_sync_test.go` |

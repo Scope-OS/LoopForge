@@ -1,8 +1,30 @@
 import { createContext } from "react";
 
+export type AgentBrowserOpenHandler = (url: string) => void;
+
+export interface MarkdownAstNode {
+  type?: string;
+  value?: string;
+  url?: string;
+  children?: MarkdownAstNode[];
+}
+
+export type DevServerPort = number | "file";
+
+export interface DevServerTarget {
+  port: DevServerPort;
+  path: string;
+}
+
+export interface DevServerLocationLike {
+  pathname?: string | null;
+  search?: string | null;
+  hash?: string | null;
+}
+
 // Provided by the conversation when it has a workspace: opens a URL in the
 // Agent browser of that workspace (the side panel's 浏览器 tab).
-export const AgentBrowserLinks = createContext(null);
+export const AgentBrowserLinks = createContext<AgentBrowserOpenHandler | null>(null);
 
 const localHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i;
 // Workspace files a browser can show; source files stay plain text.
@@ -10,7 +32,7 @@ const viewable = /\.(html?|svg|pdf|png|jpe?g|gif|webp)$/i;
 
 // RFC-reserved example names are matched on the parsed host, including its
 // subdomains. Paths, query parameters, and lookalike domains are unrelated.
-export function reservedExampleAddress(raw) {
+export function reservedExampleAddress(raw?: unknown): boolean {
   const text = String(raw || "").trim();
   const bare = /^(?:[a-z0-9-]+\.)*[a-z0-9-]+\.?(?::\d+)?(?:[/?#]|$)/i.test(text);
   if (!bare && !/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(text)) return false;
@@ -28,14 +50,14 @@ export function reservedExampleAddress(raw) {
 // or inline code the assistant wrote, or "" when it is not one. Only addresses
 // that live on the execution machine qualify: the user's own browser cannot
 // reach them, while the Agent browser runs next to the workspace.
-export function agentBrowserTarget(raw) {
+export function agentBrowserTarget(raw?: unknown): string {
   const text = String(raw || "").trim();
   if (!text || /\s/.test(text) || text.includes("...") || text.includes("…"))
     return "";
   if (text.startsWith("/workspace/"))
     return viewable.test(text.replace(/[?#].*$/, "")) ? `file://${text}` : "";
   const bare = /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(text);
-  let url;
+  let url: URL;
   try {
     url = new URL(bare ? `http://${text}` : text);
   } catch {
@@ -56,14 +78,14 @@ const workspaceFileURL = /file:\/\/\/workspace\/[^\s<>()[\]{}"'`，。；、）]
 
 // GFM autolinks http://localhost addresses but not file:// ones; this turns a
 // file:///workspace/... address written in plain text into a link too.
-export function remarkWorkspaceLinks() {
-  const walk = (node) => {
+export function remarkWorkspaceLinks(): (node: MarkdownAstNode) => void {
+  const walk = (node: MarkdownAstNode): void => {
     if (!Array.isArray(node.children) || node.type === "link" || node.type === "linkReference")
       return;
     let changed = false;
-    const children = [];
+    const children: MarkdownAstNode[] = [];
     for (const child of node.children) {
-      if (child.type !== "text" || !child.value.includes("file:///workspace/")) {
+      if (child.type !== "text" || typeof child.value !== "string" || !child.value.includes("file:///workspace/")) {
         walk(child);
         children.push(child);
         continue;
@@ -90,8 +112,8 @@ export function remarkWorkspaceLinks() {
 // the platform proxies the port, so the user's own browser renders them.
 // Workspace files (file:///workspace/…) are served the same way; their
 // "port" is "file".
-export function devServerTarget(raw) {
-  let url;
+export function devServerTarget(raw?: unknown): DevServerTarget | null {
+  let url: URL;
   try {
     url = new URL(String(raw || "").trim());
   } catch {
@@ -107,24 +129,30 @@ export function devServerTarget(raw) {
   return { port, path: `${url.pathname || "/"}${url.search}${url.hash}` };
 }
 
-const devFile = "file";
+const devFile = "file" as const;
 
 // devServerOrigin is how the page's address starts on the execution machine.
-export const devServerOrigin = (port) => (port === devFile ? "file://" : `http://localhost:${port}`);
+export const devServerOrigin = (port: DevServerPort): string =>
+  port === devFile ? "file://" : `http://localhost:${port}`;
 
 // devServerLabel names the target in the panel.
-export const devServerLabel = (port) => (port === devFile ? "工作区文件" : `localhost:${port}`);
+export const devServerLabel = (port: DevServerPort): string =>
+  port === devFile ? "工作区文件" : `localhost:${port}`;
 
-export const devServerPrefix = (runId, port) =>
+export const devServerPrefix = (runId: string, port: DevServerPort): string =>
   `/devpreview/${encodeURIComponent(runId)}/${port}`;
 
 // devServerURL is where the platform serves the dev server page.
-export const devServerURL = (runId, port, path = "/") =>
+export const devServerURL = (runId: string, port: DevServerPort, path = "/"): string =>
   `${devServerPrefix(runId, port)}${path.startsWith("/") ? path : `/${path}`}`;
 
 // devServerAddress maps a proxied page location back to the address the
 // dev server has on the execution machine.
-export function devServerAddress(runId, port, location) {
+export function devServerAddress(
+  runId: string,
+  port: DevServerPort,
+  location?: DevServerLocationLike | null,
+): string {
   const prefix = devServerPrefix(runId, port);
   const path = location?.pathname || "/";
   const rest = path === prefix ? "/" : path.startsWith(`${prefix}/`) ? path.slice(prefix.length) : path;

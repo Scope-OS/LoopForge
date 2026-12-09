@@ -1,0 +1,38 @@
+// The shell sets the language before loading the chat app and reloads on a
+// language change. Compose phrases with counts and names in that language.
+export function isEnglishUI(): boolean {
+  return globalThis.document?.documentElement?.dataset?.lang === "en";
+}
+
+export function uiText<T>(chinese: T, english: T): T {
+  return isEnglishUI() ? english : chinese;
+}
+
+// English mode rewrites text in the DOM, but a textarea value is left as typed.
+// Starter prompts are that value, so translate them before they are filled in.
+// Text that joins a typed name with product copy is built the same way, so the
+// name can be excluded from the DOM pass.
+export function displayCopy(text: string): string;
+export function displayCopy(text: null): null;
+export function displayCopy(text: undefined): undefined;
+export function displayCopy(text?: string | null): string | null | undefined;
+export function displayCopy(text?: string | null): string | null | undefined {
+  const translate = globalThis.window?.lfTranslate;
+  if (typeof translate !== "function" || !text) return text;
+  return String(text).split("\n").map((line) => translate(line)).join("\n");
+}
+
+export function displayProjectName(
+  id: string | null | undefined,
+  name: string,
+): string;
+export function displayProjectName(
+  id?: string | null,
+  name?: string | null,
+): string | null | undefined;
+export function displayProjectName(
+  id?: string | null,
+  name?: string | null,
+): string | null | undefined {
+  return id === "welcome" && name === "LoopForge 体验项目" ? displayCopy(name) : name;
+}
