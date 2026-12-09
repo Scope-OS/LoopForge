@@ -6,9 +6,52 @@ import {
   findPatch,
   mergeChanges,
   parseUnifiedDiff,
+  type MergedChangeFile,
+  type ParsedDiffFile,
+  type WorkspaceChangeInput,
+  type WorkspaceRepositoryLike,
 } from "./changes";
 
-const IDLE = {
+interface WorkspaceInfoResponse {
+  available?: boolean;
+  reason?: string;
+  warning?: string;
+  gitUnavailable?: boolean;
+  changes?: WorkspaceChangeInput[];
+  repositoryDetails?: WorkspaceRepositoryLike[];
+}
+
+interface WorkspaceDiffResponse {
+  diff?: string;
+  warning?: string;
+  gitUnavailable?: boolean;
+  truncated?: boolean;
+  modified?: string;
+}
+
+export interface WorkspaceChangesState {
+  status: "idle" | "loading" | "ready" | "unavailable" | "error";
+  reason: string;
+  warning: string;
+  gitUnavailable?: boolean;
+  truncated: boolean;
+  files: MergedChangeFile[];
+  repositories: WorkspaceRepositoryLike[];
+  additions: number;
+  deletions: number;
+}
+
+export interface UseWorkspaceChangesOptions {
+  active?: boolean;
+  interval?: number;
+}
+
+export interface UseWorkspaceChangesResult extends WorkspaceChangesState {
+  refresh: () => void;
+  loadFile: (file: MergedChangeFile | null | undefined) => Promise<ParsedDiffFile | null>;
+}
+
+const IDLE: WorkspaceChangesState = {
   status: "idle",
   reason: "",
   warning: "",
@@ -19,13 +62,17 @@ const IDLE = {
   deletions: 0,
 };
 
-export const workspacePath = (runId) => `/api/runs/${encodeURIComponent(runId)}/workspace`;
+export const workspacePath = (runId: string): string =>
+  `/api/runs/${encodeURIComponent(runId)}/workspace`;
 
 // Read the conversation workspace git state: the changed file list plus the
 // combined patch. Refreshes on demand and, while the panel is open, on a timer
 // so edits streaming in from a running generation show up.
-export function useWorkspaceChanges(runId, { active = false, interval = 6000 } = {}) {
-  const [state, setState] = useState(IDLE);
+export function useWorkspaceChanges(
+  runId?: string | null,
+  { active = false, interval = 6000 }: UseWorkspaceChangesOptions = {},
+): UseWorkspaceChangesResult {
+  const [state, setState] = useState<WorkspaceChangesState>(IDLE);
   const [nonce, setNonce] = useState(0);
   const runIdRef = useRef(runId);
   runIdRef.current = runId;
@@ -41,8 +88,8 @@ export function useWorkspaceChanges(runId, { active = false, interval = 6000 } =
       previous.status === "ready" ? previous : { ...IDLE, status: "loading" },
     );
     Promise.all([
-      api(workspacePath(runId)),
-      api(`${workspacePath(runId)}/diff`).catch(() => null),
+      api<WorkspaceInfoResponse>(workspacePath(runId)),
+      api<WorkspaceDiffResponse>(`${workspacePath(runId)}/diff`).catch(() => null),
     ])
       .then(([info, patch]) => {
         if (!current) return;
@@ -76,7 +123,11 @@ export function useWorkspaceChanges(runId, { active = false, interval = 6000 } =
       })
       .catch((error) => {
         if (current)
-          setState({ ...IDLE, status: "error", reason: error.message });
+          setState({
+            ...IDLE,
+            status: "error",
+            reason: error instanceof Error ? error.message : String(error),
+          });
       });
     return () => {
       current = false;
@@ -95,11 +146,11 @@ export function useWorkspaceChanges(runId, { active = false, interval = 6000 } =
 
   // Untracked files have no patch in the combined diff; load their content on
   // demand and present it as a fully added file.
-  const loadFile = useCallback(async (file) => {
+  const loadFile = useCallback(async (file: MergedChangeFile | null | undefined): Promise<ParsedDiffFile | null> => {
     const id = runIdRef.current;
     if (!id || !file) return null;
     if (file.patch) return file.patch;
-    const payload = await api(
+    const payload = await api<WorkspaceDiffResponse | null>(
       `${workspacePath(id)}/diff?path=${encodeURIComponent(file.path)}`,
     );
     const found = findPatch(parseUnifiedDiff(payload?.diff || ""), file.path);

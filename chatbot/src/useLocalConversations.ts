@@ -1,14 +1,88 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { modelEffort } from "./effort.js";
-import { createLocalConversations } from "./local-conversation-fixtures.js";
+import { modelEffort, type EffortModelLike } from "./effort.js";
+import {
+  createLocalConversations,
+  type LocalActivityItem,
+  type LocalConversation,
+  type LocalConversationMessage,
+  type LocalConversationUser,
+} from "./local-conversation-fixtures.js";
 import { localId as newLocalId } from "./local-id.js";
 
-export const LOCAL_CONVERSATIONS_KEY = "agentflow.local-conversations.v1";
-export const isLocalConversation = (id) => typeof id === "string" && id.startsWith("local-preview-");
-const emptyLive = { answer: "", thinking: "", tools: [], activity: [] };
-const timestamp = () => new Date().toISOString();
+export interface LocalModelLike extends EffortModelLike {
+  id: string;
+  [key: string]: unknown;
+}
 
-function localReply(text, title) {
+export interface LocalGenerationState {
+  id: string;
+  status: string;
+  startedAt: string;
+  updatedAt: string;
+}
+
+export interface LocalSessionMessage extends LocalConversationMessage {
+  startedAt?: string;
+  attachments?: unknown[];
+  references?: unknown[];
+}
+
+export interface LocalConversationSession
+  extends Omit<LocalConversation, "generationStatus" | "messages"> {
+  generationStatus: string;
+  issueId?: string;
+  effort?: string;
+  messages: LocalSessionMessage[];
+}
+
+export interface LocalSendOptions {
+  text: string;
+  attachments?: unknown[];
+  references?: unknown[];
+  messagesOverride?: LocalSessionMessage[];
+  approvalMode?: string;
+}
+
+export interface LocalChatControllerLike {
+  ready?: boolean;
+  user?: (LocalConversationUser & { loginName?: string }) | null;
+  projectId?: string;
+  activeId?: string;
+  sessions: Array<Record<string, unknown> & { id: string }>;
+  models?: LocalModelLike[];
+  model?: string;
+  open: (id: string) => unknown;
+  newChat: () => unknown;
+  startProjectDraft: (id: string) => unknown;
+  setError: (value: string) => void;
+  setModel: (value: string) => unknown;
+  setEffort: (value: string) => void;
+  setSession: (value: unknown) => void;
+  send: (options: LocalSendOptions) => Promise<unknown>;
+  stop: () => Promise<unknown>;
+  rename: (id: string, title: string) => Promise<unknown>;
+  archive: (id: string, archived: boolean) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
+  edit: (index: number, content: string, fork?: boolean) => Promise<unknown>;
+  regenerate: (stored: { id?: string } & Record<string, unknown>, approvalMode?: string) => Promise<unknown>;
+  selectProject: (id: string, options?: unknown) => Promise<unknown>;
+  linkIssue: (id: string) => Promise<unknown>;
+  applyDraft: (...args: unknown[]) => Promise<unknown>;
+  refresh: () => Promise<unknown>;
+}
+
+interface LocalStoreState {
+  key: string;
+  sessions: LocalConversationSession[];
+}
+
+export const LOCAL_CONVERSATIONS_KEY = "agentflow.local-conversations.v1";
+export const isLocalConversation = (id: unknown): id is string =>
+  typeof id === "string" && id.startsWith("local-preview-");
+const emptyLive = { answer: "", thinking: "", tools: [], activity: [] };
+const timestamp = (): string => new Date().toISOString();
+
+function localReply(text: string, title: string): string {
   if (/什么模型|哪个模型|什么AI|什么 AI|你是谁/i.test(text))
     return "这是保存在浏览器里的本地示例会话。这里的回复由前端生成，方便体验完整的会话操作；新建对话会使用你实际选择的模型。";
   if (/总结|汇总|清单|列出来/.test(text))
@@ -21,28 +95,28 @@ function localReply(text, title) {
 /** Use the normal conversation UI with browser-local fixtures when the server is empty.
  * Local IDs are intercepted here and never enter useChat, its URL or its API calls.
  */
-export function useLocalConversations(real) {
+export function useLocalConversations<TReal extends LocalChatControllerLike>(real: TReal) {
   const key = real.user ? `${LOCAL_CONVERSATIONS_KEY}.${real.user.id}` : "";
-  const [store, setStore] = useState({ key: "", sessions: [] });
+  const [store, setStore] = useState<LocalStoreState>({ key: "", sessions: [] });
   const storeRef = useRef(store);
-  const [localId, setLocalId] = useState(null);
-  const [localRevealId, setLocalRevealId] = useState(null);
+  const [localId, setLocalId] = useState<string | null>(null);
+  const [localRevealId, setLocalRevealId] = useState<string | null>(null);
   const localIdRef = useRef(localId);
   // The ready handshake repeats the host project. Track that context separately
   // from a local conversation's project binding so reload can restore selection.
   const hostProjectRef = useRef(real.projectId || "");
   const [error, setLocalError] = useState("");
-  const [generations, setGenerations] = useState({});
+  const [generations, setGenerations] = useState<Record<string, LocalGenerationState>>({});
   const generationsRef = useRef(generations);
-  const timers = useRef(new Map());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const previewEnabled = new URLSearchParams(location.search).get("localPreview") === "1";
-  const available = previewEnabled && real.ready && !real.activeId && !real.sessions.length;
+  const available = Boolean(previewEnabled && real.ready && !real.activeId && !real.sessions.length);
   const availableRef = useRef(available);
   availableRef.current = available;
   localIdRef.current = localId;
   generationsRef.current = generations;
 
-  const selectLocal = useCallback((id) => {
+  const selectLocal = useCallback((id: string | null): void => {
     localIdRef.current = id;
     setLocalId(id);
     setLocalError("");
@@ -53,7 +127,7 @@ export function useLocalConversations(real) {
     } catch {}
   }, []);
 
-  const save = useCallback((change) => {
+  const save = useCallback((change: (sessions: LocalConversationSession[]) => LocalConversationSession[]) => {
     const current = storeRef.current;
     const sessions = change(current.sessions);
     const next = { ...current, sessions };
@@ -73,12 +147,21 @@ export function useLocalConversations(real) {
     timers.current.clear();
     generationsRef.current = {};
     setGenerations({});
-    let sessions;
+    let sessions: LocalConversationSession[] | undefined;
     try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      if (Array.isArray(saved) && saved.every((row) => isLocalConversation(row?.id) && Array.isArray(row.messages))) sessions = saved;
+      const saved: unknown = JSON.parse(localStorage.getItem(key) || "null");
+      if (
+        Array.isArray(saved) &&
+        saved.every(
+          (row): row is LocalConversationSession =>
+            Boolean(row && typeof row === "object") &&
+            isLocalConversation((row as { id?: unknown }).id) &&
+            Array.isArray((row as { messages?: unknown }).messages),
+        )
+      )
+        sessions = saved;
     } catch {}
-    sessions ||= previewEnabled ? createLocalConversations(real.user, real.model) : [];
+    sessions ||= previewEnabled ? createLocalConversations(real.user, real.model || "") : [];
     // Browser-local replies run in this page. A persisted running row has no
     // surviving timer after reload, so it must not keep advertising activity.
     sessions = sessions.map((row) => row.generationStatus === "running"
@@ -95,7 +178,7 @@ export function useLocalConversations(real) {
     if (available) {
       try {
         const selected = sessionStorage.getItem(`${key}.selected`);
-        if (sessions.some((row) => row.id === selected && !row.archived)) {
+        if (selected && sessions.some((row) => row.id === selected && !row.archived)) {
           selectLocal(selected);
           setLocalRevealId(selected);
         }
@@ -107,9 +190,16 @@ export function useLocalConversations(real) {
     if (!available) selectLocal(null);
   }, [available, selectLocal]);
   useEffect(() => {
-    const onContext = (event) => {
-      if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== "agentflow-project-context") return;
-      const projectId = event.data.projectId || "";
+    const onContext = (event: MessageEvent): void => {
+      if (
+        event.origin !== location.origin ||
+        event.source !== window.parent ||
+        !event.data ||
+        typeof event.data !== "object" ||
+        (event.data as { type?: unknown }).type !== "agentflow-project-context"
+      )
+        return;
+      const projectId = (event.data as { projectId?: string }).projectId || "";
       if (projectId === hostProjectRef.current) return;
       hostProjectRef.current = projectId;
       selectLocal(null);
@@ -122,17 +212,23 @@ export function useLocalConversations(real) {
   }, []);
 
   const rows = store.key === key ? store.sessions : [];
-  const session = available ? rows.find((row) => row.id === localId) : null;
+  const session = available ? rows.find((row) => row.id === localId) || null : null;
   const local = !!session;
-  const localModel = session?.model || real.model;
-  const selected = () => availableRef.current && storeRef.current.sessions.find((row) => row.id === localIdRef.current);
-  const setGeneration = (id, value) => {
+  const localModel = session?.model || real.model || "";
+  const selected = (): LocalConversationSession | undefined =>
+    availableRef.current
+      ? storeRef.current.sessions.find((row) => row.id === localIdRef.current)
+      : undefined;
+  const setGeneration = (id: string, value: LocalGenerationState): void => {
     const next = { ...generationsRef.current, [id]: value };
     generationsRef.current = next;
     setGenerations(next);
   };
-  const update = (id, change) => {
-    let result = null;
+  const update = (
+    id: string,
+    change: (row: LocalConversationSession) => LocalConversationSession,
+  ): LocalConversationSession | null => {
+    let result: LocalConversationSession | null = null;
     save((sessions) => sessions.map((row) => {
       if (row.id !== id) return row;
       result = { ...change(row), updatedAt: timestamp() };
@@ -140,7 +236,7 @@ export function useLocalConversations(real) {
     }));
     return result;
   };
-  const complete = (stored, text) => {
+  const complete = (stored: LocalConversationSession, text: string): boolean => {
     const id = stored.id;
     const running = generationsRef.current[id];
     if (running?.status === "running") {
@@ -149,27 +245,36 @@ export function useLocalConversations(real) {
     }
     const startedAt = timestamp();
     const response = localReply(text, stored.title);
-    const generation = { id: `${id}-${Date.now()}`, status: "running", startedAt, updatedAt: startedAt };
+    const generation: LocalGenerationState = {
+      id: `${id}-${Date.now()}`,
+      status: "running",
+      startedAt,
+      updatedAt: startedAt,
+    };
     setGeneration(id, generation);
     update(id, (row) => ({ ...row, generationStatus: "running" }));
     const timer = setTimeout(() => {
       timers.current.delete(id);
       const finishedAt = timestamp();
-      const activity = [{ kind: "status", text: "整理当前会话", at: startedAt }];
-      update(id, (row) => ({ ...row, generationStatus: "completed", messages: [...row.messages, { role: "assistant", content: response, createdAt: finishedAt, startedAt, activity }] }));
+      const activity: LocalActivityItem[] = [{ kind: "status", text: "整理当前会话", at: startedAt }];
+      update(id, (row) => ({
+        ...row,
+        generationStatus: "completed",
+        messages: [...row.messages, { role: "assistant", content: response, createdAt: finishedAt, startedAt, activity }],
+      }));
       setGeneration(id, { ...generation, status: "completed", updatedAt: finishedAt });
     }, 650);
     timers.current.set(id, timer);
     return true;
   };
 
-  const open = useCallback((id) => {
+  const open = useCallback((id: string) => {
     if (isLocalConversation(id)) {
       if (availableRef.current && storeRef.current.sessions.some((row) => row.id === id)) {
         selectLocal(id);
         setLocalRevealId(id);
       }
-      return;
+      return undefined;
     }
     selectLocal(null);
     return real.open(id);
@@ -203,15 +308,15 @@ export function useLocalConversations(real) {
     } : {}),
     open,
     newChat,
-    startProjectDraft(id) {
+    startProjectDraft(id: string) {
       selectLocal(null);
       return real.startProjectDraft(id);
     },
-    setError(value) {
+    setError(value: string) {
       if (selected()) setLocalError(value);
       else real.setError(value);
     },
-    setModel(value) {
+    setModel(value: string) {
       const current = selected();
       if (current) {
         const model = real.models?.find((item) => item.id === value);
@@ -223,17 +328,18 @@ export function useLocalConversations(real) {
       if (!isLocalConversation(localIdRef.current)) return real.setModel(value);
       return false;
     },
-    setEffort(value) {
+    setEffort(value: string) {
       const current = selected();
       if (current) update(current.id, (row) => ({ ...row, effort: value }));
       else if (!isLocalConversation(localIdRef.current)) real.setEffort(value);
     },
-    setSession(value) {
+    setSession(value: LocalConversationSession | ((row: LocalConversationSession) => LocalConversationSession)) {
       const current = selected();
       if (current) update(current.id, (row) => typeof value === "function" ? value(row) : { ...value, id: row.id, local: true });
-      else if (!isLocalConversation(localIdRef.current) && !isLocalConversation(value?.id)) real.setSession(value);
+      else if (!isLocalConversation(localIdRef.current) && !isLocalConversation(typeof value === "function" ? undefined : value?.id))
+        real.setSession(value);
     },
-    async send(options) {
+    async send(options: LocalSendOptions) {
       const current = selected();
       if (!current) return isLocalConversation(localIdRef.current) ? false : real.send(options);
       if (!options.text.trim() && !options.attachments?.length) return false;
@@ -242,9 +348,17 @@ export function useLocalConversations(real) {
         return false;
       }
       setLocalError("");
-      const message = { role: "user", content: options.text.trim() || "请阅读本轮附件并回答。", authorId: real.user?.id, authorName: real.user?.chineseName || real.user?.loginName, createdAt: timestamp(), ...(options.attachments?.length ? { attachments: options.attachments } : {}), ...(options.references?.length ? { references: options.references } : {}) };
+      const message: LocalSessionMessage = {
+        role: "user",
+        content: options.text.trim() || "请阅读本轮附件并回答。",
+        authorId: real.user?.id ?? undefined,
+        authorName: real.user?.chineseName || real.user?.loginName || undefined,
+        createdAt: timestamp(),
+        ...(options.attachments?.length ? { attachments: options.attachments } : {}),
+        ...(options.references?.length ? { references: options.references } : {}),
+      };
       const stored = update(current.id, (row) => ({ ...row, messages: [...(options.messagesOverride || row.messages), message] }));
-      return complete(stored, message.content);
+      return stored ? complete(stored, String(message.content || "")) : false;
     },
     async stop() {
       const current = selected();
@@ -252,62 +366,80 @@ export function useLocalConversations(real) {
       clearTimeout(timers.current.get(current.id));
       timers.current.delete(current.id);
       const generation = generationsRef.current[current.id];
-      setGeneration(current.id, { ...generation, status: "cancelled", updatedAt: timestamp() });
+      if (generation)
+        setGeneration(current.id, { ...generation, status: "cancelled", updatedAt: timestamp() });
       update(current.id, (row) => ({ ...row, generationStatus: "cancelled" }));
       setLocalError("");
+      return undefined;
     },
-    async rename(id, title) {
+    async rename(id: string, title: string) {
       if (!isLocalConversation(id)) return real.rename(id, title);
       if (!title.trim()) return false;
       return !!update(id, (row) => ({ ...row, title: title.trim() }));
     },
-    async archive(id, archived) {
+    async archive(id: string, archived: boolean) {
       if (!isLocalConversation(id)) return real.archive(id, archived);
       update(id, (row) => ({ ...row, archived }));
       if (localIdRef.current === id) selectLocal(null);
+      return undefined;
     },
-    async remove(id) {
+    async remove(id: string) {
       if (!isLocalConversation(id)) return real.remove(id);
       clearTimeout(timers.current.get(id));
       timers.current.delete(id);
       save((sessions) => sessions.filter((row) => row.id !== id));
       if (localIdRef.current === id) selectLocal(null);
+      return undefined;
     },
-    async edit(index, content, fork = false) {
+    async edit(index: number, content: string, fork = false) {
       const current = selected();
       if (!current) return isLocalConversation(localIdRef.current) ? null : real.edit(index, content, fork);
       if (!current.messages[index] || !content.trim()) return null;
-      const messages = current.messages.slice(0, index + 1).map((message, messageIndex) => messageIndex === index ? { ...message, content: content.trim() } : message);
+      const messages = current.messages
+        .slice(0, index + 1)
+        .map((message: LocalSessionMessage, messageIndex: number) =>
+          messageIndex === index ? { ...message, content: content.trim() } : message,
+        );
       if (!fork) return update(current.id, (row) => ({ ...row, messages, generationStatus: "completed" }));
       const id = newLocalId("local-preview");
-      const forked = { ...current, id, title: `${current.title}（分支）`, messages, generationStatus: "completed", createdAt: timestamp(), updatedAt: timestamp() };
+      const forked: LocalConversationSession = {
+        ...current,
+        id,
+        title: `${current.title}（分支）`,
+        messages,
+        generationStatus: "completed",
+        createdAt: timestamp(),
+        updatedAt: timestamp(),
+      };
       save((sessions) => [forked, ...sessions]);
       selectLocal(id);
       return forked;
     },
-    async regenerate(stored, approvalMode) {
+    async regenerate(stored: { id?: string } & Record<string, unknown>, approvalMode?: string) {
       if (!isLocalConversation(stored?.id)) return real.regenerate(stored, approvalMode);
-      selectLocal(stored.id);
-      return complete(stored, [...stored.messages].reverse().find((message) => message.role === "user")?.content || stored.title);
+      const localRow = stored as unknown as LocalConversationSession;
+      selectLocal(localRow.id);
+      return complete(localRow, [...localRow.messages].reverse().find((message) => message.role === "user")?.content || localRow.title);
     },
-    async selectProject(id, options) {
+    async selectProject(id: string, options?: unknown) {
       const current = selected();
       if (!current) return isLocalConversation(localIdRef.current) ? false : real.selectProject(id, options);
       update(current.id, (row) => ({ ...row, projectId: id, issueId: "" }));
       return true;
     },
-    async linkIssue(id) {
+    async linkIssue(id: string) {
       const current = selected();
       if (!current) return isLocalConversation(localIdRef.current) ? false : real.linkIssue(id);
       update(current.id, (row) => ({ ...row, issueId: id }));
       return true;
     },
-    async applyDraft(...args) {
+    async applyDraft(...args: unknown[]) {
       if (!selected() && !isLocalConversation(localIdRef.current)) return real.applyDraft(...args);
       throw Error("当前本地会话中没有待保存的配置草稿。");
     },
     async refresh() {
       if (!selected()) return real.refresh();
+      return undefined;
     },
   };
 }

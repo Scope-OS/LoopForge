@@ -247,11 +247,13 @@ export function findPatch(
   );
 }
 
-export function diffTotals(files: ParsedDiffFile[] = []): {
+export function diffTotals(
+  files: ReadonlyArray<{ additions?: number; deletions?: number }> = [],
+): {
   additions: number;
   deletions: number;
 } {
-  return files.reduce(
+  return files.reduce<{ additions: number; deletions: number }>(
     (total, file) => ({
       additions: total.additions + (file.additions || 0),
       deletions: total.deletions + (file.deletions || 0),

@@ -1,11 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+export type PanelPhase = "open" | "closed" | "entering" | "closing";
+
+export interface PanelPresence {
+  mounted: boolean;
+  phase: PanelPhase;
+  animating: boolean;
+}
+
 /** Keep a closing pane mounted until its 220ms CSS transition has finished. */
-export function usePanelPresence(open, duration = 240) {
+export function usePanelPresence(open: boolean, duration = 240): PanelPresence {
   const [reduced, setReduced] = useState(
     () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
-  const [presence, setPresence] = useState({
+  const [presence, setPresence] = useState<PanelPresence>({
     mounted: open,
     phase: open ? "open" : "closed",
     animating: false,
@@ -15,18 +23,20 @@ export function usePanelPresence(open, duration = 240) {
 
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
-    const change = () => setReduced(media.matches);
+    const change = (): void => setReduced(media.matches);
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
   }, []);
 
   useLayoutEffect(() => {
-    let firstFrame, secondFrame, timer;
+    let firstFrame: number | undefined;
+    let secondFrame: number | undefined;
+    let timer: number | undefined;
     if (reduced) {
       setPresence({ mounted: open, phase: open ? "open" : "closed", animating: false });
-      return;
+      return undefined;
     }
-    const settle = () => {
+    const settle = (): void => {
       timer = window.setTimeout(() => {
         setPresence({ mounted: open, phase: open ? "open" : "closed", animating: false });
       }, duration);
@@ -51,8 +61,8 @@ export function usePanelPresence(open, duration = 240) {
       settle();
     }
     return () => {
-      cancelAnimationFrame(firstFrame);
-      cancelAnimationFrame(secondFrame);
+      if (firstFrame !== undefined) cancelAnimationFrame(firstFrame);
+      if (secondFrame !== undefined) cancelAnimationFrame(secondFrame);
       clearTimeout(timer);
     };
   }, [open, duration, reduced]);

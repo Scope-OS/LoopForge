@@ -182,3 +182,9 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/turn-navigator.js` | `chatbot/src/turn-navigator.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 2 domain helper |
 | `chatbot/src/api.js` | `chatbot/src/api.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 2 domain helper (completes Wave 2) |
 | `chatbot/src/activity.js` | `chatbot/src/activity.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 2 domain helper (completes Wave 2) |
+| `chatbot/src/usePanelPresence.js` | `chatbot/src/usePanelPresence.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
+| `chatbot/src/useArtifactPanelLayout.js` | `chatbot/src/useArtifactPanelLayout.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
+| `chatbot/src/useNativeApprovals.js` | `chatbot/src/useNativeApprovals.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
+| `chatbot/src/useExecutionMachines.js` | `chatbot/src/useExecutionMachines.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
+| `chatbot/src/useWorkspaceChanges.js` | `chatbot/src/useWorkspaceChanges.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
+| `chatbot/src/useLocalConversations.js` | `chatbot/src/useLocalConversations.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |

@@ -1,12 +1,42 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import "./artifact-layout.css";
+
+interface WidthState {
+  preferred: number;
+  covered: boolean;
+}
+
+interface LayoutSnapshot extends WidthState {
+  width: number;
+  compact: boolean;
+  maxWidth: number;
+}
+
+interface PointerState {
+  x: number;
+  width: number;
+}
+
+export interface UseArtifactPanelLayoutResult {
+  width: number;
+  compact: boolean;
+  covered: boolean;
+  dragging: boolean;
+  maxWidth: number;
+  startResize: (event: PointerEvent<HTMLElement>) => void;
+  resize: (event: PointerEvent<HTMLElement>) => void;
+  finishResize: () => void;
+  resizeByKey: (event: KeyboardEvent<HTMLElement>) => void;
+  resetWidth: () => void;
+  toggleCovered: () => void;
+}
 
 const storageKey = "agentflow.artifactPanelWidth";
 const defaultWidth = 440;
 const sashWidth = 4;
 const snapDistance = 16;
 
-function readWidth() {
+function readWidth(): WidthState {
   try {
     const saved = localStorage.getItem(storageKey);
     const width = Number(saved);
@@ -19,12 +49,12 @@ function readWidth() {
   }
 }
 
-function capturePassage(shell) {
-  const scroll = shell?.querySelector(".conversation-main .message-scroll");
+function capturePassage(shell: HTMLElement | null): () => void {
+  const scroll = shell?.querySelector<HTMLElement>(".conversation-main .message-scroll");
   if (!scroll) return () => {};
   const nearBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 56;
   const top = scroll.getBoundingClientRect().top;
-  const anchor = [...scroll.querySelectorAll("[data-message-index]")]
+  const anchor = [...scroll.querySelectorAll<HTMLElement>("[data-message-index]")]
     .find((message) => message.getBoundingClientRect().bottom > top);
   const offset = anchor ? anchor.getBoundingClientRect().top - top : 0;
   const scrollTop = scroll.scrollTop;
@@ -40,17 +70,27 @@ function capturePassage(shell) {
 // Pane sizing and keyboard behavior adapted from Grasp (MIT).
 // See artifact-preview.css for the upstream license.
 /** Grasp's 440px pane, 4px sash and 800px conversation breakpoint. */
-export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true) {
-  const [layout, setLayout] = useState(readWidth);
+export function useArtifactPanelLayout(
+  root: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  nodeId: string | null = null,
+  open = true,
+): UseArtifactPanelLayoutResult {
+  const [layout, setLayout] = useState<WidthState>(readWidth);
   const [available, setAvailable] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const shell = useRef(null);
-  const returnFocus = useRef(null);
+  const shell = useRef<HTMLElement | null>(null);
+  const returnFocus = useRef<Element | null>(null);
   const closeRef = useRef(onClose);
   const openRef = useRef(open);
-  const pointer = useRef(null);
-  const nodeLayout = useRef(null);
-  const current = useRef(null);
+  const pointer = useRef<PointerState | null>(null);
+  const nodeLayout = useRef<WidthState | null>(null);
+  const current = useRef<LayoutSnapshot>({
+    ...layout,
+    width: defaultWidth,
+    compact: false,
+    maxWidth: defaultWidth,
+  });
   closeRef.current = onClose;
   openRef.current = open;
   const compact = available > 0 && available < 800;
@@ -58,25 +98,25 @@ export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true
   const width = compact ? available : layout.covered ? maxWidth : Math.min(layout.preferred, maxWidth);
   current.current = { ...layout, width, compact, maxWidth };
 
-  function save(next) {
+  function save(next: WidthState): void {
     try {
       localStorage.setItem(storageKey, next.covered ? "cover" : String(next.preferred));
     } catch {}
   }
-  function change(next, persist = true) {
+  function change(next: WidthState, persist = true): void {
     const restore = capturePassage(shell.current);
     current.current = { ...current.current, ...next };
     setLayout(next);
     if (persist) save(next);
     requestAnimationFrame(restore);
   }
-  function close() {
+  function close(): void {
     if (current.current.covered)
       save({ preferred: defaultWidth, covered: false });
     setDragging(false);
     closeRef.current();
   }
-  function commitWidth(next, persist = false) {
+  function commitWidth(next: number, persist = false): void {
     if (!Number.isFinite(next)) return;
     const rounded = Math.round(next);
     if (rounded <= snapDistance) {
@@ -91,30 +131,30 @@ export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true
       persist,
     );
   }
-  function resetWidth() {
+  function resetWidth(): void {
     change({ preferred: defaultWidth, covered: false });
   }
-  function toggleCovered() {
+  function toggleCovered(): void {
     change({ preferred: defaultWidth, covered: !current.current.covered });
   }
-  function startResize(event) {
+  function startResize(event: PointerEvent<HTMLElement>): void {
     if (!openRef.current || event.button !== 0 || current.current.compact) return;
     event.preventDefault();
     pointer.current = { x: event.clientX, width: current.current.width };
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
   }
-  function resize(event) {
+  function resize(event: PointerEvent<HTMLElement>): void {
     if (!pointer.current) return;
     commitWidth(pointer.current.width + pointer.current.x - event.clientX);
   }
-  function finishResize() {
+  function finishResize(): void {
     if (!pointer.current) return;
     pointer.current = null;
     setDragging(false);
     save(current.current);
   }
-  function resizeByKey(event) {
+  function resizeByKey(event: KeyboardEvent<HTMLElement>): void {
     if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
     event.preventDefault();
     if (event.key === "Home") {
@@ -127,12 +167,12 @@ export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true
 
   useLayoutEffect(() => {
     const node = root.current;
-    const host = node?.closest(".chat-shell");
-    if (!node || !host) return;
+    const host = node?.closest<HTMLElement>(".chat-shell");
+    if (!node || !host) return undefined;
     shell.current = host;
     returnFocus.current = document.activeElement;
-    const toolbar = host.querySelector(".conversation-header");
-    const measure = () => {
+    const toolbar = host.querySelector<HTMLElement>(".conversation-header");
+    const measure = (): void => {
       const restore = capturePassage(host);
       setAvailable(toolbar?.getBoundingClientRect().width || host.clientWidth);
       requestAnimationFrame(restore);
@@ -140,14 +180,14 @@ export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(toolbar || host);
-    const onKey = (event) => {
+    const onKey = (event: globalThis.KeyboardEvent): void => {
       if (!openRef.current || event.defaultPrevented || document.querySelector(".menu, .dialog")) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         close();
       } else if (event.key === "Tab" && current.current.compact) {
-        const controls = [...node.querySelectorAll(
+        const controls = [...node.querySelectorAll<HTMLElement>(
           'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), iframe, [tabindex="0"]',
         )].filter((control) => control.getClientRects().length);
         const first = controls[0], last = controls.at(-1);
@@ -173,7 +213,7 @@ export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true
       host.classList.remove("artifact-compact", "artifact-covered", "artifact-resizing");
       host.style.removeProperty("--panel-width");
       host.style.removeProperty("--artifact-canvas-width");
-      const main = host.querySelector(".conversation-main");
+      const main = host.querySelector<HTMLElement>(".conversation-main");
       if (main) {
         main.inert = false;
         main.removeAttribute("aria-hidden");
@@ -182,8 +222,9 @@ export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true
         restore();
         const previous = returnFocus.current;
         const target = previous?.isConnected && !node.contains(previous)
-          ? previous : host.querySelector(".panel-toggle");
-        if (restoreFocus && !host.querySelector(".artifact-panel")) target?.focus({ preventScroll: true });
+          ? previous : host.querySelector<HTMLElement>(".panel-toggle");
+        if (restoreFocus && !host.querySelector(".artifact-panel") && target instanceof HTMLElement)
+          target.focus({ preventScroll: true });
       });
     };
   }, []);
@@ -196,7 +237,7 @@ export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true
     host.classList.toggle("artifact-compact", compact);
     host.classList.toggle("artifact-covered", open && layout.covered && !compact);
     host.classList.toggle("artifact-resizing", open && dragging);
-    const main = host.querySelector(".conversation-main");
+    const main = host.querySelector<HTMLElement>(".conversation-main");
     if (main) {
       // The compact overlay keeps the passage inert until its exit finishes.
       // The desktop passage may expand and receive input as the pane closes.
@@ -216,14 +257,14 @@ export function useArtifactPanelLayout(root, onClose, nodeId = null, open = true
       if (node?.contains(document.activeElement) ||
           document.activeElement?.matches(".artifact-panel-sash") ||
           document.activeElement === document.body)
-        shell.current?.querySelector(".panel-toggle")?.focus({ preventScroll: true });
+        shell.current?.querySelector<HTMLElement>(".panel-toggle")?.focus({ preventScroll: true });
     }
   }, [open]);
 
   useLayoutEffect(() => {
-    if (!compact || !open) return;
+    if (!compact || !open) return undefined;
     const frame = requestAnimationFrame(() => {
-      root.current?.querySelector('[aria-label="返回聊天"], button')?.focus({ preventScroll: true });
+      root.current?.querySelector<HTMLElement>('[aria-label="返回聊天"], button')?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [compact, open]);
