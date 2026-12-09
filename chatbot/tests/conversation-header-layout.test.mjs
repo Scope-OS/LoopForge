@@ -86,7 +86,7 @@ test("the title icon shows the same reply status as the sidebar", () => {
     /<ConversationStatusIcon\s+status=\{sessionReplyStatus\(chat\.session, \{\s*generation: chat\.generation,\s*busy: chat\.busy,\s*approvalCount: approvals\.count,\s*\}\)\}/,
   );
   assert.doesNotMatch(app, /conversation-title-icon/);
-  const icon = readFileSync(new URL("../src/ConversationStatusIcon.jsx", import.meta.url), "utf8");
+  const icon = readFileSync(new URL("../src/ConversationStatusIcon.tsx", import.meta.url), "utf8");
   assert.match(icon, /data-conversation-status=\{status\.state\}/);
   assert.match(icon, /role="img"/);
   assert.match(icon, /aria-label=\{status\.label\}/);

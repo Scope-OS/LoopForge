@@ -1,6 +1,15 @@
 import React from "react";
 
-export default function ConversationStatusIcon({ status }) {
+export interface ConversationStatusInfo {
+  state: string;
+  label?: string;
+}
+
+export interface ConversationStatusIconProps {
+  status: ConversationStatusInfo;
+}
+
+export default function ConversationStatusIcon({ status }: ConversationStatusIconProps): React.JSX.Element {
   return (
     <span
       className="conversation-status"

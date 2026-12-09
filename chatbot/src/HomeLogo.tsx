@@ -7,7 +7,7 @@ const logoPath =
 const ringPath =
   "M24 56 C24 38.327 38.327 24 56 24 C73.673 24 88 38.327 88 56 C88 73.673 73.673 88 56 88 C38.327 88 24 73.673 24 56 C24 56 24 56 24 56 C24 56 24 56 24 56 C24 56 24 56 24 56 C24 56 24 56 24 56";
 
-export default function HomeLogo() {
+export default function HomeLogo(): React.JSX.Element {
   const identity = useId().replaceAll(":", "");
   const gradient = `home-logo-gradient-${identity}`;
   const glow = `home-logo-glow-${identity}`;

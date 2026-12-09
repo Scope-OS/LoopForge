@@ -1,6 +1,17 @@
-import React from "react";
+import React, { type ReactNode } from "react";
 import HarnessIcon from "./HarnessIcon";
 import { uiText } from "./display-copy.js";
+
+export interface SidebarSectionProps {
+  title: string;
+  icon?: string;
+  count: number;
+  children?: ReactNode;
+  expanded: boolean;
+  onToggle: () => void;
+  className?: string;
+  named?: boolean;
+}
 
 export function SidebarSection({
   title,
@@ -11,7 +22,7 @@ export function SidebarSection({
   onToggle,
   className = "",
   named = false,
-}) {
+}: SidebarSectionProps): React.JSX.Element {
   return (
     <section
       className={`sidebar-project-section ${className}`.trim()}

@@ -1,5 +1,13 @@
-import React, { useLayoutEffect, useRef } from "react";
+import React, { useLayoutEffect, useRef, type ElementType, type HTMLAttributes, type ReactNode } from "react";
 import "../../web/app/sliding-tabs.js";
+import type { AgentFlowSlidingTabsController } from "./types/web-globals.js";
+
+export interface SlidingTabsProps extends HTMLAttributes<HTMLElement> {
+  as?: ElementType;
+  className?: string;
+  activeSelector?: string;
+  children?: ReactNode;
+}
 
 /** Share the Harness indicator and keyboard behavior with the native UI. */
 export default function SlidingTabs({
@@ -8,9 +16,9 @@ export default function SlidingTabs({
   activeSelector,
   children,
   ...props
-}) {
-  const root = useRef(null);
-  const controller = useRef(null);
+}: SlidingTabsProps): React.JSX.Element {
+  const root = useRef<HTMLElement | null>(null);
+  const controller = useRef<AgentFlowSlidingTabsController | null>(null);
   useLayoutEffect(() => {
     const mounted = window.AgentFlowSlidingTabs.mount(root.current, {
       activeSelector,

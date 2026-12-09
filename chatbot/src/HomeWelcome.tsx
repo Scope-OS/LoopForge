@@ -5,7 +5,7 @@ import "./home-welcome.css";
 const subtitle = "从需求到分步交付。";
 const lead = "描述需求，得到拆解步骤、配置草稿或 LOOP 与角色建议；绑定仓库后可改代码并发起 PR。";
 
-function TitleSweep() {
+function TitleSweep(): React.JSX.Element {
   const identity = useId().replaceAll(":", "");
   return (
     <span className="home-welcome-sweep" aria-hidden="true">
@@ -16,7 +16,7 @@ function TitleSweep() {
           <span
             key={trail}
             className={`home-welcome-orbit${trail ? " home-welcome-orbit-trail" : ""}`}
-            style={{ "--sweep-lag": `${trail * 65}ms` }}
+            style={{ "--sweep-lag": `${trail * 65}ms` } as React.CSSProperties}
           >
             <svg viewBox="0 0 48 48" fill="none" focusable="false">
               <defs>
@@ -44,7 +44,7 @@ function TitleSweep() {
   );
 }
 
-export default function HomeWelcome() {
+export default function HomeWelcome(): React.JSX.Element {
   return (
     <div className="welcome home-welcome">
       <div className="home-welcome-lockup">

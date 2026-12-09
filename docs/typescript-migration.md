@@ -189,3 +189,10 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/useWorkspaceChanges.js` | `chatbot/src/useWorkspaceChanges.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
 | `chatbot/src/useLocalConversations.js` | `chatbot/src/useLocalConversations.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 10 Wave 3 custom hook |
 | `chatbot/src/useChat.js` | `chatbot/src/useChat.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 11 Wave 3 custom hook (completes Wave 3) |
+| `chatbot/src/HomeLogo.jsx` | `chatbot/src/HomeLogo.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
+| `chatbot/src/HomeWelcome.jsx` | `chatbot/src/HomeWelcome.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
+| `chatbot/src/SidebarPreview.jsx` | `chatbot/src/SidebarPreview.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
+| `chatbot/src/WorkspaceIDE.jsx` | `chatbot/src/WorkspaceIDE.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
+| `chatbot/src/ConversationStatusIcon.jsx` | `chatbot/src/ConversationStatusIcon.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
+| `chatbot/src/SlidingTabs.jsx` | `chatbot/src/SlidingTabs.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |
+| `chatbot/src/HarnessIcon.jsx` | `chatbot/src/HarnessIcon.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 12 Wave 4 leaf UI component |

@@ -1,11 +1,33 @@
 // SVG definitions and motion adapted from Harness UI (MIT).
 // Harness UI upstream commit da2e476895331ef4afee30878af0fb3fb1c73131 (MIT, see HARNESS-UI-LICENSE.txt)
 // The static SVG markup below is trusted upstream artwork; see HARNESS-UI-LICENSE.txt.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, type SVGProps } from "react";
 import definitions from "./harness-icon-definitions.json";
 import "./harness-icons.css";
 
-export const HARNESS_ICON_NAMES = Object.freeze(Object.keys(definitions));
+interface HarnessIconDefinition {
+  duration: number;
+  viewBox: string;
+  filled?: boolean;
+  strokeWidth?: number;
+  body: string;
+}
+
+export type HarnessIconMotion = "idle" | "busy" | "once";
+
+export interface HarnessIconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
+  name?: string;
+  size?: number | string;
+  motion?: HarnessIconMotion;
+  motionKey?: string | number;
+  interactive?: boolean;
+  disabled?: boolean;
+  className?: string;
+}
+
+const iconDefinitions = definitions as Record<string, HarnessIconDefinition>;
+
+export const HARNESS_ICON_NAMES = Object.freeze(Object.keys(iconDefinitions));
 
 const hostSelector =
   '[data-icon-motion-host], button, a[href], summary, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])';
@@ -20,33 +42,34 @@ export default function HarnessIcon({
   disabled = false,
   className = "",
   ...svgProps
-}) {
-  const element = useRef(null);
-  const [state, setState] = useState("idle");
-  const iconName = Object.hasOwn(definitions, name) ? name : "sparkles";
-  const definition = definitions[iconName];
+}: HarnessIconProps): React.JSX.Element {
+  const element = useRef<SVGSVGElement | null>(null);
+  const [state, setState] = useState<HarnessIconMotion>("idle");
+  const iconName = Object.hasOwn(iconDefinitions, name) ? name : "sparkles";
+  const definition = iconDefinitions[iconName];
   const ariaHidden =
     svgProps["aria-hidden"] ??
     !(svgProps["aria-label"] || svgProps["aria-labelledby"]);
 
   useEffect(() => {
     const node = element.current;
-    if (!node) return;
+    if (!node) return undefined;
     const host = node.closest(hostSelector) || node;
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let timer, frame;
+    let timer: number | undefined;
+    let frame: number | undefined;
     let active = true;
     let hovered = false;
-    const isDisabled = () =>
+    const isDisabled = (): boolean =>
       disabled ||
       !!node.closest(
         '[disabled], [aria-disabled="true"], [aria-readonly="true"], [inert]',
       );
-    const clear = () => {
+    const clear = (): void => {
       window.clearTimeout(timer);
-      window.cancelAnimationFrame(frame);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
     };
-    const reset = () => {
+    const reset = (): void => {
       clear();
       if (active)
         setState(
@@ -55,7 +78,7 @@ export default function HarnessIcon({
             : "idle",
         );
     };
-    const play = () => {
+    const play = (): void => {
       if (!active || media.matches || isDisabled() || motion === "busy") return;
       clear();
       setState("idle");
@@ -67,26 +90,27 @@ export default function HarnessIcon({
         timer = window.setTimeout(reset, definition.duration + 360);
       });
     };
-    const onPointerEnter = (event) => {
-      if (event.pointerType === "touch") return;
+    const onPointerEnter = (event: Event): void => {
+      if ((event as PointerEvent).pointerType === "touch") return;
       hovered = true;
       if (interactive) play();
     };
-    const onPointerLeave = () => {
+    const onPointerLeave = (): void => {
       hovered = false;
     };
-    const onPointerDown = (event) => {
-      if (interactive && event.button === 0) play();
+    const onPointerDown = (event: Event): void => {
+      if (interactive && (event as PointerEvent).button === 0) play();
     };
-    const onKeyDown = (event) => {
+    const onKeyDown = (event: Event): void => {
+      const ke = event as KeyboardEvent;
       if (
         interactive &&
-        !event.repeat &&
-        (event.key === "Enter" || event.key === " ")
+        !ke.repeat &&
+        (ke.key === "Enter" || ke.key === " ")
       )
         play();
     };
-    const onFocus = (event) => {
+    const onFocus = (event: Event): void => {
       if (
         interactive &&
         !hovered &&
@@ -104,7 +128,7 @@ export default function HarnessIcon({
     media.addEventListener("change", reset);
     // A native disabled/inert host can change without changing this icon's props.
     const observer = new MutationObserver(reset);
-    for (let ancestor = node; ancestor; ancestor = ancestor.parentElement)
+    for (let ancestor: Element | null = node; ancestor; ancestor = ancestor.parentElement)
       observer.observe(ancestor, {
         attributes: true,
         attributeFilter: [
