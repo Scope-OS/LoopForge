@@ -33,6 +33,11 @@ web/native-chat/
 /web/app/hui-date.js
 /web/app/hui-select.js
 /web/app/sidebar-mode-motion.js
+/web/app/dashboards.js
+/web/app/flow-history.js
+/web/app/revisions.js
+/web/app/run-activation.js
+/web/app/notification-editor.js
 __pycache__/
 *.pyc
 .venv/

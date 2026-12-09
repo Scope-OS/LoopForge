@@ -269,3 +269,8 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `web/app/hui-date.js` | `web/ts/app/hui-date.ts` | `/web/app/hui-date.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 Wave 2 HUI date picker control |
 | `web/app/hui-select.js` | `web/ts/app/hui-select.ts` | `/web/app/hui-select.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 Wave 2 HUI select & HuiPopover/HuiAuto registry |
 | `web/app/sidebar-mode-motion.js` | `web/ts/app/sidebar-mode-motion.ts` | `/web/app/sidebar-mode-motion.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 4 Wave 2 sidebar mode transition snapshot/animation helper |
+| `web/app/dashboards.js` | `web/ts/app/dashboards.ts` | `/web/app/dashboards.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 2 dashboard metrics & formatting helpers |
+| `web/app/flow-history.js` | `web/ts/app/flow-history.ts` | `/web/app/flow-history.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 2 flow designer undo/redo history controller |
+| `web/app/revisions.js` | `web/ts/app/revisions.ts` | `/web/app/revisions.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 2 revision history modal, diff, and MCP import helpers |
+| `web/app/run-activation.js` | `web/ts/app/run-activation.ts` | `/web/app/run-activation.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 2 async run activation and workspace restore poller |
+| `web/app/notification-editor.js` | `web/ts/app/notification-editor.ts` | `/web/app/notification-editor.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 2 shared Bot notification editor for LOOPs & schedules |
