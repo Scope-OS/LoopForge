@@ -261,3 +261,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `web/bot-approve.js` | `web/ts/bot-approve.ts` | `/web/bot-approve.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 1 standalone bot draft approval page script |
 | `web/login.js` | `web/ts/login.ts` | `/web/login.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 1 standalone login page script |
 | `web/previewui/theme.js` | `web/ts/previewui/theme.ts` | `/web/previewui/theme.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 1 preview site picker theme/search script |
+| `web/app/git-ssh.js` | `web/ts/app/git-ssh.ts` | `/web/app/git-ssh.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 Wave 2 shared Git URL/SSH/HTTPS parsers (also imported by `chatbot/src/`) |
+| `web/app/hui-tooltip.js` | `web/ts/app/hui-tooltip.ts` | `/web/app/hui-tooltip.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 Wave 2 shared HUI tooltip delegation widget |
+| `web/app/hover-ink.js` | `web/ts/app/hover-ink.ts` | `/web/app/hover-ink.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 Wave 2 shared hover ink interaction directive |
+| `web/app/sliding-tabs.js` | `web/ts/app/sliding-tabs.ts` | `/web/app/sliding-tabs.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 Wave 2 shared sliding-tabs indicator widget |

@@ -5,21 +5,30 @@
   'use strict';
   if (typeof document === 'undefined' || typeof MutationObserver !== 'function' || window.AgentFlowHoverInk) return;
 
+  interface HoverInkState {
+    pointer: boolean;
+    focused: boolean;
+    phase: 'idle' | 'hover' | 'leave';
+    timer: number | null;
+    x?: number;
+    y?: number;
+  }
+
   const selector = '.platform-sidebar button.nav, .chat-shell button.new-chat-button, .chat-shell button.session-link, .chat-shell button.session-project-heading, .chat-shell :is(button, a)[data-hover-ink-control], #sopsView :is(button, a)[data-hover-ink-control], .settings-navigation-toggle, .credential-ink';
   const duration = 350;
   const hoverPointer = window.matchMedia('(hover: hover) and (pointer: fine)');
-  const states = new WeakMap();
-  const active = new Set();
+  const states = new WeakMap<HTMLElement, HoverInkState>();
+  const active = new Set<HTMLElement>();
 
-  function hostFor(target) {
-    return typeof Element !== 'undefined' && target instanceof Element ? target.closest(selector) : null;
+  function hostFor(target: EventTarget | Node | null): HTMLElement | null {
+    return typeof Element !== 'undefined' && target instanceof Element ? target.closest<HTMLElement>(selector) : null;
   }
 
-  function isBlocked(host) {
+  function isBlocked(host: HTMLElement): boolean {
     return host.matches(':disabled, [disabled], [aria-disabled="true"], [aria-busy="true"], [data-loading="true"], .loading, .is-loading') || !!host.closest('[inert]');
   }
 
-  function stateFor(host) {
+  function stateFor(host: HTMLElement): HoverInkState {
     let state = states.get(host);
     if (!state) {
       state = { pointer: false, focused: false, phase: 'idle', timer: null };
@@ -28,12 +37,12 @@
     return state;
   }
 
-  function clearTimer(state) {
+  function clearTimer(state: HoverInkState): void {
     if (state.timer !== null) window.clearTimeout(state.timer);
     state.timer = null;
   }
 
-  function place(host, clientX, clientY) {
+  function place(host: HTMLElement, clientX?: number, clientY?: number): void {
     const rect = host.getBoundingClientRect();
     const x = clientX === undefined ? rect.width / 2 : Math.max(0, Math.min(rect.width, clientX - rect.left));
     const y = clientY === undefined ? rect.height / 2 : Math.max(0, Math.min(rect.height, clientY - rect.top));
@@ -43,7 +52,7 @@
     host.style.setProperty('--ink-d', diameter + 'px');
   }
 
-  function suppress(host) {
+  function suppress(host: HTMLElement): void {
     const state = stateFor(host);
     clearTimer(state);
     state.phase = 'idle';
@@ -52,7 +61,7 @@
     active.delete(host);
   }
 
-  function expand(host, clientX, clientY) {
+  function expand(host: HTMLElement, clientX?: number, clientY?: number): void {
     if (isBlocked(host)) return suppress(host);
     const state = stateFor(host);
     clearTimer(state);
@@ -62,7 +71,7 @@
     active.add(host);
   }
 
-  function retract(host, force) {
+  function retract(host: HTMLElement, force = false): void {
     const state = states.get(host);
     if (!state || (!force && (state.pointer || state.focused))) return;
     if (isBlocked(host)) return suppress(host);
@@ -79,9 +88,9 @@
     }, duration);
   }
 
-  document.addEventListener('pointerover', function (event) {
+  document.addEventListener('pointerover', function (event: PointerEvent) {
     const host = hostFor(event.target);
-    if (!host || host.contains(event.relatedTarget) || event.pointerType === 'touch' || !hoverPointer.matches) return;
+    if (!host || host.contains(event.relatedTarget as Node | null) || event.pointerType === 'touch' || !hoverPointer.matches) return;
     const state = stateFor(host);
     state.pointer = true;
     state.x = event.clientX;
@@ -89,14 +98,14 @@
     expand(host, state.x, state.y);
   });
 
-  document.addEventListener('pointerout', function (event) {
+  document.addEventListener('pointerout', function (event: PointerEvent) {
     const host = hostFor(event.target);
-    if (!host || host.contains(event.relatedTarget)) return;
+    if (!host || host.contains(event.relatedTarget as Node | null)) return;
     stateFor(host).pointer = false;
     retract(host);
   });
 
-  document.addEventListener('pointerdown', function (event) {
+  document.addEventListener('pointerdown', function (event: PointerEvent) {
     const host = hostFor(event.target);
     if (!host) return;
     const state = stateFor(host);
@@ -105,7 +114,7 @@
     }
   });
 
-  function releasePointer(event) {
+  function releasePointer(event: PointerEvent): void {
     const host = hostFor(event.target);
     if (!host) return;
     const state = stateFor(host);
@@ -126,21 +135,21 @@
   document.addEventListener('pointerup', releasePointer);
   document.addEventListener('pointercancel', releasePointer);
 
-  document.addEventListener('focusin', function (event) {
+  document.addEventListener('focusin', function (event: FocusEvent) {
     const host = hostFor(event.target);
     if (!host || !host.matches(':focus-visible')) return;
     stateFor(host).focused = true;
     expand(host);
   });
 
-  document.addEventListener('focusout', function (event) {
+  document.addEventListener('focusout', function (event: FocusEvent) {
     const host = hostFor(event.target);
-    if (!host || host.contains(event.relatedTarget)) return;
+    if (!host || host.contains(event.relatedTarget as Node | null)) return;
     stateFor(host).focused = false;
     retract(host);
   });
 
-  document.addEventListener('keydown', function (event) {
+  document.addEventListener('keydown', function (event: KeyboardEvent) {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     const host = hostFor(event.target);
     if (!host || event.repeat) return;
@@ -148,7 +157,7 @@
     expand(host);
   });
 
-  function resetActive() {
+  function resetActive(): void {
     active.forEach(function (host) {
       const state = stateFor(host);
       state.pointer = false;
@@ -164,7 +173,7 @@
   // React may update classes while the pointer stays over the same button.
   // Only attributes carry the ink state; no React-managed child nodes are added.
   const observer = new MutationObserver(function (mutations) {
-    const changed = new Set();
+    const changed = new Set<HTMLElement>();
     mutations.forEach(function (mutation) {
       const host = hostFor(mutation.target);
       if (host && states.has(host)) changed.add(host);

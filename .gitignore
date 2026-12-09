@@ -25,6 +25,10 @@ web/native-chat/
 /web/bot-approve.js
 /web/login.js
 /web/previewui/theme.js
+/web/app/git-ssh.js
+/web/app/hui-tooltip.js
+/web/app/hover-ink.js
+/web/app/sliding-tabs.js
 __pycache__/
 *.pyc
 .venv/
