@@ -9,6 +9,7 @@ import {
   finalReply,
   hasTextSegments,
   streamingAnswerOpen,
+  type ActivityStep,
 } from "./activity.js";
 import { actionName, draftName, type PlatformDraftLike } from "./platform.js";
 import { knowledgeCitePattern } from "./knowledge-citations.js";
@@ -33,7 +34,7 @@ interface ReplySummaryResult extends TurnSummaryTextResult {
 }
 
 export interface TurnLiveReplyLike {
-  activity?: unknown[];
+  activity?: ActivityStep[];
   draftMessage?: string;
   answer?: string;
 }

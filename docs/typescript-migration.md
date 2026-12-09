@@ -180,3 +180,5 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/changes.js` | `chatbot/src/changes.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 2 domain helper |
 | `chatbot/src/sop-designer.js` | `chatbot/src/sop-designer.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 2 domain helper |
 | `chatbot/src/turn-navigator.js` | `chatbot/src/turn-navigator.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 2 domain helper |
+| `chatbot/src/api.js` | `chatbot/src/api.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 2 domain helper (completes Wave 2) |
+| `chatbot/src/activity.js` | `chatbot/src/activity.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 2 domain helper (completes Wave 2) |

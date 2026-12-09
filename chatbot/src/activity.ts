@@ -1,10 +1,121 @@
 import { displayCopy, isEnglishUI, uiText } from "./display-copy.js";
 
+export interface ActivityStep {
+  id?: string;
+  kind: string;
+  text?: string;
+  tool?: string;
+  detail?: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  failed?: boolean;
+  outcome?: string;
+  subagent?: string;
+  role?: string;
+  input?: unknown;
+  output?: unknown;
+  model?: string;
+  ranModel?: string;
+  agentId?: string;
+  resumed?: string;
+  messageIndex?: number | null;
+  activityRef?: unknown;
+  children?: ActivityStep[];
+}
+
+export interface ActivityEventData {
+  id?: string;
+  kind?: string;
+  parent?: string;
+  at?: string | null;
+  text?: string;
+  full?: boolean;
+  tool?: string;
+  detail?: string;
+  subagent?: string;
+  role?: string;
+  input?: unknown;
+  output?: unknown;
+  model?: string;
+  agentId?: string;
+  failed?: boolean;
+  outcome?: string;
+}
+
+export interface ActivityEventEnvelope {
+  data: ActivityEventData;
+  sequence?: number;
+}
+
+export interface ActivityTextBlock {
+  type: "text";
+  id?: string;
+  text: string;
+}
+
+export interface ActivityGroupBlock {
+  type: "activity";
+  id: string;
+  steps: ActivityStep[];
+  active?: boolean;
+}
+
+export type ActivityBlock = ActivityTextBlock | ActivityGroupBlock;
+
+export interface SubagentDispatchStatus {
+  label: string;
+  tone: "interrupted" | "failed" | "done" | "running";
+}
+
+export interface PublishedArtifactItem {
+  title: string;
+  source: string;
+  missing?: boolean;
+  messageIndex?: number | null;
+}
+
+export interface CollectedSubagent {
+  key: string;
+  agentId: string;
+  role: string;
+  subagent: string;
+  model: string;
+  models: Record<string, string>;
+  dispatches: ActivityStep[];
+  published: PublishedArtifactItem[];
+}
+
+export interface ActivityMessageLike {
+  role?: string;
+  content?: unknown;
+  model?: string;
+  activityRef?: unknown;
+  activity?: ActivityEventData[];
+  generationId?: string;
+  startedAt?: string;
+}
+
+export interface ActivityGenerationLike {
+  id?: string;
+  startedAt?: string;
+  status?: string;
+  reply?: unknown;
+}
+
+export interface ActivityFaceInfo {
+  kind: string;
+  busy: string;
+  done: string;
+}
+
 // Both the live stream and saved message metadata use this reducer. Tool updates
 // retain their original position; completion events never create duplicate rows.
-export function mergeActivity(previous = [], events = []) {
-  const steps = previous.map((step) => ({ ...step }));
-  const closeThinking = (at) => {
+export function mergeActivity(
+  previous: ActivityStep[] = [],
+  events: ActivityEventEnvelope[] = [],
+): ActivityStep[] {
+  const steps: ActivityStep[] = previous.map((step) => ({ ...step }));
+  const closeThinking = (at: string | null): void => {
     const last = steps.at(-1);
     if (last && last.kind !== "tool" && !last.finishedAt)
       last.finishedAt = at || "done";
@@ -25,7 +136,7 @@ export function mergeActivity(previous = [], events = []) {
         if (event.model) host.ranModel = event.model;
         continue;
       }
-      const child = { ...event, parent: undefined };
+      const child: ActivityEventData = { ...event, parent: undefined };
       if (child.kind === "agentText") child.kind = "text";
       host.children = mergeActivity(host.children || [], [{ data: child, sequence }]);
       continue;
@@ -43,7 +154,7 @@ export function mergeActivity(previous = [], events = []) {
       if (
         event.full &&
         trimmed &&
-        steps.some((step) => step.kind === "text" && step.text.includes(trimmed))
+        steps.some((step) => step.kind === "text" && (step.text || "").includes(trimmed))
       ) {
         continue;
       }
@@ -63,15 +174,16 @@ export function mergeActivity(previous = [], events = []) {
         };
         steps.push(last);
       }
-      if (event.full && trimmed && last.text.includes(trimmed)) {
+      const existingText = last!.text || "";
+      if (event.full && trimmed && existingText.includes(trimmed)) {
         // The complete block repeated text already streamed.
       } else if (
         event.full &&
-        last.text.trim() &&
-        trimmed.startsWith(last.text.trim())
+        existingText.trim() &&
+        trimmed.startsWith(existingText.trim())
       ) {
-        last.text = incoming;
-      } else last.text += incoming;
+        last!.text = incoming;
+      } else last!.text = existingText + incoming;
     }
     if (event.kind === "thinkingStart") {
       closeThinking(at);
@@ -99,8 +211,8 @@ export function mergeActivity(previous = [], events = []) {
         };
         steps.push(last);
       }
-      if (event.text && !(event.full && last.text.includes(event.text.trim())))
-        last.text += event.text;
+      if (event.text && !(event.full && (last.text || "").includes(event.text.trim())))
+        last.text = (last.text || "") + event.text;
     }
     if (event.kind === "tool") {
       closeThinking(at);
@@ -132,7 +244,7 @@ export function mergeActivity(previous = [], events = []) {
         });
     }
     if (event.kind === "toolDone") {
-      const step = steps.find((step) => step.id === event.id);
+      const step = steps.find((item) => item.id === event.id);
       if (step) {
         step.finishedAt ||= at || "done";
         step.failed = !!event.failed;
@@ -162,9 +274,10 @@ export function mergeActivity(previous = [], events = []) {
   }
   return steps;
 }
+
 // Paragraphs stay where the model wrote them, with the tools that followed.
-export function replyBlocks(steps = []) {
-  const blocks = [];
+export function replyBlocks(steps: ActivityStep[] = []): ActivityBlock[] {
+  const blocks: ActivityBlock[] = [];
   for (const step of steps) {
     if (step.kind === "text") {
       if (!step.text?.trim()) continue;
@@ -182,22 +295,27 @@ export function replyBlocks(steps = []) {
   }
   return blocks;
 }
-export function hasTextSegments(steps = []) {
+
+export function hasTextSegments(steps: ReadonlyArray<ActivityStep> = []): boolean {
   return steps.some((step) => step.kind === "text" && step.text?.trim());
 }
-function replyFold(text) {
+
+function replyFold(text?: string): string {
   return String(text || "").replace(/\s+/g, "");
 }
-function trimReplyText(text) {
+
+function trimReplyText(text: string): string {
   // Leading spaces on a nonblank line can start an indented code block.
   return text.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
 }
-function replyParagraphs(text) {
+
+function replyParagraphs(text: string): string[] {
   return text.split(/\n{2,}/).filter((part) => part.trim());
 }
+
 // A finished reply sometimes stores the last paragraph twice: once from the
 // stream and again from the CLI result. Distinct paragraphs stay.
-function dropRepeatedReply(text) {
+function dropRepeatedReply(text?: string): string {
   const original = trimReplyText(String(text || ""));
   let parts = replyParagraphs(original);
   const originalCount = parts.length;
@@ -212,24 +330,30 @@ function dropRepeatedReply(text) {
   }
   return parts.length === originalCount ? original : parts.join("\n\n");
 }
-function replyTail(text, head) {
+
+function replyTail(text: string, head: string): string {
   if (!text || !head || !text.startsWith(head)) return "";
   return trimReplyText(text.slice(head.length));
 }
+
 // Same letters with different spaces: keep the copy Markdown can still parse.
-function richerFold(primary, alternate) {
+function richerFold(primary: string, alternate: string): string {
   if (replyFold(primary) !== replyFold(alternate)) return primary;
   return alternate.length > primary.length ? alternate : primary;
 }
+
 // The answer under the trace is only the latest paragraph. Earlier paragraphs
 // stay inside the expandable process, in the order they were written.
-export function finalReply(full, steps = []) {
+export function finalReply(
+  full?: string | null,
+  steps: ReadonlyArray<ActivityStep> = [],
+): string {
   const parts = steps.filter((step) => step.kind === "text" && step.text?.trim());
   const text = dropRepeatedReply(full || "");
   if (!parts.length) return text;
-  const last = trimReplyText(parts.at(-1).text);
+  const last = trimReplyText(parts.at(-1)?.text || "");
   if (!text) return last;
-  const covered = parts.map((step) => trimReplyText(step.text)).join("\n\n");
+  const covered = parts.map((step) => trimReplyText(step.text || "")).join("\n\n");
   const same =
     replyFold(text) === replyFold(covered) || replyFold(text) === replyFold(last);
   if (text === covered || text.startsWith(`${covered}\n`) || same) {
@@ -253,11 +377,12 @@ export function finalReply(full, steps = []) {
   }
   return last;
 }
+
 // Paragraphs and the tool rounds between them, without connection status and
 // empty finished thoughts.
-function visibleBlocks(steps, live) {
+function visibleBlocks(steps: ActivityStep[], live: boolean): ActivityBlock[] {
   return replyBlocks(steps)
-    .map((block) => {
+    .map((block): ActivityBlock | null => {
       if (block.type !== "activity") return block;
       const kept = block.steps.filter(
         (step) =>
@@ -268,18 +393,28 @@ function visibleBlocks(steps, live) {
       );
       return kept.length ? { ...block, steps: kept } : null;
     })
-    .filter(Boolean);
+    .filter((block): block is ActivityBlock => Boolean(block));
 }
+
 // processBlocks lists a subagent's whole process, its report included: unlike
 // Main Bot's trace, no paragraph is lifted out as the answer.
-export function processBlocks(steps = [], { live = false } = {}) {
+export function processBlocks(
+  steps: ActivityStep[] = [],
+  { live = false }: { live?: boolean } = {},
+): ActivityBlock[] {
   const blocks = visibleBlocks(steps, live);
-  if (live && blocks.at(-1)?.type === "activity") blocks.at(-1).active = true;
+  const last = blocks.at(-1);
+  if (live && last?.type === "activity") last.active = true;
   return blocks;
 }
-export const isDispatch = (step) =>
+
+export const isDispatch = (step?: ActivityStep | null): boolean =>
   step?.kind === "tool" && /^(task|agent)$/i.test(step.tool || "");
-export function subagentDispatchStatus(step, live) {
+
+export function subagentDispatchStatus(
+  step?: ActivityStep | null,
+  live = false,
+): SubagentDispatchStatus {
   if (step?.outcome === "cancelled") return { label: uiText("已取消", "Cancelled"), tone: "interrupted" };
   if (step?.outcome === "stopped") return { label: uiText("已停止", "Stopped"), tone: "interrupted" };
   if (step?.outcome === "interrupted") return { label: uiText("已中断", "Interrupted"), tone: "interrupted" };
@@ -289,10 +424,12 @@ export function subagentDispatchStatus(step, live) {
     ? { label: uiText("运行中", "Running"), tone: "running" }
     : { label: uiText("已中断", "Interrupted"), tone: "interrupted" };
 }
+
 // A resume that did not take: the CLI finished the dispatch under another
 // agent than the one Main Bot asked to continue.
-export const resumeMissed = (step) =>
+export const resumeMissed = (step: ActivityStep): boolean =>
   !!(step.resumed && step.finishedAt && step.agentId && step.agentId !== step.resumed);
+
 // collectSubagents lists every subagent of a conversation, newest last. A
 // dispatch that resumed an earlier agent joins it, so one entry holds every
 // task that agent was given.
@@ -302,13 +439,23 @@ export const resumeMissed = (step) =>
 // dispatched it; a live dispatch has no saved reply yet and uses liveModel,
 // the model the running reply was sent with. agent.model is the latest
 // dispatch's, agent.models[step.id] each dispatch's.
-export function collectSubagents(messages = [], liveSteps = [], liveModel = "", offset = 0) {
-  const agents = [];
+export function collectSubagents(
+  messages: ReadonlyArray<ActivityMessageLike> = [],
+  liveSteps: ReadonlyArray<ActivityStep> = [],
+  liveModel = "",
+  offset = 0,
+): CollectedSubagent[] {
+  const agents: CollectedSubagent[] = [];
   // messageIndex is the saved reply that holds the dispatch (its stored index,
   // see messageOffset); a live one has none yet, and its collected files are
   // not attachments until it is saved.
-  const add = (step, messageIndex = null, replyModel = "", activityRef) => {
-    const key = step.agentId || step.id;
+  const add = (
+    step: ActivityStep,
+    messageIndex: number | null = null,
+    replyModel = "",
+    activityRef?: unknown,
+  ): void => {
+    const key = step.agentId || step.id || "";
     let agent = agents.find((item) => item.key === key || (step.agentId && item.agentId === step.agentId));
     if (!agent) {
       agent = { key, agentId: step.agentId || "", role: "", subagent: "", model: "", models: {}, dispatches: [], published: [] };
@@ -318,7 +465,7 @@ export function collectSubagents(messages = [], liveSteps = [], liveModel = "", 
     agent.role = step.role || agent.role;
     agent.subagent = step.subagent || agent.subagent;
     const model = String(step.ranModel || step.model || replyModel || "").trim();
-    if (model) agent.models[step.id] = model;
+    if (model && step.id) agent.models[step.id] = model;
     agent.model = model || agent.model;
     agent.dispatches.push(messageIndex == null ? step : { ...step, messageIndex, activityRef });
     // What it published, and the role deliverables the platform collected
@@ -326,7 +473,7 @@ export function collectSubagents(messages = [], liveSteps = [], liveModel = "", 
     // A later dispatch that delivers the same file replaces the earlier row.
     for (const child of step.children || []) {
       if (child.kind !== "tool" || !child.detail) continue;
-      let item = null;
+      let item: PublishedArtifactItem | null = null;
       if (child.tool === "发布产物" && !child.failed) item = { title: child.detail, source: "已发布" };
       if (child.tool === "交付物")
         item = { title: child.detail, source: "交付物", missing: !!child.failed, messageIndex };
@@ -344,16 +491,21 @@ export function collectSubagents(messages = [], liveSteps = [], liveModel = "", 
   liveSteps.filter(isDispatch).forEach((step) => add(step, null, liveModel));
   return agents;
 }
+
 // While streaming, the latest paragraph is the answer only once nothing has
 // followed it; a paragraph followed by tool calls is a progress note.
-export function streamingAnswerOpen(steps = []) {
+export function streamingAnswerOpen(steps: ActivityStep[] = []): boolean {
   return visibleBlocks(steps, true).at(-1)?.type === "text";
 }
+
 // Drop the paragraph shown as the answer. What remains is the process:
 // earlier paragraphs stay visible, each round's tool calls fold into a group.
 // While a reply streams, the group nothing has followed yet is the active one
 // and lists every step; it folds once the model writes or finishes.
-export function traceBlocks(steps = [], { live = false } = {}) {
+export function traceBlocks(
+  steps: ActivityStep[] = [],
+  { live = false }: { live?: boolean } = {},
+): ActivityBlock[] {
   const blocks = visibleBlocks(steps, live);
   blocks.forEach((block, index) => {
     if (block.type === "activity")
@@ -369,17 +521,19 @@ export function traceBlocks(steps = [], { live = false } = {}) {
     }
     // The answer paragraph can also be stored earlier as a duplicate.
     for (let i = blocks.length - 1; i >= 0; i--) {
-      if (blocks[i].type === "text" && replyFold(blocks[i].text) === bodyFold) {
+      const block = blocks[i];
+      if (block.type === "text" && replyFold(block.text) === bodyFold) {
         blocks.splice(i, 1);
       }
     }
   }
   return blocks;
 }
+
 // One folded line for a round of tool calls, like Codex: the kinds of work
 // in order, without counts, e.g. "已运行命令、读取文件". Thinking is named only
 // when the round did nothing else.
-const groupNouns = {
+const groupNouns: Record<string, string> = {
   运行: "运行命令",
   读取: "读取文件",
   编辑: "编辑文件",
@@ -387,7 +541,7 @@ const groupNouns = {
   浏览: "浏览网页",
   查看: "查看文件",
 };
-const englishGroupActions = {
+const englishGroupActions: Record<string, string> = {
   Running: "Running commands",
   Ran: "Ran commands",
   Reading: "Reading files",
@@ -399,10 +553,14 @@ const englishGroupActions = {
   Inspecting: "Inspecting files",
   Inspected: "Inspected files",
 };
-export function activityGroupSummary(steps = [], { active = false, live = active } = {}) {
+
+export function activityGroupSummary(
+  steps: ReadonlyArray<ActivityStep> = [],
+  { active = false, live = active }: { active?: boolean; live?: boolean } = {},
+): string {
   const english = isEnglishUI();
-  const parts = [];
-  const dispatches = new Map();
+  const parts: string[] = [];
+  const dispatches = new Map<string, number>();
   for (const step of steps) {
     if (step.kind === "thinking" || step.kind === "status") continue;
     if (isDispatch(step)) {
@@ -432,9 +590,10 @@ export function activityGroupSummary(steps = [], { active = false, live = active
   }
   return labels.slice(0, 3).join(separator) + (labels.length > 3 ? more : "");
 }
+
 // The icon of the most frequent kind in a group.
-export function activityGroupKind(steps = []) {
-  const counts = {};
+export function activityGroupKind(steps: ReadonlyArray<ActivityStep> = []): string {
+  const counts: Record<string, number> = {};
   for (const step of steps) {
     if (step.kind === "thinking" || step.kind === "status") continue;
     const kind = activityFace(step).kind;
@@ -445,13 +604,17 @@ export function activityGroupKind(steps = []) {
   ];
   return kind;
 }
+
 // Text that the saved reply has but the segments do not, usually a final
 // summary that arrived only with the completed result.
-export function trailingReply(full, steps = []) {
+export function trailingReply(
+  full?: string | null,
+  steps: ReadonlyArray<ActivityStep> = [],
+): string {
   const text = (full || "").trim();
   const parts = steps
     .filter((step) => step.kind === "text" && step.text?.trim())
-    .map((step) => step.text.trim());
+    .map((step) => (step.text || "").trim());
   if (!text) return "";
   if (!parts.length) return text;
   const covered = parts.join("\n\n");
@@ -459,7 +622,11 @@ export function trailingReply(full, steps = []) {
   if (text.startsWith(covered)) return text.slice(covered.length).trim();
   return "";
 }
-export function generationStored(messages, generation) {
+
+export function generationStored(
+  messages: ReadonlyArray<ActivityMessageLike> | null | undefined,
+  generation: ActivityGenerationLike | null | undefined,
+): boolean {
   const start = Date.parse(generation?.startedAt || "");
   if (!Number.isFinite(start)) return false;
   return (messages || []).some((message) => {
@@ -470,18 +637,24 @@ export function generationStored(messages, generation) {
     return Number.isFinite(at) && Math.abs(at - start) < 5000;
   });
 }
-export const savedActivity = (message) =>
+
+export const savedActivity = (message: ActivityMessageLike): ActivityStep[] =>
   mergeActivity(
     [],
     (message.activity || []).map((data, sequence) => ({ data, sequence })),
   );
-export function activityForReply(message, generation, liveSteps = []) {
+
+export function activityForReply(
+  message: ActivityMessageLike,
+  generation: ActivityGenerationLike | null | undefined,
+  liveSteps: ActivityStep[] = [],
+): ActivityStep[] {
   if (message.activityRef || message.activity?.length) return savedActivity(message);
   if (message.generationId && message.generationId !== generation?.id) return [];
   // The old implementation retained only the most recent generation. Recover
   // that visible stream only when its text AND start time match this exact reply.
-  const start = Date.parse(message.startedAt),
-    generationStart = Date.parse(generation?.startedAt);
+  const start = Date.parse(message.startedAt || "");
+  const generationStart = Date.parse(generation?.startedAt || "");
   let reply = generation?.reply;
   if (typeof reply === "string") {
     try {
@@ -490,12 +663,16 @@ export function activityForReply(message, generation, liveSteps = []) {
       return [];
     }
   }
+  const replyMessage =
+    reply && typeof reply === "object"
+      ? (reply as { message?: unknown }).message
+      : undefined;
   if (
     generation?.status === "completed" &&
     Number.isFinite(start) &&
     Number.isFinite(generationStart) &&
     Math.abs(start - generationStart) < 5000 &&
-    replyText(message) === reply?.message
+    replyText(message) === replyMessage
   )
     return liveSteps;
   return [];
@@ -503,7 +680,7 @@ export function activityForReply(message, generation, liveSteps = []) {
 
 // Status events retain their original text when saved. Translate them here so
 // the same text in a user-authored title stays outside the status translations.
-const englishActivityStatuses = new Map([
+const englishActivityStatuses = new Map<string, string>([
   ["已连接模型，开始思考…", "Connected to the model. Thinking…"],
   ["正在提交回答…", "Submitting the reply…"],
   ["继续执行尚未完成的步骤…", "Continuing the remaining steps…"],
@@ -512,8 +689,17 @@ const englishActivityStatuses = new Map([
   ["部分执行记录超过保存上限，已省略。", "Some activity details were omitted because they exceeded the storage limit."],
 ]);
 
-export function activityFace(step, english = isEnglishUI()) {
-  const face = (kind, busy, done, englishBusy, englishDone) => ({
+export function activityFace(
+  step: Pick<ActivityStep, "kind" | "text" | "tool" | "role" | "subagent">,
+  english = isEnglishUI(),
+): ActivityFaceInfo {
+  const face = (
+    kind: string,
+    busy: string,
+    done: string,
+    englishBusy: string,
+    englishDone: string,
+  ): ActivityFaceInfo => ({
     kind,
     busy: english ? englishBusy : busy,
     done: english ? englishDone : done,
@@ -521,9 +707,9 @@ export function activityFace(step, english = isEnglishUI()) {
   if (step.kind === "thinking")
     return face("thinking", "正在思考", "已思考", "Thinking", "Thought");
   if (step.kind === "status") {
-    let label = step.text;
+    let label = step.text || "";
     if (english) {
-      const pageCount = label?.match(/^正在调整为要求的 (\d+) 页…$/)?.[1];
+      const pageCount = label.match(/^正在调整为要求的 (\d+) 页…$/)?.[1];
       label = pageCount
         ? `Adjusting to the requested ${pageCount} ${pageCount === "1" ? "page" : "pages"}…`
         : englishActivityStatuses.get(label) ?? displayCopy(label);
@@ -563,7 +749,7 @@ export function activityFace(step, english = isEnglishUI()) {
   );
   if (platform) {
     const [, type, action] = platform;
-    const [noun, one, many] = {
+    const typeMap: Record<string, [string, string, string]> = {
       workflows: ["LOOP", "LOOP", "LOOPs"],
       agents: ["角色", "role", "roles"],
       issues: ["需求", "issue", "issues"],
@@ -571,14 +757,16 @@ export function activityFace(step, english = isEnglishUI()) {
       repositories: ["仓库", "repository", "repositories"],
       rules: ["规则", "rule", "rules"],
       skills: ["技能", "skill", "skills"],
-    }[type];
-    const verb = {
+    };
+    const [noun, one, many] = typeMap[type];
+    const verbMap: Record<string, [string, string, string, string]> = {
       list: ["查看", `${noun}${type === "workflows" ? " " : ""}列表`, `Listing ${many}`, `Listed ${many}`],
       get: ["读取", noun, `Reading ${one}`, `Read ${one}`],
       save: ["保存", noun, `Saving ${one}`, `Saved ${one}`],
       clone: ["复制", noun, `Copying ${one}`, `Copied ${one}`],
       publish: ["发布", noun, `Publishing ${one}`, `Published ${one}`],
-    }[action];
+    };
+    const verb = verbMap[action];
     return {
       kind:
         type === "workflows"
@@ -620,7 +808,7 @@ export function activityFace(step, english = isEnglishUI()) {
 }
 
 // Keep the full payload in the expanded record; the row shows only its subject.
-export function activityTarget(step) {
+export function activityTarget(step: ActivityStep): string {
   if (step.kind === "thinking") return thoughtLine(step.text, !step.finishedAt);
   if (step.kind !== "tool" || !step.detail) return "";
   const tool = (step.tool || "").toLowerCase();
@@ -630,11 +818,26 @@ export function activityTarget(step) {
     )
   )
     return "";
-  let detail = step.detail.trim();
-  if (/^[{[]/.test(detail)) {
+  let detail: unknown = step.detail.trim();
+  if (/^[{[]/.test(detail as string)) {
     try {
-      const value = JSON.parse(detail);
-      const args = value.arguments || value;
+      const value = JSON.parse(detail as string) as {
+        arguments?: Record<string, unknown>;
+      } & Record<string, unknown>;
+      const args = (value.arguments || value) as {
+        file_path?: unknown;
+        filePath?: unknown;
+        knowledge_id?: unknown;
+        document_id?: unknown;
+        command?: unknown;
+        cmd?: unknown;
+        query?: unknown;
+        pattern?: unknown;
+        path?: string | { file?: unknown };
+        body?: { name?: unknown; title?: unknown };
+        title?: unknown;
+        sandboxProfileId?: unknown;
+      };
       detail =
         args.file_path ||
         args.filePath ||
@@ -644,7 +847,7 @@ export function activityTarget(step) {
         args.cmd ||
         args.query ||
         args.pattern ||
-        args.path?.file ||
+        (typeof args.path === "object" && args.path ? args.path.file : undefined) ||
         (typeof args.path === "string" ? args.path : "") ||
         args.body?.name ||
         args.body?.title ||
@@ -656,19 +859,20 @@ export function activityTarget(step) {
     }
   }
   if (typeof detail !== "string") return "";
-  detail = detail.split("\n")[0].trim();
+  const subject = detail.split("\n")[0].trim();
   // Docker build progress already carries a display label from the runtime.
-  if (step.tool !== "workspace_docker_build" && /mcp__|agentflow__/.test(detail))
+  if (step.tool !== "workspace_docker_build" && /mcp__|agentflow__/.test(subject))
     return "";
   const kind = activityFace(step).kind;
-  if (["read", "edit"].includes(kind) && !/\s/.test(detail))
-    return detail.split(/[\\/]/).filter(Boolean).at(-1) || detail;
-  return detail;
+  if (["read", "edit"].includes(kind) && !/\s/.test(subject))
+    return subject.split(/[\\/]/).filter(Boolean).at(-1) || subject;
+  return subject;
 }
 
-function replyText(message) {
+function replyText(message: ActivityMessageLike): unknown {
   try {
-    return JSON.parse(message.content).message || message.content;
+    const parsed = JSON.parse(String(message.content || "")) as { message?: unknown };
+    return parsed.message || message.content;
   } catch {
     return message.content;
   }
@@ -676,9 +880,9 @@ function replyText(message) {
 
 // One-line headline of a thought: its latest bold heading, otherwise the
 // newest line while streaming and the opening line once finished.
-export function thoughtLine(text = "", streaming = false) {
+export function thoughtLine(text = "", streaming = false): string {
   const headings = [...text.matchAll(/\*\*([^*\n]{2,80})\*\*/g)];
-  if (headings.length) return headings.at(-1)[1].trim();
+  if (headings.length) return headings.at(-1)![1].trim();
   const lines = text
     .split("\n")
     .map((line) => line.replace(/[*#`>]+/g, "").trim())
