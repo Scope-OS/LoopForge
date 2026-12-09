@@ -147,4 +147,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 
 | Upstream JS Path | Fork TS Path | Last Upstream Commit Reviewed | Notes |
 |---|---|---|---|
-| *(Batch 1 pending)* | | | |
+| `chatbot/src/execution-target.js` | `chatbot/src/execution-target.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 leaf utility; imported via `.js` and extensionless callers |
+| `chatbot/src/local-id.js` | `chatbot/src/local-id.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 leaf utility |
+| `chatbot/src/title-reveal.js` | `chatbot/src/title-reveal.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 leaf utility |
+| `chatbot/src/artifact-autoreveal.js` | `chatbot/src/artifact-autoreveal.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 leaf utility |

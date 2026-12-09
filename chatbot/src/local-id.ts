@@ -6,7 +6,7 @@ let counter = 0;
  * over plain HTTP, so fall back to a timestamp, a counter and a random suffix.
  * These ids only key UI state and must not be used as secrets.
  */
-export function localId(prefix) {
+export function localId(prefix: string): string {
   const uuid =
     typeof globalThis.crypto?.randomUUID === "function"
       ? globalThis.crypto.randomUUID()
