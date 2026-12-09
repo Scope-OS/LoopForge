@@ -2,55 +2,245 @@
 // assistant turn uses the Codex controls: model, approval mode, one resumable
 // session, live progress and draft cards.
 (() => {
+  interface WbPerson {
+    id: string;
+    name: string;
+    title?: string;
+  }
+
+  interface WbArtifact {
+    id: string;
+    title: string;
+    kind: string;
+    format?: string;
+    version?: number;
+    body?: string;
+    summary?: string;
+    url?: string;
+  }
+
+  interface WbLaneNode {
+    id: string;
+    name: string;
+    status: string;
+    agent: string;
+  }
+
+  interface WbLane {
+    id: string;
+    runId?: string;
+    name: string;
+    status: string;
+    nodes: WbLaneNode[];
+  }
+
+  interface WbAttachment {
+    id: string;
+    name: string;
+    mimeType?: string;
+  }
+
+  interface WbMessage {
+    kind: string;
+    id: string;
+    author: string;
+    at: string;
+    body: string;
+    toAi: boolean;
+    aiStatus?: string;
+    aiError?: string;
+    aiProgress?: unknown;
+    aiSessionId?: string;
+    artifactId?: string;
+    issueId?: string;
+    runId?: string;
+    nodeId?: string;
+    nodeName?: string;
+    nodeStatus?: string;
+    resolved?: boolean;
+    workflowName?: string;
+    attachments: WbAttachment[];
+  }
+
+  interface WbSpace {
+    id: string;
+    draft: boolean;
+    title: string;
+    summary?: string;
+    projectId: string;
+    project: string;
+    requirement?: { id: string; number: number; title: string; status: string } | null;
+    pinned: boolean;
+    updatedAt: string;
+    members: string[];
+    lanes: WbLane[];
+    artifacts: WbArtifact[];
+    approvals?: WbMessage[];
+    messages: WbMessage[];
+    pending: number;
+    live: number;
+    loaded: boolean;
+  }
+
+  interface WbActivityLine {
+    kind: string;
+    id?: string;
+    text: string;
+    done?: boolean;
+  }
+
+  interface WbDraftItem {
+    tool: string;
+    saved?: boolean;
+    auto?: boolean;
+    path?: Record<string, unknown>;
+    query?: Record<string, unknown>;
+    body?: Record<string, unknown> & { name?: string; title?: string; description?: string; prompt?: string };
+  }
+
+  type WbPanelView = { type: 'overview' } | { type: 'artifact'; id: string } | { type: 'lane'; id: string };
+  type WbDialog = { type: 'requirement' | 'invite' | 'sop' | 'artifact' };
+
+  interface WbSlots {
+    app: HTMLElement;
+    sidebar: HTMLElement;
+    header: HTMLElement;
+    timeline: HTMLElement;
+    composer: HTMLElement;
+    panel: HTMLElement;
+    dialog: HTMLElement;
+    toast: HTMLElement;
+  }
+
+  interface WbState {
+    spaces: WbSpace[];
+    people: Record<string, WbPerson>;
+    me: string;
+    meName: string;
+    projects: ProjectRecord[];
+    activeId: string;
+    sidebar: boolean;
+    panel: boolean;
+    panelView: WbPanelView;
+    slide: number;
+    booting: boolean;
+    error: string;
+    toast: string;
+    dialog: WbDialog | null;
+    catalog: unknown;
+    model: string;
+    approvalMode: string;
+    query: string;
+    text: string;
+    toAi: boolean;
+    files: WbAttachment[];
+    uploading: boolean;
+    activity: WbActivityLine[];
+    answer: string;
+    generationId: string;
+    knownArts: Record<string, Set<string>>;
+  }
+
+  interface WbRawMessage {
+    kind: string;
+    id: string;
+    userId?: number | string;
+    author?: string;
+    createdAt: string;
+    body?: string;
+    toAi?: boolean;
+    aiStatus?: string;
+    aiError?: string;
+    aiProgress?: unknown;
+    aiSessionId?: string;
+    artifactId?: string;
+    issueId?: string;
+    runId?: string;
+    nodeId?: string;
+    nodeName?: string;
+    nodeStatus?: string;
+    resolved?: boolean;
+    workflowName?: string;
+    attachments?: WbAttachment[];
+  }
+
+  interface WbRawSpace {
+    id: string;
+    title: string;
+    summary?: string;
+    projectId: string;
+    projectName?: string;
+    requirement?: { id: string; number: number; title: string; status: string } | null;
+    pinned?: boolean;
+    updatedAt: string;
+    members?: Array<{ userId: number | string; name?: string; title?: string }>;
+    lanes?: Array<{
+      runId?: string;
+      messageId?: string;
+      workflowName: string;
+      status: string;
+      dispatchError?: string;
+      nodes?: Array<{ id: string; name: string; status: string; agentName?: string; agentId?: string }>;
+    }>;
+    artifacts?: WbArtifact[];
+    pendingApprovals?: number;
+    liveRuns?: number;
+  }
+
   const MODE_KEY = 'agentflow.assistantApprovalMode';
   const MODES = [
     { id: 'confirm', name: '先问我', desc: '执行前先让你确认' },
     { id: 'assisted', name: '帮我批准', desc: 'AI 独立审查并直接放行或拒绝，无需人工确认' },
     { id: 'auto', name: '完全访问', desc: '在你的权限内直接执行' },
   ];
-  const KIND = { doc: '文档', prototype: '页面', api: '接口', diff: '变更', report: '报告', ppt: '幻灯片', browser: '浏览器', file: '文件', sop: 'LOOP' };
-  const STATUS = { backlog: '待规划', todo: '待处理', in_progress: '进行中', in_review: '评审中', blocked: '受阻', done: '已完成', closed: '已关闭', cancelled: '已取消' };
-  const LANE = { queued: '排队', running: '执行中', waiting: '待确认', done: '已完成', failed: '失败' };
-  const NODE = { pending: '待开始', queued: '排队', running: '执行中', waiting_approval: '待确认', succeeded: '已完成', done: '已完成', failed: '失败', skipped: '跳过', cancelled: '已取消' };
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const pid = id => `u:${id || 0}`;
-  const displayName = raw => { const s = String(raw || '').trim(); const m = s.match(/^[^()（）]+[(（]([^()（）]+)[)）]$/); return m ? m[1] : (s || '成员'); };
-  const statusLabel = s => STATUS[s] || s || '';
-  const closed = s => s === 'done' || s === 'closed' || s === 'cancelled';
-  const tone = s => s === 'in_progress' ? 'live' : (s === 'in_review' || s === 'blocked' ? 'wait' : (s === 'done' ? 'done' : (s === 'closed' || s === 'cancelled' ? 'stop' : 'idle')));
-  const timeLabel = at => { const d = new Date(at); if (Number.isNaN(d.getTime())) return ''; const diff = Date.now() - d.getTime(); if (diff < 60000) return '刚刚'; if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前'; if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前'; return (d.getMonth() + 1) + '/' + d.getDate(); };
-  const sessionKey = id => 'lf.space.ai.' + id;
-  const draftKey = id => 'lf.draft.' + id;
+  const KIND: Record<string, string> = { doc: '文档', prototype: '页面', api: '接口', diff: '变更', report: '报告', ppt: '幻灯片', browser: '浏览器', file: '文件', sop: 'LOOP' };
+  const STATUS: Record<string, string> = { backlog: '待规划', todo: '待处理', in_progress: '进行中', in_review: '评审中', blocked: '受阻', done: '已完成', closed: '已关闭', cancelled: '已取消' };
+  const LANE: Record<string, string> = { queued: '排队', running: '执行中', waiting: '待确认', done: '已完成', failed: '失败' };
+  const NODE: Record<string, string> = { pending: '待开始', queued: '排队', running: '执行中', waiting_approval: '待确认', succeeded: '已完成', done: '已完成', failed: '失败', skipped: '跳过', cancelled: '已取消' };
+  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
+  const pid = (id: number | string | undefined) => `u:${id || 0}`;
+  const displayName = (raw: unknown) => { const s = String(raw || '').trim(); const m = s.match(/^[^()（）]+[(（]([^()（）]+)[)）]$/); return m ? m[1] : (s || '成员'); };
+  const statusLabel = (s: string) => STATUS[s] || s || '';
+  const closed = (s: string | undefined) => s === 'done' || s === 'closed' || s === 'cancelled';
+  const tone = (s: string) => s === 'in_progress' ? 'live' : (s === 'in_review' || s === 'blocked' ? 'wait' : (s === 'done' ? 'done' : (s === 'closed' || s === 'cancelled' ? 'stop' : 'idle')));
+  const timeLabel = (at: string) => { const d = new Date(at); if (Number.isNaN(d.getTime())) return ''; const diff = Date.now() - d.getTime(); if (diff < 60000) return '刚刚'; if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前'; if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前'; return (d.getMonth() + 1) + '/' + d.getDate(); };
+  const sessionKey = (id: string) => 'lf.space.ai.' + id;
+  const draftKey = (id: string) => 'lf.draft.' + id;
 
-  async function req(path, init) {
+  async function req<T = unknown>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...init });
     const text = await res.text().catch(() => '');
     if (!res.ok) {
       let detail = text;
-      try { detail = JSON.parse(text).error || text; } catch { /* plain */ }
+      try { detail = (JSON.parse(text) as { error?: string }).error || text; } catch { /* plain */ }
       throw new Error(detail || ('HTTP ' + res.status));
     }
-    return text ? JSON.parse(text) : null;
+    return (text ? JSON.parse(text) : null) as T;
   }
-  const send = (method, path, body) => req(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  const send = <T = unknown>(method: string, path: string, body?: unknown) => req<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 
-  const S = {
+  const savedMode = localStorage.getItem(MODE_KEY) || '';
+  const S: WbState = {
     spaces: [], people: {}, me: 'u:0', meName: '我', projects: [], activeId: '',
     sidebar: true, panel: false, panelView: { type: 'overview' }, slide: 0,
     booting: true, error: '', toast: '', dialog: null, catalog: null,
     model: localStorage.getItem('lf.workbench.model') || '',
-    approvalMode: MODES.some(m => m.id === localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'confirm',
+    approvalMode: MODES.some(m => m.id === savedMode) ? savedMode : 'confirm',
     query: '', text: '', toAi: true, files: [], uploading: false,
     activity: [], answer: '', generationId: '', knownArts: {},
   };
-  let host, slots, timer, composing = false;
+  let host: HTMLElement;
+  let slots: WbSlots;
+  let timer = 0;
+  let toastTimer = 0;
+  let composing = false;
 
-  function space() { return S.spaces.find(s => s.id === S.activeId) || null; }
-  function person(id) { return S.people[id] || { id, name: id === 'ai' ? 'LoopForge AI' : '成员' }; }
-  function projectName(id) { return S.projects.find(p => p.id === id)?.name || ''; }
-  function currentProject() { return (typeof window.currentProject === 'function' && window.currentProject()?.id) || S.projects[0]?.id || ''; }
+  function space(): WbSpace | null { return S.spaces.find(s => s.id === S.activeId) || null; }
+  function person(id: string): WbPerson { return S.people[id] || { id, name: id === 'ai' ? 'LoopForge AI' : '成员' }; }
+  function projectName(id: string): string { return S.projects.find(p => p.id === id)?.name || ''; }
+  function currentProjectId(): string { return (typeof window.currentProject === 'function' && window.currentProject()?.id) || S.projects[0]?.id || ''; }
 
-  function mapMessage(m) {
+  function mapMessage(m: WbRawMessage): WbMessage {
     const author = m.kind === 'ai' ? 'ai' : pid(m.userId);
     if (m.author && m.kind !== 'ai' && !S.people[author]) S.people[author] = { id: author, name: displayName(m.author) };
     return {
@@ -61,9 +251,9 @@
     };
   }
 
-  function applySpace(v, raw) {
+  function applySpace(v: WbRawSpace, raw: WbRawMessage[]): WbSpace {
     (v.members || []).forEach(m => { S.people[pid(m.userId)] = { id: pid(m.userId), name: displayName(m.name), title: m.title || '' }; });
-    const lanes = (v.lanes || []).map(l => ({
+    const lanes: WbLane[] = (v.lanes || []).map(l => ({
       id: 'lane-' + (l.runId || l.messageId), runId: l.runId, name: l.workflowName, status: l.status === 'succeeded' ? 'done' : (l.status === 'failed' || l.status === 'cancelled' || l.dispatchError ? 'failed' : (l.nodes || []).some(n => n.status === 'waiting_approval') || l.status === 'waiting' ? 'waiting' : (l.status === 'pending' || l.status === 'queued' ? 'queued' : 'running')),
       nodes: (l.nodes || []).map(n => ({ id: n.id, name: n.name, status: n.status, agent: n.agentName || n.agentId || '' })),
     }));
@@ -77,23 +267,23 @@
     };
   }
 
-  async function boot() {
+  async function boot(): Promise<void> {
     try {
-      const me = await req('/api/auth/current');
-      const u = me.user || {};
+      const me = await req<{ user?: UserRecord }>('/api/auth/current');
+      const u = me.user || ({} as Partial<UserRecord>);
       S.me = pid(u.id); S.meName = u.chineseName || u.loginName || '我';
       S.people[S.me] = { id: S.me, name: S.meName };
-      S.projects = await req('/api/projects');
+      S.projects = await req<ProjectRecord[]>('/api/projects');
       const lists = await Promise.all(S.projects.slice(0, 20).map(async p => {
-        const items = await req('/api/spaces?projectId=' + encodeURIComponent(p.id)).catch(() => []);
-        return items.map(i => ({ id: i.id, title: i.title, projectId: i.projectId, project: p.name, requirement: i.requirement, pinned: !!i.pinned, updatedAt: i.updatedAt, pending: i.pendingApprovals || 0, live: i.liveRuns || 0, lanes: [], artifacts: [], messages: [], members: [], loaded: false, draft: false }));
+        const items = await req<WbRawSpace[]>('/api/spaces?projectId=' + encodeURIComponent(p.id)).catch(() => [] as WbRawSpace[]);
+        return items.map((i): WbSpace => ({ id: i.id, title: i.title, projectId: i.projectId, project: p.name || '', requirement: i.requirement, pinned: !!i.pinned, updatedAt: i.updatedAt, pending: i.pendingApprovals || 0, live: i.liveRuns || 0, lanes: [], artifacts: [], messages: [], members: [], loaded: false, draft: false }));
       }));
       S.spaces = lists.flat().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
       S.booting = false;
       if (!S.spaces.length) newDraft();
       else { S.activeId = S.spaces[0].id; await openSpace(S.activeId); }
     } catch (err) {
-      S.booting = false; S.error = err.message || String(err);
+      S.booting = false; S.error = (err as Error).message || String(err);
     }
     window.AgentFlowAssistantModels?.load?.().then(cat => {
       if (!S.model) S.model = cat?.default || window.AgentFlowAssistantModels?.DEFAULT || '';
@@ -103,39 +293,39 @@
     schedule();
   }
 
-  async function openSpace(id) {
+  async function openSpace(id: string): Promise<void> {
     const s = S.spaces.find(x => x.id === id);
     if (s?.draft || String(id).startsWith('draft-')) { S.activeId = id; S.text = localStorage.getItem(draftKey(id)) || ''; paint(); return; }
     S.activeId = id;
-    const [v, raw] = await Promise.all([req('/api/spaces/' + id), req('/api/spaces/' + id + '/messages')]);
+    const [v, raw] = await Promise.all([req<WbRawSpace>('/api/spaces/' + id), req<WbRawMessage[]>('/api/spaces/' + id + '/messages')]);
     const loaded = applySpace(v, raw);
     const i = S.spaces.findIndex(x => x.id === id);
     if (i >= 0) S.spaces[i] = loaded; else S.spaces.unshift(loaded);
     S.text = localStorage.getItem(draftKey(id)) || '';
     const known = Object.prototype.hasOwnProperty.call(S.knownArts, id);
-    const prev = S.knownArts[id] || new Set();
+    const prev = S.knownArts[id] || new Set<string>();
     const fresh = known ? loaded.artifacts.filter(a => !prev.has(a.id)).pop() : null;
     S.knownArts[id] = new Set(loaded.artifacts.map(a => a.id));
     paint();
-    if (fresh) showArtifact(fresh.id);
+    if (fresh) await showArtifact(fresh.id);
   }
 
-  function newDraft() {
-    const project = S.projects.find(p => p.id === currentProject()) || S.projects[0];
+  function newDraft(): void {
+    const project = S.projects.find(p => p.id === currentProjectId()) || S.projects[0];
     if (!project) { toast('还没有可访问的项目'); return; }
     let d = S.spaces.find(s => s.draft && s.projectId === project.id);
     if (!d) {
-      d = { id: 'draft-' + Date.now(), draft: true, title: '新会话', projectId: project.id, project: project.name, messages: [], members: [S.me], lanes: [], artifacts: [], updatedAt: new Date().toISOString(), pinned: false, loaded: true };
+      d = { id: 'draft-' + Date.now(), draft: true, title: '新会话', projectId: project.id, project: project.name || '', messages: [], members: [S.me], lanes: [], artifacts: [], pending: 0, live: 0, updatedAt: new Date().toISOString(), pinned: false, loaded: true };
       S.spaces.unshift(d);
     }
     S.activeId = d.id; S.panelView = { type: 'overview' }; S.text = localStorage.getItem(draftKey(d.id)) || '';
     paint();
   }
 
-  function toast(text) { S.toast = text; paintToast(); clearTimeout(toast._t); toast._t = setTimeout(() => { S.toast = ''; paintToast(); }, 3600); }
-  function go(view, id) { if (typeof switchView === 'function') switchView(view); if (view === 'issues' && id && typeof openIssueDetail === 'function') openIssueDetail(id); }
+  function toast(text: string): void { S.toast = text; paintToast(); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { S.toast = ''; paintToast(); }, 3600); }
+  function go(view: string, id?: string): void { if (typeof switchView === 'function') switchView(view); if (view === 'issues' && id && typeof openIssueDetail === 'function') openIssueDetail(id); }
 
-  function paint() {
+  function paint(): void {
     if (!slots) return;
     const s = space();
     slots.app.className = 'app codex' + (S.sidebar ? ' with-sidebar' : '') + (S.panel && s && !s.draft ? ' with-panel' : '');
@@ -148,14 +338,14 @@
     paintComposerChrome();
   }
 
-  function paintSidebar() {
+  function paintSidebar(): void {
     const q = S.query.trim().toLowerCase();
     const list = S.spaces.filter(s => !q || `${s.title} ${s.requirement ? s.requirement.title : ''} ${s.project}`.toLowerCase().includes(q));
-    const groups = [
+    const groups: [string, WbSpace[]][] = ([
       ['置顶', list.filter(s => s.pinned && !closed(s.requirement?.status))],
       ['最近', list.filter(s => !s.pinned && !closed(s.requirement?.status))],
       ['需求已完成', list.filter(s => closed(s.requirement?.status))],
-    ].filter(g => g[1].length);
+    ] as [string, WbSpace[]][]).filter(g => g[1].length);
     slots.sidebar.innerHTML = `
       <div class="sb-top"><span class="sb-heading">会话</span><button class="icon-btn" data-act="sidebar" title="收起侧栏" type="button">${icon('panel')}</button></div>
       <button class="new-space" data-act="new" type="button">${icon('plus')}新会话</button>
@@ -167,11 +357,11 @@
         return `<button type="button" class="sb-item${active}" data-space="${esc(s.id)}"><span class="sb-glyph ${s.requirement ? 'req tone-' + tone(s.requirement.status) : 'chat'}"></span><span class="sb-item-main"><span class="sb-item-title">${esc(s.title)}</span>${meta ? `<span class="sb-item-meta">${esc(meta)}</span>` : ''}</span><span class="sb-item-side">${side}</span></button>`;
       }).join('')}</section>`).join('') || '<p class="sb-empty">没有匹配的会话</p>'}</nav>
       <div class="sb-foot"><button class="sb-link" data-act="classic" type="button" title="之前在 AI 助手里的会话和任务对话">${icon('history')}旧版会话<small>之前的对话</small></button></div>`;
-    const input = slots.sidebar.querySelector('[data-search]');
+    const input = slots.sidebar.querySelector<HTMLInputElement>('[data-search]');
     if (input && document.activeElement !== input) input.value = S.query;
   }
 
-  function paintHeader() {
+  function paintHeader(): void {
     const s = space();
     if (!s || S.booting || S.error) { slots.header.innerHTML = ''; return; }
     const req = s.requirement;
@@ -190,13 +380,13 @@
       </div>`;
   }
 
-  function aiBody(m) {
+  function aiBody(m: { body?: string }): { message: string; drafts: WbDraftItem[] } {
     if (!m.body) return { message: '', drafts: [] };
-    try { const p = JSON.parse(m.body); if (p && typeof p.message === 'string') return { message: p.message, drafts: p.drafts || [] }; } catch { /* text */ }
+    try { const p = JSON.parse(m.body) as { message?: unknown; drafts?: WbDraftItem[] }; if (p && typeof p.message === 'string') return { message: p.message, drafts: p.drafts || [] }; } catch { /* text */ }
     return { message: m.body, drafts: [] };
   }
 
-  function paintTimeline() {
+  function paintTimeline(): void {
     const s = space();
     const near = slots.timeline.scrollHeight - slots.timeline.scrollTop - slots.timeline.clientHeight < 80;
     if (S.booting) { slots.timeline.innerHTML = '<div class="empty-main">正在读取会话…</div>'; return; }
@@ -211,13 +401,13 @@
     if (near) slots.timeline.scrollTop = slots.timeline.scrollHeight;
   }
 
-  function artOf(id) { return space()?.artifacts.find(a => a.id === id); }
-  function rawURL(id) { return '/api/spaces/' + encodeURIComponent(space().id) + '/artifacts/' + encodeURIComponent(id) + '/raw'; }
-  function isImage(format) { return format === 'png' || format === 'jpeg' || format === 'gif' || format === 'webp'; }
-  function scrubPaths(text) {
+  function artOf(id: string): WbArtifact | undefined { return space()?.artifacts.find(a => a.id === id); }
+  function rawURL(id: string): string { return '/api/spaces/' + encodeURIComponent(space()?.id || '') + '/artifacts/' + encodeURIComponent(id) + '/raw'; }
+  function isImage(format: string | undefined): boolean { return format === 'png' || format === 'jpeg' || format === 'gif' || format === 'webp'; }
+  function scrubPaths(text: string): string {
     return String(text || '').replace(/(^|[\s`（(])((?:\/(?:tmp|data|home|var|root|Users|workspace|opt)|~)(?:\/[^\s`'"）)]+)+)/g, '$1（云端路径打不开，产物在旁边打开）');
   }
-  function attachmentHTML(m) {
+  function attachmentHTML(m: WbMessage): string {
     const s = space();
     return (m.attachments || []).map(a => {
       if (s && String(a.mimeType || '').startsWith('image/') && a.mimeType !== 'image/svg+xml') {
@@ -226,14 +416,14 @@
       return `<span class="chip">${esc(a.name)}</span>`;
     }).join('');
   }
-  function eventData(ev) {
+  function eventData(ev: { data?: unknown }): { tool?: string; kind?: string; text?: string; full?: boolean; id?: string } {
     let data = ev && ev.data;
     if (typeof data === 'string') { try { data = JSON.parse(data); } catch { data = { text: data }; } }
-    return data || {};
+    return (data as { tool?: string; kind?: string; text?: string; full?: boolean; id?: string }) || {};
   }
-  function ingestEvents(events) {
-    const activity = [];
-    const open = {};
+  function ingestEvents(events: Array<{ data?: unknown }>): void {
+    const activity: WbActivityLine[] = [];
+    const open: Record<string, WbActivityLine> = {};
     let answer = '';
     events.forEach(ev => {
       const d = eventData(ev);
@@ -241,34 +431,34 @@
       if (tool === 'submit_assistant_reply') return;
       if (d.kind === 'answer' && d.text) answer = d.full ? d.text : answer + d.text;
       else if (d.kind === 'tool') {
-        const line = { kind: 'tool', id: d.id || '', text: d.text || tool || '正在执行' };
+        const line: WbActivityLine = { kind: 'tool', id: d.id || '', text: d.text || tool || '正在执行' };
         if (d.id) open[d.id] = line;
         activity.push(line);
-      } else if (d.kind === 'toolDone' && open[d.id]) open[d.id].done = true;
+      } else if (d.kind === 'toolDone' && d.id && open[d.id]) open[d.id].done = true;
       else if (d.kind === 'status' && d.text) activity.push({ kind: 'status', text: d.text });
     });
     S.activity = activity.slice(-12);
     S.answer = answer;
   }
-  function activityHTML() {
+  function activityHTML(): string {
     const lines = S.activity.map(ev => `<div class="${ev.done ? 'done' : 'on'}">${esc(ev.text || '')}</div>`).join('');
     const answer = S.answer ? (typeof renderMarkdown === 'function' ? renderMarkdown(scrubPaths(S.answer)) : esc(S.answer)) : '';
     return `<div class="cx-activity">${lines || '<div class="on">正在回复…</div>'}</div>${answer ? `<div class="msg-body">${answer}</div>` : ''}`;
   }
-  function liveNode(id) {
+  function liveNode(id: string | undefined): HTMLElement | null {
     if (!id) return null;
-    return [...slots.timeline.querySelectorAll('[data-live]')].find(n => n.dataset.live === id) || null;
+    return [...slots.timeline.querySelectorAll<HTMLElement>('[data-live]')].find(n => n.dataset.live === id) || null;
   }
 
-  function renderMessage(m) {
+  function renderMessage(m: WbMessage): string {
     if (m.kind === 'milestone') return `<div class="cx-quiet">${esc(m.body || '')} · ${esc(timeLabel(m.at))}</div>`;
     if (m.kind === 'decision' || m.kind === 'note') return `<div class="cx-quiet">${esc(person(m.author).name)}：${esc(m.body)} · ${esc(timeLabel(m.at))}</div>`;
     if (m.kind === 'dispatch' || m.kind === 'sop') return `<div class="msg-card"><button class="cx-card" type="button" data-lane="${esc(m.runId || '')}"><b>${esc(m.workflowName || 'LOOP')}</b><small>查看进度</small></button></div>`;
     if (m.kind === 'approval') return `<div class="msg-card"><div class="cx-card${m.resolved ? '' : ' pending'}"><b>${esc(m.nodeName || '待确认')}</b><p>${esc(m.body || '')}</p>${m.resolved ? '<small>已处理</small>' : `<div class="card-actions"><button class="btn btn-primary sm" type="button" data-decide="approve" data-run="${esc(m.runId)}" data-node="${esc(m.nodeId)}">批准</button><button class="btn sm" type="button" data-decide="reject" data-run="${esc(m.runId)}" data-node="${esc(m.nodeId)}">打回</button></div>`}</div></div>`;
     if (m.kind === 'artifact' && m.artifactId) {
-      const a = artOf(m.artifactId) || { id: m.artifactId, title: m.body || '产物', kind: 'file' };
-      if (isImage(a.format)) return `<figure class="cx-figure"><img class="cx-shot" alt="${esc(a.title)}" src="${rawURL(a.id)}"><figcaption><button type="button" data-artifact="${esc(a.id)}">${esc(a.title)}</button></figcaption></figure>`;
-      return `<div class="msg-card"><button class="cx-card" type="button" data-artifact="${esc(m.artifactId)}"><b>${esc(a.title || m.body || '产物')}</b><small>${esc(KIND[a.kind] || '产物')} · ${typeof lfT === 'function' ? lfT('在侧边栏打开', 'Open in sidebar') : '在侧边栏打开'}</small></button></div>`;
+      const a: Partial<WbArtifact> = artOf(m.artifactId) || { id: m.artifactId, title: m.body || '产物', kind: 'file' };
+      if (isImage(a.format)) return `<figure class="cx-figure"><img class="cx-shot" alt="${esc(a.title)}" src="${rawURL(a.id || '')}"><figcaption><button type="button" data-artifact="${esc(a.id)}">${esc(a.title)}</button></figcaption></figure>`;
+      return `<div class="msg-card"><button class="cx-card" type="button" data-artifact="${esc(m.artifactId)}"><b>${esc(a.title || m.body || '产物')}</b><small>${esc((a.kind && KIND[a.kind]) || '产物')} · ${typeof lfT === 'function' ? lfT('在侧边栏打开', 'Open in sidebar') : '在侧边栏打开'}</small></button></div>`;
     }
     if (m.kind === 'progress') return `<div class="cx-quiet${m.nodeStatus === 'failed' ? ' bad' : ''}">${esc(m.body)} · ${esc(timeLabel(m.at))}</div>`;
     if (m.author !== 'ai') {
@@ -286,14 +476,14 @@
     return `<div class="cx-agent"><div class="cx-meta"><span>LoopForge</span>${copy}<time>${esc(timeLabel(m.at))}</time></div>${body}${attachmentHTML(m)}${drafts}</div>`;
   }
 
-  function draftCard(d, index, messageId) {
+  function draftCard(d: WbDraftItem, index: number, messageId: string): string {
     const kind = window.AgentFlowAssistant?.draftLabel?.(d.tool) || d.tool;
-    const title = window.AgentFlowAssistant?.draftTitle?.(d) || d.body?.name || d.body?.title || d.tool;
+    const title = window.AgentFlowAssistant?.draftTitle?.(d as unknown as Record<string, unknown>) || d.body?.name || d.body?.title || d.tool;
     if (d.saved || d.auto) return `<section class="ai-draft ai-draft-auto"><strong>${d.saved ? '已执行' : '待执行'} · ${esc(kind)} · ${esc(title)}</strong></section>`;
     return `<section class="ai-draft"><strong>${esc(kind)} · ${esc(title)}</strong><p>${esc(d.body?.description || d.body?.prompt || '')}</p><button class="button primary small" type="button" data-draft="${index}" data-mid="${esc(messageId)}">确认执行</button></section>`;
   }
 
-  function paintPanel() {
+  function paintPanel(): void {
     const s = space();
     if (!S.panel || !s || s.draft) { slots.panel.innerHTML = ''; return; }
     const view = S.panelView;
@@ -305,9 +495,9 @@
       const lane = s.lanes.find(l => l.runId === view.id || l.id === view.id);
       body = lane ? lanePreview(lane) : '<p class="muted">没有这条 LOOP</p>';
     } else {
-      const req = s.requirement;
+      const reqItem = s.requirement;
       body = `
-        ${req ? `<button class="req-block tone-${tone(req.status)}" type="button" data-issue="${esc(req.id)}"><b>#${esc(req.number)} ${esc(req.title)}</b><em>${esc(statusLabel(req.status))}</em></button>` : `<p class="muted small">还没有关联需求。</p><button class="btn sm" data-act="requirement" type="button">建需求</button>`}
+        ${reqItem ? `<button class="req-block tone-${tone(reqItem.status)}" type="button" data-issue="${esc(reqItem.id)}"><b>#${esc(reqItem.number)} ${esc(reqItem.title)}</b><em>${esc(statusLabel(reqItem.status))}</em></button>` : `<p class="muted small">还没有关联需求。</p><button class="btn sm" data-act="requirement" type="button">建需求</button>`}
         <h5>LOOP <span class="grow"></span></h5>
         ${s.lanes.length ? s.lanes.map(l => `<button class="lane-row" type="button" data-lane="${esc(l.runId || l.id)}"><div class="lr-head"><b>${esc(l.name)}</b><span class="muted">${esc(LANE[l.status] || l.status)}</span></div></button>`).join('') : '<p class="muted small">还没有跑 LOOP。</p><button class="btn sm" data-act="sop" type="button">跑一个 LOOP</button>'}
         <h5>产物</h5>
@@ -319,16 +509,16 @@
     slots.panel.innerHTML = `<div class="panel-head"><b>${title}</b><span class="grow"></span>${view.type !== 'overview' ? `<button class="icon-btn" type="button" data-act="panel-home" title="${typeof lfT === 'function' ? lfT('返回', 'Back') : '返回'}">←</button>` : ''}<button class="icon-btn" type="button" data-act="panel-toggle" title="关闭">×</button></div><div class="panel-body">${body}</div>`;
   }
 
-  function lanePreview(lane) {
+  function lanePreview(lane: WbLane): string {
     const done = lane.nodes.filter(n => n.status === 'succeeded' || n.status === 'done' || n.status === 'skipped').length;
     const pct = lane.nodes.length ? Math.round(done / lane.nodes.length * 100) : (lane.status === 'done' ? 100 : 0);
     return `<h3>${esc(lane.name)}</h3><p class="muted small">${esc(LANE[lane.status] || lane.status)} · ${pct}%</p><div class="cx-bar"><span style="width:${pct}%"></span></div><ul class="lane-nodes">${lane.nodes.map(n => `<li><b>${esc(n.name)}</b> <span class="muted">${esc(NODE[n.status] || n.status)}</span>${n.agent ? ` · ${esc(n.agent)}` : ''}</li>`).join('')}</ul><button class="btn sm" type="button" data-open-run="${esc(lane.runId || '')}">在运行记录里打开</button>`;
   }
 
-  function slidesOf(a) {
+  function slidesOf(a: WbArtifact): Array<{ title: string; body: string }> {
     if (a.format === 'json') {
       try {
-        const parsed = JSON.parse(a.body || '{}');
+        const parsed = JSON.parse(a.body || '{}') as Array<{ title?: string; body?: string; bullets?: string[] }> | { slides?: Array<{ title?: string; body?: string; bullets?: string[] }> };
         const slides = Array.isArray(parsed) ? parsed : parsed.slides;
         if (Array.isArray(slides)) return slides.map(s => ({ title: s.title || '', body: [s.body, ...(s.bullets || [])].filter(Boolean).join('\n') }));
       } catch { /* markdown */ }
@@ -339,7 +529,7 @@
     }).filter(s => s.title || s.body);
   }
 
-  function artifactPreview(a) {
+  function artifactPreview(a: WbArtifact): string {
     const head = `<h3>${esc(a.title)} <small class="muted">v${a.version || 1} · ${esc(KIND[a.kind] || a.kind || '')}</small></h3>`;
     if (isImage(a.format)) return `${head}<img class="cx-shot" alt="${esc(a.title)}" src="${rawURL(a.id)}">`;
     if (a.format === 'html' || a.kind === 'prototype') return `${head}<div class="live-frame"><iframe sandbox="allow-scripts allow-forms" src="${rawURL(a.id)}" title="${esc(a.title)}"></iframe></div>`;
@@ -365,32 +555,33 @@
     return `${head}<div class="md">${md}</div>`;
   }
 
-  function paintDialog() {
+  function paintDialog(): void {
     const d = S.dialog;
     if (!d) { slots.dialog.innerHTML = ''; return; }
     const s = space();
+    if (!s) { slots.dialog.innerHTML = ''; return; }
     if (d.type === 'requirement') {
       slots.dialog.innerHTML = modal('建需求', '写清楚要做什么，之后跑的 LOOP 都挂在这个需求下', `
-        <label class="field">标题<input data-field="title" value="${esc(s?.title === '新会话' ? '' : s?.title || '')}"></label>
-        <label class="field">描述<textarea data-field="description" rows="5">${esc(s?.summary || '')}</textarea></label>
+        <label class="field">标题<input data-field="title" value="${esc(s.title === '新会话' ? '' : s.title || '')}"></label>
+        <label class="field">描述<textarea data-field="description" rows="5">${esc(s.summary || '')}</textarea></label>
         <label class="field">优先级<select data-field="priority"><option value="medium">中</option><option value="high">高</option><option value="urgent">紧急</option><option value="low">低</option></select></label>
         <div class="modal-foot"><button class="btn" type="button" data-act="close">取消</button><button class="btn btn-primary" type="button" data-act="save-req">创建</button></div>`);
     } else if (d.type === 'invite') {
       slots.dialog.innerHTML = modal('邀请成员', '从项目里选一个人', `<div data-roster>正在读取…</div><div class="modal-foot"><button class="btn" type="button" data-act="close">关闭</button></div>`);
-      req('/api/spaces/' + s.id + '/members').then(r => {
+      req<{ roster?: Array<{ userId: number | string; name: string }> }>('/api/spaces/' + s.id + '/members').then(r => {
         const box = slots.dialog.querySelector('[data-roster]');
         if (!box) return;
         const have = new Set(s.members);
         box.innerHTML = (r.roster || []).filter(u => !have.has(pid(u.userId))).map(u => `<button class="btn block" type="button" data-invite="${u.userId}">${esc(u.name)}</button>`).join('') || '<p class="muted">没有可邀请的人</p>';
-      }).catch(err => { const box = slots.dialog.querySelector('[data-roster]'); if (box) box.textContent = err.message; });
+      }).catch((err: Error) => { const box = slots.dialog.querySelector('[data-roster]'); if (box) box.textContent = err.message; });
     } else if (d.type === 'sop') {
       slots.dialog.innerHTML = modal('跑 LOOP', '选择已发布的流程', `<div data-catalog>正在读取…</div><div class="modal-foot"><button class="btn" type="button" data-act="close">取消</button><button class="btn btn-primary" type="button" data-act="save-sop">启动</button></div>`);
-      req('/api/spaces/' + s.id + '/catalog').then(c => {
+      req<{ workflows?: Array<{ id: string; name: string; nodes?: number }> }>('/api/spaces/' + s.id + '/catalog').then(c => {
         S.catalog = c;
         const box = slots.dialog.querySelector('[data-catalog]');
         if (!box) return;
         box.innerHTML = (c.workflows || []).map(w => `<label class="check-row"><input type="checkbox" value="${esc(w.id)}"> <b>${esc(w.name)}</b> <small class="muted">${w.nodes || 0} 个步骤</small></label>`).join('') || '<p class="muted">这个项目还没有 LOOP</p>';
-      }).catch(err => { const box = slots.dialog.querySelector('[data-catalog]'); if (box) box.textContent = err.message; });
+      }).catch((err: Error) => { const box = slots.dialog.querySelector('[data-catalog]'); if (box) box.textContent = err.message; });
     } else if (d.type === 'artifact') {
       slots.dialog.innerHTML = modal('新建产物', '', `
         <label class="field">标题<input data-field="title"></label>
@@ -400,15 +591,15 @@
     }
   }
 
-  function modal(title, sub, body) {
+  function modal(title: string, sub: string, body: string): string {
     return `<div class="modal-backdrop"><div class="modal" role="dialog"><div class="modal-head"><div><h3>${esc(title)}</h3>${sub ? `<p class="muted small">${esc(sub)}</p>` : ''}</div><button class="icon-btn" type="button" data-act="close">×</button></div><div class="modal-body">${body}</div></div></div>`;
   }
 
-  function paintToast() {
+  function paintToast(): void {
     slots.toast.innerHTML = S.toast ? `<div class="toast">${esc(S.toast)}</div>` : '';
   }
 
-  function paintComposerChrome() {
+  function paintComposerChrome(): void {
     const bar = slots.composer.querySelector('.composer-bar');
     if (!bar) return;
     const mode = MODES.find(m => m.id === S.approvalMode) || MODES[0];
@@ -418,7 +609,7 @@
     const label = bar.querySelector('[data-mode-label]');
     if (label) label.textContent = mode.name;
     const running = !!space()?.messages?.some(m => m.aiStatus === 'running');
-    const sendBtn = bar.querySelector('[data-act="send"],[data-act="stop"]');
+    const sendBtn = bar.querySelector<HTMLButtonElement>('[data-act="send"],[data-act="stop"]');
     if (sendBtn) {
       sendBtn.dataset.act = running ? 'stop' : 'send';
       sendBtn.textContent = running ? '■' : '↑';
@@ -432,7 +623,7 @@
     if (t) t.innerHTML = S.toAi ? '✦ AI 回复' : '仅成员';
   }
 
-  function buildComposer() {
+  function buildComposer(): void {
     slots.composer.innerHTML = `
       <div class="composer-wrap"><div class="composer">
         <div class="wb-files" hidden></div>
@@ -455,24 +646,28 @@
         </div>
       </div><p class="composer-hint">页面、图片和 PPT 会在右侧打开</p></div>`;
     const ta = slots.composer.querySelector('textarea');
+    if (!ta) return;
     ta.addEventListener('compositionstart', () => { composing = true; });
     ta.addEventListener('compositionend', () => { composing = false; });
     ta.addEventListener('input', () => { S.text = ta.value; const s = space(); if (s) localStorage.setItem(draftKey(s.id), ta.value); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 220) + 'px'; });
     ta.addEventListener('keydown', e => {
       if (composing || e.isComposing) return;
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); }
     });
     ta.addEventListener('paste', e => {
       const files = [...(e.clipboardData?.files || [])];
       if (!files.length) return;
       e.preventDefault();
-      addFiles(files);
+      void addFiles(files);
     });
-    slots.composer.querySelector('[data-mode-toggle]').onclick = e => { e.stopPropagation(); paintModeMenu(); };
-    slots.composer.querySelector('[data-model-toggle]').onclick = e => {
+    const modeToggle = slots.composer.querySelector<HTMLElement>('[data-mode-toggle]');
+    if (modeToggle) modeToggle.onclick = e => { e.stopPropagation(); paintModeMenu(); };
+    const modelToggle = slots.composer.querySelector<HTMLElement>('[data-model-toggle]');
+    if (modelToggle) modelToggle.onclick = e => {
       e.stopPropagation();
-      const menu = slots.composer.querySelector('.ai-model-menu:not(.ai-mode-menu)');
-      const open = menu.hidden;
+      const menu = slots.composer.querySelector<HTMLElement>('.ai-model-menu:not(.ai-mode-menu)');
+      if (!menu) return;
+      const open = Boolean(menu.hidden);
       closeMenus();
       if (open && window.AgentFlowAssistantModels?.renderList) {
         window.AgentFlowAssistantModels.renderList(menu, S.model, id => { S.model = id; localStorage.setItem('lf.workbench.model', id); closeMenus(); paintComposerChrome(); });
@@ -481,31 +676,33 @@
     };
   }
 
-  function paintModeMenu() {
-    const menu = slots.composer.querySelector('.ai-mode-menu');
-    const open = menu.hidden;
+  function paintModeMenu(): void {
+    const menu = slots.composer.querySelector<HTMLElement>('.ai-mode-menu');
+    if (!menu) return;
+    const open = Boolean(menu.hidden);
     closeMenus();
     if (!open) return;
     menu.hidden = false;
     menu.innerHTML = MODES.map(m => `<button type="button" class="ai-model-option ai-mode-option${m.id === S.approvalMode ? ' is-active' : ''}" data-mode="${m.id}"><span class="ai-mode-copy"><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></span></button>`).join('');
   }
-  function closeMenus() { slots?.composer?.querySelectorAll('.ai-model-menu').forEach(m => { m.hidden = true; }); }
+  function closeMenus(): void { slots?.composer?.querySelectorAll<HTMLElement>('.ai-model-menu').forEach(m => { m.hidden = true; }); }
 
-  async function submit(text, opts) {
+  async function submit(text?: string, opts?: { steered?: boolean; toAi?: boolean }): Promise<void> {
     const s = space();
-    const body = (text ?? slots.composer.querySelector('textarea').value).trim();
+    const ta = slots.composer.querySelector('textarea');
+    const body = (text ?? ta?.value ?? '').trim();
     if (!s || (!body && !S.files.length) || S.uploading) return;
     if (!opts?.steered && !s.draft && s.messages.some(m => m.aiStatus === 'running')) { await steer(body); return; }
     if (body.startsWith('/建需求')) { S.dialog = { type: 'requirement' }; paintDialog(); return; }
     if (body.startsWith('/跑') || body === '/loop' || body === '/sop') { if (s.draft) await promote(s, '跑 LOOP'); S.dialog = { type: 'sop' }; paintDialog(); return; }
     const toAi = opts?.toAi ?? (S.toAi || /@AI/i.test(body));
-    slots.composer.querySelector('textarea').value = '';
+    if (ta) ta.value = '';
     S.text = '';
-    if (s) localStorage.removeItem(draftKey(s.id));
+    localStorage.removeItem(draftKey(s.id));
     try {
       const id = s.draft ? await promote(s, body.slice(0, 36) || '新会话') : s.id;
       const target = S.spaces.find(x => x.id === id);
-      const posted = await send('POST', '/api/spaces/' + id + '/messages', {
+      const posted = await send<{ reply?: { aiSessionId?: string } }>('POST', '/api/spaces/' + id + '/messages', {
         body, toAi, model: S.model, approvalMode: S.approvalMode,
         aiSessionId: localStorage.getItem(sessionKey(id)) || '',
         attachments: S.files.map(f => ({ id: f.id })),
@@ -515,22 +712,22 @@
       await openSpace(id);
       refreshActive().catch(() => {});
       if (target) schedule();
-    } catch (err) { toast(err.message || '没有发出去'); }
+    } catch (err) { toast((err as Error).message || '没有发出去'); }
   }
 
-  async function stopTurn(quiet) {
+  async function stopTurn(quiet?: boolean): Promise<boolean> {
     const s = space();
     const live = s?.messages.find(m => m.aiStatus === 'running' && m.aiSessionId);
-    if (!live || !S.generationId) { if (!quiet) toast('这一轮还没开始，稍后再停'); return false; }
+    if (!live?.aiSessionId || !S.generationId) { if (!quiet) toast('这一轮还没开始，稍后再停'); return false; }
     await send('POST', '/api/assistant/sessions/' + encodeURIComponent(live.aiSessionId) + '/generation/cancel?generationId=' + encodeURIComponent(S.generationId));
     return true;
   }
 
-  async function steer(text) {
+  async function steer(text: string): Promise<void> {
     try { await stopTurn(true); } catch { /* already finished */ }
     const start = Date.now();
     while (Date.now() - start < 8000) {
-      await new Promise(r => setTimeout(r, 400));
+      await new Promise(r => window.setTimeout(r, 400));
       const s = space();
       if (!s) return;
       await openSpace(s.id);
@@ -539,22 +736,22 @@
     await submit(text, { steered: true, toAi: true });
   }
 
-  async function promote(draft, title) {
-    const created = await send('POST', '/api/spaces', { projectId: draft.projectId, title: title.slice(0, 80), summary: '', creatorTitle: '' });
+  async function promote(draft: WbSpace, title: string): Promise<string> {
+    const created = await send<{ id: string }>('POST', '/api/spaces', { projectId: draft.projectId, title: title.slice(0, 80), summary: '', creatorTitle: '' });
     S.spaces = S.spaces.filter(s => s.id !== draft.id);
     S.activeId = created.id;
     return created.id;
   }
 
-  async function refreshActive() {
+  async function refreshActive(): Promise<void> {
     const s = space();
     if (!s || s.draft) return;
     const ai = s.messages.find(m => m.aiStatus === 'running' && m.aiSessionId);
     const laneLive = s.lanes.some(l => l.status === 'running' || l.status === 'waiting' || l.status === 'queued');
     if (!ai && !laneLive) return;
-    if (ai) {
+    if (ai?.aiSessionId) {
       try {
-        const job = await req('/api/assistant/sessions/' + encodeURIComponent(ai.aiSessionId) + '/generation');
+        const job = await req<{ id?: string; status?: string; events?: Array<{ data?: unknown }> }>('/api/assistant/sessions/' + encodeURIComponent(ai.aiSessionId) + '/generation');
         S.generationId = job.id || S.generationId;
         if (job.status && job.status !== 'running') {
           S.activity = []; S.answer = ''; S.generationId = '';
@@ -565,8 +762,8 @@
         ingestEvents(job.events || []);
       } catch { /* the space reload below still shows new artifacts */ }
     }
-    const view = await req('/api/spaces/' + s.id).catch(() => null);
-    const prev = S.knownArts[s.id] || new Set();
+    const view = await req<WbRawSpace | null>('/api/spaces/' + s.id).catch(() => null);
+    const prev = S.knownArts[s.id] || new Set<string>();
     const fresh = (view?.artifacts || []).some(a => !prev.has(a.id));
     if (laneLive || fresh || (ai && !liveNode(ai.aiSessionId))) await openSpace(s.id);
     const node = liveNode(ai?.aiSessionId);
@@ -574,31 +771,31 @@
     paintComposerChrome();
   }
 
-  function schedule() {
+  function schedule(): void {
     clearInterval(timer);
-    timer = setInterval(() => { refreshActive().catch(() => {}); }, 2000);
+    timer = window.setInterval(() => { refreshActive().catch(() => {}); }, 2000);
   }
 
-  async function confirmDraft(messageId, index) {
+  async function confirmDraft(messageId: string, index: number): Promise<void> {
     const s = space();
     const m = s?.messages.find(x => x.id === messageId);
     const d = m && aiBody(m).drafts[index];
     if (!d) return;
     if (!(await afConfirm({ title: '执行平台操作', message: '将通过平台接口执行 ' + d.tool + '。', confirmText: '执行' }))) return;
     try {
-      const args = {};
+      const args: Record<string, unknown> = {};
       if (d.path && Object.keys(d.path).length) args.path = d.path;
       if (d.query && Object.keys(d.query).length) args.query = d.query;
       if (d.body !== undefined && d.body !== null) args.body = d.body;
-      const res = await send('POST', '/mcp', { jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: d.tool, arguments: args } });
+      const res = await send<{ error?: { message?: string }; result?: { isError?: boolean; content?: Array<{ text?: string }> } }>('POST', '/mcp', { jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: d.tool, arguments: args } });
       if (res.error || res.result?.isError) throw new Error(res.error?.message || res.result?.content?.[0]?.text || '提交失败');
       toast('已执行');
       await submit('已确认刚才的草稿，请继续下一步。如果计划已完成，直接总结，不要再提交新草稿。', { toAi: true });
-    } catch (err) { toast(err.message || '执行失败'); }
+    } catch (err) { toast((err as Error).message || '执行失败'); }
   }
 
-  function icon(name) {
-    const paths = {
+  function icon(name: string): string {
+    const paths: Record<string, string> = {
       plus: '<path d="M12 5v14M5 12h14"/>',
       search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
       panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
@@ -611,10 +808,10 @@
     return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name] || ''}</svg>`;
   }
 
-  async function showArtifact(id) {
+  async function showArtifact(id: string): Promise<void> {
     const s = space();
     if (!s || !id) return;
-    const a = await req('/api/spaces/' + s.id + '/artifacts/' + id);
+    const a = await req<WbArtifact>('/api/spaces/' + s.id + '/artifacts/' + id);
     const i = s.artifacts.findIndex(x => x.id === id);
     if (i >= 0) s.artifacts[i] = a; else s.artifacts.push(a);
     S.panel = true; S.panelView = { type: 'artifact', id }; S.slide = 0;
@@ -622,7 +819,7 @@
   }
 
   let renaming = false;
-  function beginRename(node) {
+  function beginRename(node: Element | null): void {
     const s = space();
     if (!s || s.draft || !node || node.querySelector('input')) return;
     const input = document.createElement('input');
@@ -639,18 +836,19 @@
       try {
         if (title && title !== s.title) await send('PATCH', '/api/spaces/' + s.id, { title });
         await openSpace(s.id);
-      } catch (err) { toast(err.message); paintHeader(); }
+      } catch (err) { toast((err as Error).message); paintHeader(); }
       renaming = false;
     };
     input.addEventListener('keydown', ev => {
       if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); }
       if (ev.key === 'Escape') { renaming = true; paintHeader(); renaming = false; }
     });
-    input.addEventListener('blur', () => { if (!renaming) save(); });
+    input.addEventListener('blur', () => { if (!renaming) void save(); });
   }
 
-  function onClick(e) {
-    const copyBtn = e.target.closest('.md-code-copy,.cx-copy');
+  function onClick(e: Event): void {
+    const target = e.target as Element | null;
+    const copyBtn = target?.closest?.<HTMLElement>('.md-code-copy,.cx-copy');
     if (copyBtn && host.contains(copyBtn)) {
       const text = copyBtn.classList.contains('md-code-copy')
         ? (copyBtn.closest('.md-code-block')?.querySelector('code')?.textContent || '')
@@ -658,88 +856,99 @@
       navigator.clipboard.writeText(text).then(() => toast('已复制')).catch(() => toast('没有复制成功'));
       return;
     }
-    const slide = e.target.closest('[data-slide]');
+    const slide = target?.closest?.<HTMLElement>('[data-slide]');
     if (slide && host.contains(slide)) { S.slide = Number(slide.dataset.slide); paintPanel(); return; }
-    const t = e.target.closest('[data-act],[data-space],[data-prompt],[data-mode],[data-decide],[data-draft],[data-lane],[data-artifact],[data-issue],[data-invite],[data-open-run]');
+    const t = target?.closest?.<HTMLElement>('[data-act],[data-space],[data-prompt],[data-mode],[data-decide],[data-draft],[data-lane],[data-artifact],[data-issue],[data-invite],[data-open-run]');
     if (!t || !host.contains(t)) return;
-    if (t.dataset.space) { S.panelView = { type: 'overview' }; openSpace(t.dataset.space).catch(err => toast(err.message)); return; }
+    if (t.dataset.space) { S.panelView = { type: 'overview' }; openSpace(t.dataset.space).catch((err: Error) => toast(err.message)); return; }
     if (t.dataset.prompt !== undefined) {
       const text = ['帮我做一个能在侧边栏打开的页面 demo', '做一页产品介绍 PPT', '跑一个 LOOP，并在旁边看进度', '先帮我把这件事理清楚'][Number(t.dataset.prompt)];
       if (!text) return;
-      if (t.dataset.prompt === '2') { const s = space(); const run = async () => { if (s?.draft) await promote(s, '跑 LOOP'); S.dialog = { type: 'sop' }; paintDialog(); }; run().catch(err => toast(err.message)); return; }
-      S.toAi = true; submit(text); return;
+      if (t.dataset.prompt === '2') { const s = space(); const run = async () => { if (s?.draft) await promote(s, '跑 LOOP'); S.dialog = { type: 'sop' }; paintDialog(); }; run().catch((err: Error) => toast(err.message)); return; }
+      S.toAi = true; void submit(text); return;
     }
     if (t.dataset.mode) { S.approvalMode = t.dataset.mode; localStorage.setItem(MODE_KEY, S.approvalMode); closeMenus(); paintComposerChrome(); return; }
-    if (t.dataset.decide) { const decide = async () => { const reason = t.dataset.decide === 'reject' ? await afPrompt({ title: '打回', label: '打回原因', multiline: true, confirmText: '打回' }) : ''; if (t.dataset.decide === 'reject' && reason === null) return; await send('POST', '/api/spaces/' + space().id + '/decisions', { runId: t.dataset.run, nodeId: t.dataset.node, action: t.dataset.decide, reason: reason || '' }); await openSpace(space().id); }; decide().catch(err => toast(err.message)); return; }
-    if (t.dataset.draft !== undefined) { confirmDraft(t.dataset.mid, Number(t.dataset.draft)); return; }
+    if (t.dataset.decide) {
+      const s = space(); if (!s) return;
+      const decide = async () => {
+        const reason = t.dataset.decide === 'reject' ? await afPrompt({ title: '打回', label: '打回原因', multiline: true, confirmText: '打回' }) : '';
+        if (t.dataset.decide === 'reject' && reason === null) return;
+        await send('POST', '/api/spaces/' + s.id + '/decisions', { runId: t.dataset.run, nodeId: t.dataset.node, action: t.dataset.decide, reason: reason || '' });
+        await openSpace(s.id);
+      };
+      decide().catch((err: Error) => toast(err.message)); return;
+    }
+    if (t.dataset.draft !== undefined && t.dataset.mid) { void confirmDraft(t.dataset.mid, Number(t.dataset.draft)); return; }
     if (t.dataset.lane) { S.panel = true; S.panelView = { type: 'lane', id: t.dataset.lane }; paint(); return; }
-    if (t.dataset.artifact) { showArtifact(t.dataset.artifact).catch(err => toast(err.message)); return; }
+    if (t.dataset.artifact) { showArtifact(t.dataset.artifact).catch((err: Error) => toast(err.message)); return; }
     if (t.dataset.issue) { go('issues', t.dataset.issue); return; }
-    if (t.dataset.invite) { send('POST', '/api/spaces/' + space().id + '/members', { userId: Number(t.dataset.invite), title: '' }).then(() => { S.dialog = null; return openSpace(space().id); }).catch(err => toast(err.message)); return; }
+    if (t.dataset.invite) { const s = space(); if (!s) return; send('POST', '/api/spaces/' + s.id + '/members', { userId: Number(t.dataset.invite), title: '' }).then(() => { S.dialog = null; return openSpace(s.id); }).catch((err: Error) => toast(err.message)); return; }
     if (t.dataset.openRun) { if (typeof openRunFromId === 'function') openRunFromId(t.dataset.openRun, { forceRuns: true }); else go('runs'); return; }
     const act = t.dataset.act;
     if (act === 'sidebar') { S.sidebar = !S.sidebar; paint(); }
     else if (act === 'new') newDraft();
     else if (act === 'classic') { localStorage.setItem('agentflow.chat.classic', '1'); location.reload(); }
-    else if (act === 'pin') { const s = space(); send('PATCH', '/api/spaces/' + s.id, { pinned: !s.pinned }).then(() => openSpace(s.id)).catch(err => toast(err.message)); }
+    else if (act === 'pin') { const s = space(); if (!s) return; send('PATCH', '/api/spaces/' + s.id, { pinned: !s.pinned }).then(() => openSpace(s.id)).catch((err: Error) => toast(err.message)); }
     else if (act === 'rename') beginRename(t);
-    else if (act === 'stop') stopTurn().then(ok => { if (ok) toast('已停止'); }).catch(err => toast(err.message));
+    else if (act === 'stop') stopTurn().then(ok => { if (ok) toast('已停止'); }).catch((err: Error) => toast(err.message));
     else if (act === 'progress') { const s = space(); const lane = s?.lanes.find(l => l.status === 'running' || l.status === 'waiting' || l.status === 'queued') || s?.lanes[0]; S.panel = true; S.panelView = lane ? { type: 'lane', id: lane.runId || lane.id } : { type: 'overview' }; paint(); }
     else if (act === 'panel' || act === 'panel-home') { S.panel = true; S.panelView = { type: 'overview' }; paint(); }
     else if (act === 'panel-toggle') { S.panel = !S.panel; paint(); }
     else if (act === 'requirement') { S.dialog = { type: 'requirement' }; paintDialog(); }
     else if (act === 'invite') { S.dialog = { type: 'invite' }; paintDialog(); }
-    else if (act === 'sop') { const s = space(); const run = async () => { if (s?.draft) await promote(s, '跑 LOOP'); S.dialog = { type: 'sop' }; paintDialog(); }; run().catch(err => toast(err.message)); }
+    else if (act === 'sop') { const s = space(); const run = async () => { if (s?.draft) await promote(s, '跑 LOOP'); S.dialog = { type: 'sop' }; paintDialog(); }; run().catch((err: Error) => toast(err.message)); }
     else if (act === 'close') { S.dialog = null; paintDialog(); }
-    else if (act === 'file') slots.composer.querySelector('.wb-file').click();
-    else if (act === 'mention') { const ta = slots.composer.querySelector('textarea'); ta.value += (ta.value && !ta.value.endsWith(' ') ? ' ' : '') + '@'; ta.focus(); S.text = ta.value; }
+    else if (act === 'file') slots.composer.querySelector<HTMLInputElement>('.wb-file')?.click();
+    else if (act === 'mention') { const ta = slots.composer.querySelector('textarea'); if (ta) { ta.value += (ta.value && !ta.value.endsWith(' ') ? ' ' : '') + '@'; ta.focus(); S.text = ta.value; } }
     else if (act === 'target') { S.toAi = !S.toAi; paintComposerChrome(); }
-    else if (act === 'send') submit();
-    else if (act === 'save-req') saveRequirement();
-    else if (act === 'save-sop') saveSop();
-    else if (act === 'save-art') saveArtifact();
+    else if (act === 'send') void submit();
+    else if (act === 'save-req') void saveRequirement();
+    else if (act === 'save-sop') void saveSop();
+    else if (act === 'save-art') void saveArtifact();
   }
 
-  async function saveRequirement() {
-    const s = space();
-    const title = slots.dialog.querySelector('[data-field="title"]').value.trim();
-    const description = slots.dialog.querySelector('[data-field="description"]').value.trim();
-    const priority = slots.dialog.querySelector('[data-field="priority"]').value;
-    if (!title) return toast('写一个标题');
+  async function saveRequirement(): Promise<void> {
+    const s = space();if (!s) return;
+    const title = slots.dialog.querySelector<HTMLInputElement>('[data-field="title"]')?.value.trim() || '';
+    const description = slots.dialog.querySelector<HTMLTextAreaElement>('[data-field="description"]')?.value.trim() || '';
+    const priority = slots.dialog.querySelector<HTMLSelectElement>('[data-field="priority"]')?.value || 'medium';
+    if (!title) { toast('写一个标题'); return; }
     try {
       const id = s.draft ? await promote(s, title) : s.id;
       await send('POST', '/api/spaces/' + id + '/requirement', { title, description, priority });
       S.dialog = null;
       await openSpace(id);
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast((err as Error).message); }
   }
-  async function saveSop() {
-    const ids = [...slots.dialog.querySelectorAll('input:checked')].map(el => el.value);
-    if (!ids.length) return toast('先选一个 LOOP');
+  async function saveSop(): Promise<void> {
+    const s = space();if (!s) return;
+    const ids = [...slots.dialog.querySelectorAll<HTMLInputElement>('input:checked')].map(el => el.value);
+    if (!ids.length) { toast('先选一个 LOOP'); return; }
     try {
-      const r = await send('POST', '/api/spaces/' + space().id + '/sops', { workflowIds: ids, inputs: [] });
+      const r = await send<{ dispatchError?: string }>('POST', '/api/spaces/' + s.id + '/sops', { workflowIds: ids, inputs: [] });
       S.dialog = null;
       S.panel = true;
       S.panelView = { type: 'overview' };
       if (r?.dispatchError) toast(r.dispatchError);
-      await openSpace(space().id);
+      await openSpace(s.id);
       const lane = space()?.lanes.find(l => l.status === 'running' || l.status === 'queued' || l.status === 'waiting') || space()?.lanes.at(-1);
       if (lane) { S.panel = true; S.panelView = { type: 'lane', id: lane.runId || lane.id }; paint(); }
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast((err as Error).message); }
   }
-  async function saveArtifact() {
-    const title = slots.dialog.querySelector('[data-field="title"]').value.trim();
-    const kind = slots.dialog.querySelector('[data-field="kind"]').value;
-    const body = slots.dialog.querySelector('[data-field="body"]').value;
-    if (!title) return toast('写一个标题');
+  async function saveArtifact(): Promise<void> {
+    const s = space();if (!s) return;
+    const title = slots.dialog.querySelector<HTMLInputElement>('[data-field="title"]')?.value.trim() || '';
+    const kind = slots.dialog.querySelector<HTMLSelectElement>('[data-field="kind"]')?.value || 'doc';
+    const body = slots.dialog.querySelector<HTMLTextAreaElement>('[data-field="body"]')?.value || '';
+    if (!title) { toast('写一个标题'); return; }
     try {
-      await send('POST', '/api/spaces/' + space().id + '/artifacts', { kind, title, body, format: 'markdown', announce: true });
+      await send('POST', '/api/spaces/' + s.id + '/artifacts', { kind, title, body, format: 'markdown', announce: true });
       S.dialog = null;
-      await openSpace(space().id);
-    } catch (err) { toast(err.message); }
+      await openSpace(s.id);
+    } catch (err) { toast((err as Error).message); }
   }
 
-  async function addFiles(list) {
+  async function addFiles(list: File[]): Promise<void> {
     const s = space();
     if (!s) return;
     S.uploading = true;
@@ -750,39 +959,43 @@
         form.append('file', file, file.name || 'image.png');
         const res = await fetch('/api/assistant/attachments', { method: 'POST', credentials: 'include', body: form });
         const text = await res.text();
-        if (!res.ok) throw new Error((JSON.parse(text).error) || '上传失败');
-        S.files.push(JSON.parse(text));
+        if (!res.ok) throw new Error(((JSON.parse(text) as { error?: string }).error) || '上传失败');
+        S.files.push(JSON.parse(text) as WbAttachment);
       }
-      const box = slots.composer.querySelector('.wb-files');
-      box.hidden = !S.files.length;
-      box.innerHTML = S.files.map(f => `<span class="chip">${esc(f.name)}</span>`).join('');
-    } catch (err) { toast(err.message); }
+      const box = slots.composer.querySelector<HTMLElement>('.wb-files');
+      if (box) {
+        box.hidden = !S.files.length;
+        box.innerHTML = S.files.map(f => `<span class="chip">${esc(f.name)}</span>`).join('');
+      }
+    } catch (err) { toast((err as Error).message); }
     finally { S.uploading = false; }
   }
 
-  function mount(el) {
+  function mount(el: HTMLElement): void {
     host = el;
     host.innerHTML = '<div class="app codex embedded with-sidebar" data-app><aside class="sidebar" data-sidebar></aside><main class="main"><header class="space-header" data-header></header><div class="timeline" data-timeline></div><div data-composer></div></main><aside class="panel" data-panel></aside></div><div data-dialog></div><div data-toast></div>';
     slots = {
-      app: host.querySelector('[data-app]'), sidebar: host.querySelector('[data-sidebar]'), header: host.querySelector('[data-header]'),
-      timeline: host.querySelector('[data-timeline]'), composer: host.querySelector('[data-composer]'), panel: host.querySelector('[data-panel]'),
-      dialog: host.querySelector('[data-dialog]'), toast: host.querySelector('[data-toast]'),
+      app: host.querySelector<HTMLElement>('[data-app]')!, sidebar: host.querySelector<HTMLElement>('[data-sidebar]')!, header: host.querySelector<HTMLElement>('[data-header]')!,
+      timeline: host.querySelector<HTMLElement>('[data-timeline]')!, composer: host.querySelector<HTMLElement>('[data-composer]')!, panel: host.querySelector<HTMLElement>('[data-panel]')!,
+      dialog: host.querySelector<HTMLElement>('[data-dialog]')!, toast: host.querySelector<HTMLElement>('[data-toast]')!,
     };
     buildComposer();
     host.addEventListener('click', onClick);
     host.addEventListener('input', e => {
-      if (!e.target.matches('[data-search]')) return;
-      S.query = e.target.value;
-      const pos = e.target.selectionStart;
+      const target = e.target as HTMLInputElement | null;
+      if (!target?.matches?.('[data-search]')) return;
+      S.query = target.value;
+      const pos = target.selectionStart;
       paintSidebar();
-      const again = slots.sidebar.querySelector('[data-search]');
-      again.focus();
-      again.setSelectionRange(pos, pos);
+      const again = slots.sidebar.querySelector<HTMLInputElement>('[data-search]');
+      again?.focus();
+      if (pos !== null) again?.setSelectionRange(pos, pos);
     });
-    host.querySelector('.wb-file').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
-    document.addEventListener('click', e => { if (!e.target.closest('.ai-compose-model,.ai-compose-mode')) closeMenus(); });
+    const fileInput = host.querySelector<HTMLInputElement>('.wb-file');
+    if (fileInput) fileInput.addEventListener('change', () => { if (fileInput.files) void addFiles([...fileInput.files]); fileInput.value = ''; });
+    document.addEventListener('click', e => { if (!(e.target as Element | null)?.closest?.('.ai-compose-model,.ai-compose-mode')) closeMenus(); });
     document.getElementById('projectSwitcher')?.addEventListener('change', () => { if (space()?.draft) newDraft(); });
-    boot();
+    void boot();
   }
 
   window.LoopForgeWorkbench = { mount };

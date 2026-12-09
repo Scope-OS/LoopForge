@@ -74,6 +74,10 @@ web/native-chat/
 /web/app/agents.js
 /web/app/issue-model.js
 /web/app/sops.js
+/web/knowledge.js
+/web/rooms.js
+/web/workbench.js
+/web/orchestrate.js
 __pycache__/
 *.pyc
 .venv/

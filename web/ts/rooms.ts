@@ -1,25 +1,88 @@
+interface RoomMemberRecord {
+  userId: number | string;
+  name?: string;
+  role?: string;
+}
+
+interface RoomRecord {
+  id: string;
+  name: string;
+  members?: RoomMemberRecord[];
+}
+
+interface RoomMessageRecord {
+  kind: string;
+  userId?: number | string;
+  author?: string;
+  body?: string;
+  lane?: string;
+  issueId?: string;
+  issueNumber?: number;
+  issueTitle?: string;
+  targetName?: string;
+  dispatchError?: string;
+  workflowId?: string;
+  workflowName?: string;
+  runId?: string;
+  runTotal?: number;
+  runCompleted?: number;
+  runStatus?: string;
+  runFinal?: string;
+  runCurrent?: string[];
+  nodeId?: string;
+  nodeName?: string;
+  nodeStatus?: string;
+  resolved?: boolean;
+  canReject?: boolean;
+}
+
+interface RoomMentionItem {
+  kind: string;
+  id: string;
+  name: string;
+  sub?: string;
+}
+
+interface RoomState {
+  items: RoomRecord[];
+  activeId: string;
+  sops: string[];
+  active: boolean;
+  mode: string;
+  sopQuery?: string;
+  sopExpanded?: boolean;
+  threadSignature?: string;
+  mention?: {
+    open: boolean;
+    items: RoomMentionItem[];
+    index: number;
+    start: number;
+    targetsOnly: boolean;
+  };
+}
+
 let roomsPollTimer = 0;
 
-function roomProjectId() {
+function roomProjectId(): string {
   return state.projectFilter || '';
 }
 
-function roomWorkflowChoices() {
+function roomWorkflowChoices(): WorkflowDefinition[] {
   return (state.data?.workflows || []).filter(w => catalogGeneric(w)
     ? w.status !== 'draft'
     : w.status === 'published' && (catalogOwned(w.projectId) || catalogShared(w.projectId, w.shared)));
 }
 
-function roomWorkflowLabel(w) {
+function roomWorkflowLabel(w: WorkflowDefinition): string {
   return (w.name || w.id) + (catalogGeneric(w) ? '（通用）' : '');
 }
 
-function activeRoom() {
+function activeRoom(): RoomRecord | null {
   const rs = roomState();
   return (rs.items || []).find(item => item.id === rs.activeId) || null;
 }
 
-function roomGreeting() {
+function roomGreeting(): string {
   const hour = new Date().getHours();
   const part = hour < 6 ? '凌晨好' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
   const user = state.currentUser;
@@ -27,72 +90,79 @@ function roomGreeting() {
   return name ? part + '，' + name : part;
 }
 
-function roomState() {
+function roomState(): RoomState {
   if (!state.rooms) state.rooms = {items: [], activeId: '', sops: [], active: false, mode: 'chat'};
   if (!Array.isArray(state.rooms.sops)) state.rooms.sops = [];
   if (state.rooms.mode !== 'issue') state.rooms.mode = 'chat';
-  return state.rooms;
+  return state.rooms as RoomState;
 }
 
-function setRoomMode(mode) {
+function setRoomMode(mode: string): void {
   roomState().mode = mode === 'issue' ? 'issue' : 'chat';
   syncRoomComposer();
   $('#roomInput')?.focus();
 }
 
-function roomRunTerminal(status) {
+function roomRunTerminal(status: string): boolean {
   return status === 'succeeded' || status === 'failed' || status === 'cancelled';
 }
 
-function bindRooms() {
+function bindRooms(): void {
   const create = $('#newRoom');
-  const form = $('#roomComposer');
+  const form = $<HTMLFormElement>('#roomComposer');
   if (!create || create.dataset.bound) return;
   create.dataset.bound = '1';
   create.onclick = createRoom;
-  $('#renameRoom').onclick = renameRoom;
-  $('#roomModeChat').onclick = () => setRoomMode('chat');
-  $('#roomModeIssue').onclick = () => setRoomMode('issue');
-  form.onsubmit = event => {
+  const renameBtn = $('#renameRoom');
+  if (renameBtn) renameBtn.onclick = renameRoom;
+  const chatBtn = $('#roomModeChat');
+  if (chatBtn) chatBtn.onclick = () => setRoomMode('chat');
+  const issueBtn = $('#roomModeIssue');
+  if (issueBtn) issueBtn.onclick = () => setRoomMode('issue');
+  if (form) form.onsubmit = event => {
     event.preventDefault();
     submitRoomComposer();
   };
-  $('#roomDispatch').onclick = () => {
-    if (roomTargetPicked()) dispatchRoomIssue();
+  const dispatchBtn = $('#roomDispatch');
+  if (dispatchBtn) dispatchBtn.onclick = () => {
+    if (roomTargetPicked()) void dispatchRoomIssue();
     else openRoomMention({targetsOnly: true});
   };
-  const input = $('#roomInput');
-  input.addEventListener('keydown', event => {
-    if (roomMentionKey(event)) return;
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      submitRoomComposer();
-    }
-  });
-  input.addEventListener('input', () => {
-    syncRoomComposer();
-    updateRoomMention();
-  });
-  input.addEventListener('click', updateRoomMention);
+  const input = $<HTMLTextAreaElement>('#roomInput');
+  if (input) {
+    input.addEventListener('keydown', event => {
+      if (roomMentionKey(event)) return;
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        submitRoomComposer();
+      }
+    });
+    input.addEventListener('input', () => {
+      syncRoomComposer();
+      updateRoomMention();
+    });
+    input.addEventListener('click', updateRoomMention);
+  }
   document.addEventListener('mousedown', event => {
-    if (!event.target.closest?.('.room-composer-box')) closeRoomMention();
+    if (!(event.target as Element | null)?.closest?.('.room-composer-box')) closeRoomMention();
   });
-  $('#roomSOP').addEventListener('change', event => {
-    const id = event.target.value;
+  $('#roomSOP')?.addEventListener('change', event => {
+    const target = event.target as HTMLSelectElement;
+    const id = target.value;
     if (id) toggleRoomSOP(id, true);
-    event.target.value = '';
+    target.value = '';
   });
   document.addEventListener('change', event => {
-    if (event.target?.id === 'projectSwitcher' && state.currentView === 'rooms') loadRooms();
+    if ((event.target as Element | null)?.id === 'projectSwitcher' && state.currentView === 'rooms') void loadRooms();
   });
 }
 
-function toggleRoomSOP(id, force) {
+function toggleRoomSOP(id: string, force?: boolean): void {
   const rs = roomState();
   const has = rs.sops.includes(id);
   const want = force === undefined ? !has : force;
   if (want && !has) {
-    if (rs.sops.length >= 5) return toast('一次最多派给 5 条 LOOP');
+    if (rs.sops.length >= 5) { toast('一次最多派给 5 条 LOOP'); return; }
     rs.sops.push(id);
   }
   if (!want && has) rs.sops = rs.sops.filter(item => item !== id);
@@ -100,11 +170,11 @@ function toggleRoomSOP(id, force) {
   else syncRoomComposer();
 }
 
-function roomTargetPicked() {
+function roomTargetPicked(): boolean {
   return roomState().sops.length > 0;
 }
 
-function syncRoomComposer() {
+function syncRoomComposer(): void {
   const rs = roomState();
   const issue = rs.mode === 'issue';
   const names = new Map(roomWorkflowChoices().map(w => [w.id, roomWorkflowLabel(w)]));
@@ -112,13 +182,13 @@ function syncRoomComposer() {
   const picks = $('#roomSOPPicks');
   if (picks) {
     picks.innerHTML = rs.sops.map(id => `<button type="button" class="room-pick" data-unpick="${escapeHTML(id)}" title="移除">${escapeHTML(names.get(id))}<i>×</i></button>`).join('');
-    picks.querySelectorAll('[data-unpick]').forEach(button => { button.onclick = () => toggleRoomSOP(button.dataset.unpick, false); });
+    picks.querySelectorAll<HTMLElement>('[data-unpick]').forEach(button => { button.onclick = () => toggleRoomSOP(button.dataset.unpick || '', false); });
   }
   $('#roomSOP')?.closest('.room-chip')?.classList.toggle('on', rs.sops.length > 0);
   $('#roomComposer')?.classList.toggle('is-issue', issue);
   $('#roomModeChat')?.classList.toggle('on', !issue);
   $('#roomModeIssue')?.classList.toggle('on', issue);
-  const input = $('#roomInput');
+  const input = $<HTMLTextAreaElement>('#roomInput');
   if (input) input.placeholder = issue ? '第一行写 Issue 标题，下面写描述。输入 @ 选择 LOOP' : '发消息，输入 @ 提醒同事';
   const picked = roomTargetPicked();
   const dispatch = $('#roomDispatch');
@@ -133,12 +203,12 @@ function syncRoomComposer() {
       : (rs.sops.length > 1 ? `回车将并行派给 ${rs.sops.length} 条 LOOP。` : `回车将建单并派给 LOOP「${names.get(rs.sops[0])}」。`);
   }
   $('#roomSend')?.classList.toggle('ready', !!input?.value.trim());
-  document.querySelectorAll('[data-room-pick]').forEach(button => {
-    button.classList.toggle('picked', rs.sops.includes(button.dataset.roomPick));
+  document.querySelectorAll<HTMLElement>('[data-room-pick]').forEach(button => {
+    button.classList.toggle('picked', rs.sops.includes(button.dataset.roomPick || ''));
   });
 }
 
-async function loadRooms() {
+async function loadRooms(): Promise<void> {
   bindRooms();
   const rs = roomState();
   const projectId = roomProjectId();
@@ -150,35 +220,35 @@ async function loadRooms() {
     return;
   }
   try {
-    const rooms = await api('/api/rooms?projectId=' + encodeURIComponent(projectId), {silent: true});
+    const rooms = await api<RoomRecord[]>('/api/rooms?projectId=' + encodeURIComponent(projectId), {silent: true});
     rs.items = rooms || [];
     if (!rs.items.some(room => room.id === rs.activeId)) rs.activeId = rs.items[0]?.id || '';
     renderRoomList(rs.items);
     await openRoom(rs.activeId);
   } catch (error) {
-    toast(error.message);
+    toast((error as Error).message);
   }
 }
 
 // Poll faster while a dispatched run is still moving so progress feels live.
 // Idle rooms back off to 15s; the server only reloads runs whose revision moved.
-function scheduleRoomPoll() {
+function scheduleRoomPoll(): void {
   clearTimeout(roomsPollTimer);
   const delay = roomState().active ? 4000 : 15000;
-  roomsPollTimer = setTimeout(async () => {
+  roomsPollTimer = window.setTimeout(async () => {
     if (state.currentView === 'rooms' && roomState().activeId && !document.hidden) await refreshRoomMessages();
     if (state.currentView === 'rooms') scheduleRoomPoll();
   }, delay);
 }
 
-function fillRoomTargets() {
+function fillRoomTargets(): void {
   const sop = $('#roomSOP');
   if (!sop) return;
   sop.innerHTML = '<option value="">添加 LOOP…</option>' + roomWorkflowChoices().map(item => `<option value="${escapeHTML(item.id)}">${escapeHTML(roomWorkflowLabel(item))}</option>`).join('');
   syncRoomComposer();
 }
 
-function renderRoomList(rooms) {
+function renderRoomList(rooms: RoomRecord[]): void {
   const host = $('#roomList');
   const count = $('#roomCount');
   if (count) count.textContent = String(rooms.length);
@@ -188,16 +258,16 @@ function renderRoomList(rooms) {
     return;
   }
   host.innerHTML = rooms.map(room => `<button type="button" class="room-item ${room.id === roomState().activeId ? 'active' : ''}" data-room="${escapeHTML(room.id)}"><i>#</i><span>${escapeHTML(room.name)}</span><small title="群成员（即项目成员）">${lfT(`${(room.members || []).length} 人`, `${(room.members || []).length}`)}</small></button>`).join('');
-  host.querySelectorAll('[data-room]').forEach(button => {
-    button.onclick = () => openRoom(button.dataset.room);
+  host.querySelectorAll<HTMLElement>('[data-room]').forEach(button => {
+    button.onclick = () => openRoom(button.dataset.room || '');
   });
 }
 
-async function openRoom(id, keepScroll) {
+async function openRoom(id: string, keepScroll?: boolean): Promise<void> {
   const rs = roomState();
   rs.activeId = id || '';
   renderRoomList(rs.items || []);
-  const room = (rs.items || []).find(item => item.id === id);
+  const room = (rs.items || []).find(item => item.id === id) || null;
   renderRoomResources(room);
   const title = $('#roomTitle');
   const subtitle = $('#roomSubtitle');
@@ -210,10 +280,10 @@ async function openRoom(id, keepScroll) {
     return;
   }
   try {
-    const messages = await api('/api/rooms/' + encodeURIComponent(id) + '/messages', {silent: true});
+    const messages = await api<RoomMessageRecord[]>('/api/rooms/' + encodeURIComponent(id) + '/messages', {silent: true});
     renderRoomThread(room, messages || [], keepScroll);
   } catch (error) {
-    toast(error.message);
+    toast((error as Error).message);
   }
   scheduleRoomPoll();
 }
@@ -222,41 +292,41 @@ if (!window.__roomsVisibilityBound) {
   window.__roomsVisibilityBound = true;
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && state.currentView === 'rooms' && roomState().activeId) {
-      refreshRoomMessages().then(scheduleRoomPoll);
+      void refreshRoomMessages().then(scheduleRoomPoll);
     }
   });
 }
 
-async function refreshRoomMessages() {
+async function refreshRoomMessages(): Promise<void> {
   const rs = roomState();
   const id = rs.activeId;
   const log = $('#roomLog');
   if (!id || !log) return;
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   try {
-    const messages = await api('/api/rooms/' + encodeURIComponent(id) + '/messages', {silent: true});
+    const messages = await api<RoomMessageRecord[]>('/api/rooms/' + encodeURIComponent(id) + '/messages', {silent: true});
     if (rs.activeId !== id) return;
-    const room = (rs.items || []).find(item => item.id === id);
+    const room = (rs.items || []).find(item => item.id === id) || null;
     renderRoomThread(room, messages || [], !near);
   } catch {}
 }
 
-function roomResGroup(title, count, body) {
+function roomResGroup(title: string, count: number, body: string): string {
   return `<section class="room-res-group"><div class="room-res-head"><span>${escapeHTML(title)}</span><em>${count}</em></div>${body || '<div class="room-res-more">暂无</div>'}</section>`;
 }
 
-const ROOM_MEMBER_ROLE_LABELS = {owner: '群主', maintainer: '维护者', member: '成员', viewer: '只读'};
-function roomMemberRoleLabel(role) {
+const ROOM_MEMBER_ROLE_LABELS: Record<string, string> = {owner: '群主', maintainer: '维护者', member: '成员', viewer: '只读'};
+function roomMemberRoleLabel(role: string | undefined): string {
   const key = String(role || '').trim().toLowerCase();
   return ROOM_MEMBER_ROLE_LABELS[key] || role || '成员';
 }
-function roomResItem(icon, iconClass, name, sub, pick) {
+function roomResItem(icon: string, iconClass: string, name: string, sub: string, pick?: string): string {
   const tag = pick ? 'button' : 'div';
   const attrs = pick ? ` type="button" data-room-pick="${escapeHTML(pick)}" title="点击选为派发对象"` : '';
   return `<${tag} class="room-res-item ${pick ? '' : 'static'}"${attrs}><span class="room-res-icon ${iconClass}">${escapeHTML(icon)}</span><span class="room-res-text"><b>${escapeHTML(name)}</b>${sub ? `<small>${escapeHTML(sub)}</small>` : ''}</span></${tag}>`;
 }
 
-function renderRoomResources(room) {
+function renderRoomResources(room: RoomRecord | null | undefined): void {
   const host = $('#roomResources');
   if (!host) return;
   if (!roomProjectId()) {
@@ -273,7 +343,7 @@ function renderRoomResources(room) {
       ? `<input id="roomSOPSearch" class="room-sop-search" type="search" placeholder="搜索要派发的 LOOP" value="${escapeHTML(roomState().sopQuery || '')}"><div id="roomSOPList"></div>`
       : roomNoSOPHint())
   ].join('');
-  const search = $('#roomSOPSearch');
+  const search = $<HTMLInputElement>('#roomSOPSearch');
   if (search) {
     search.oninput = () => {
       roomState().sopQuery = search.value;
@@ -284,7 +354,7 @@ function renderRoomResources(room) {
   bindRoomGoSOPs(host);
 }
 
-function fillRoomSOPList() {
+function fillRoomSOPList(): void {
   const list = $('#roomSOPList');
   if (!list) return;
   const rs = roomState();
@@ -300,23 +370,23 @@ function fillRoomSOPList() {
     ? `<button type="button" class="room-res-more room-res-expand" data-room-sop-expand="${rs.sopExpanded ? 'collapse' : 'expand'}">${rs.sopExpanded ? '收起' : '展开其余 ' + hidden + ' 条'}</button>`
     : '';
   list.innerHTML = (shown.length
-    ? shown.map(w => roomResItem('≡', 'sop', roomWorkflowLabel(w), (w.nodes || []).length ? (w.nodes.length + ' 个节点') : '点选后进入建单', w.id)).join('')
+    ? shown.map(w => roomResItem('≡', 'sop', roomWorkflowLabel(w), (w.nodes || []).length ? ((w.nodes || []).length + ' 个节点') : '点选后进入建单', w.id)).join('')
     : '<div class="room-res-more">没有匹配的 LOOP</div>')
     + toggle;
-  list.querySelectorAll('[data-room-pick]').forEach(button => {
+  list.querySelectorAll<HTMLElement>('[data-room-pick]').forEach(button => {
     button.onclick = () => {
       setRoomMode('issue');
-      toggleRoomSOP(button.dataset.roomPick);
+      toggleRoomSOP(button.dataset.roomPick || '');
     };
   });
-  list.querySelector('[data-room-sop-expand]')?.addEventListener('click', event => {
-    rs.sopExpanded = event.currentTarget.dataset.roomSopExpand === 'expand';
+  list.querySelector<HTMLElement>('[data-room-sop-expand]')?.addEventListener('click', event => {
+    rs.sopExpanded = (event.currentTarget as HTMLElement).dataset.roomSopExpand === 'expand';
     fillRoomSOPList();
   });
   syncRoomComposer();
 }
 
-function renderRoomThread(room, messages, keepScroll) {
+function renderRoomThread(room: RoomRecord | null | undefined, messages: RoomMessageRecord[], keepScroll?: boolean): void {
   const log = $('#roomLog');
   if (!log) return;
   const previous = log.scrollTop;
@@ -332,7 +402,7 @@ function renderRoomThread(room, messages, keepScroll) {
     return;
   }
   const mine = Number(state.currentUser?.id) || 0;
-  let prevRun = null;
+  let prevRun: RoomMessageRecord | null = null;
   const dispatchRuns = new Set(messages.filter(m => m.kind === 'dispatch' && m.runId).map(m => m.runId));
   const visible = messages.filter(message => {
     if (message.kind === 'progress' && message.nodeId && message.nodeStatus === 'succeeded') return false;
@@ -351,41 +421,41 @@ function renderRoomThread(room, messages, keepScroll) {
     if (!roomTargetPicked()) openRoomMention({targetsOnly: true});
   });
   bindRoomGoSOPs(log);
-  log.querySelectorAll('[data-open-issue]').forEach(button => {
-    button.onclick = () => openIssueDetail(button.dataset.openIssue);
+  log.querySelectorAll<HTMLElement>('[data-open-issue]').forEach(button => {
+    button.onclick = () => { if (button.dataset.openIssue) openIssueDetail(button.dataset.openIssue); };
   });
-  log.querySelectorAll('[data-open-run]').forEach(button => {
-    button.onclick = () => { location.hash = '#/runs/' + encodeURIComponent(button.dataset.openRun); };
+  log.querySelectorAll<HTMLElement>('[data-open-run]').forEach(button => {
+    button.onclick = () => { location.hash = '#/runs/' + encodeURIComponent(button.dataset.openRun || ''); };
   });
-  log.querySelectorAll('[data-decide]').forEach(button => {
-    button.onclick = () => decideRoomStep(button.dataset.decide, button.dataset.run, button.dataset.node, button.dataset.name);
+  log.querySelectorAll<HTMLElement>('[data-decide]').forEach(button => {
+    button.onclick = () => decideRoomStep(button.dataset.decide || '', button.dataset.run || '', button.dataset.node || '', button.dataset.name || '');
   });
   if (keepScroll) log.scrollTop = previous;
   else log.scrollTop = log.scrollHeight;
 }
 
-function roomRunStatusLabel(status) {
-  return {running: '运行中', waiting: '等待处理', succeeded: '已完成', failed: '失败', cancelled: '已取消', queued: '排队中'}[status] || status || '排队中';
+function roomRunStatusLabel(status: string | undefined): string {
+  return ({running: '运行中', waiting: '等待处理', succeeded: '已完成', failed: '失败', cancelled: '已取消', queued: '排队中'} as Record<string, string>)[status || ''] || status || '排队中';
 }
 
 // Messages saved before the LOOP rename still carry SOP「…」 authors.
 const ROOM_LOOP_AUTHOR = /^(?:LOOP|SOP)「(.*)」$/;
 
-function roomIsSOPAuthor(name) {
+function roomIsSOPAuthor(name: string | undefined): boolean {
   return ROOM_LOOP_AUTHOR.test(String(name || ''));
 }
 
-function roomAuthorName(name) {
+function roomAuthorName(name: string | undefined): string {
   const match = ROOM_LOOP_AUTHOR.exec(String(name || ''));
   return match ? match[1] : String(name || '');
 }
 
-function roomAvatar(name) {
+function roomAvatar(name: string | undefined): string {
   if (roomIsSOPAuthor(name)) return '<span class="room-avatar sop">LOOP</span>';
   return `<span class="room-avatar">${escapeHTML(String(name || '?').slice(0, 1))}</span>`;
 }
 
-function roomDispatchHTML(message, author) {
+function roomDispatchHTML(message: RoomMessageRecord, author: string): string {
   const failed = message.dispatchError ? `<p class="room-card-error">派发未成功：${escapeHTML(message.dispatchError)}</p>` : '';
   const key = message.issueNumber ? '#' + message.issueNumber + ' ' : '';
   let run = '';
@@ -394,7 +464,7 @@ function roomDispatchHTML(message, author) {
     const done = message.runCompleted || 0;
     const pct = total ? Math.round(done * 100 / total) : 0;
     const status = message.runStatus || message.runFinal || 'queued';
-    const current = (message.runCurrent || []).length ? '正在：' + message.runCurrent.join('、') : '';
+    const current = (message.runCurrent || []).length ? '正在：' + (message.runCurrent || []).join('、') : '';
     run = `<div class="room-run ${escapeHTML(status)}"><div class="room-run-head"><b>${escapeHTML(message.workflowName || 'LOOP')}</b><span>${escapeHTML(roomRunStatusLabel(status))}${total ? ` · ${done}/${total} 步` : ''}</span></div><div class="room-run-track"><i style="width:${pct}%"></i></div>${current ? `<small>${escapeHTML(current)}</small>` : ''}</div>`;
   } else if (!message.dispatchError && !message.workflowId) {
     run = '<small class="room-card-note">当时只指定了角色，没有启动 LOOP</small>';
@@ -404,7 +474,7 @@ function roomDispatchHTML(message, author) {
   return `<article class="room-message room-card ${message.dispatchError ? 'failed' : ''}"><header>${head}</header><b>${escapeHTML(key + (message.issueTitle || 'Issue'))}</b>${message.lane ? '' : `<p>派给 ${escapeHTML(message.targetName || '未指定')}</p>`}${message.body ? `<p>${escapeHTML(message.body)}</p>` : ''}${failed}${run}${actions}</article>`;
 }
 
-function roomProgressHTML(message, prev) {
+function roomProgressHTML(message: RoomMessageRecord, prev: RoomMessageRecord | null): string {
   const status = message.nodeStatus || '';
   const icon = status === 'succeeded' ? '✓' : status === 'failed' ? '✗' : status === 'cancelled' ? '■' : '•';
   const lines = String(message.body || '').split('\n');
@@ -420,7 +490,7 @@ function roomProgressHTML(message, prev) {
   return `<article class="room-progress ${escapeHTML(status)} ${final ? 'final' : ''}">${roomAvatar(message.author)}<div><header><b>${escapeHTML(roomAuthorName(message.author) || 'LOOP')}</b>${where ? `<span>${escapeHTML(where)}</span>` : ''}</header><p><i>${icon}</i>${escapeHTML(head)}</p>${detail}</div></article>`;
 }
 
-function roomApprovalHTML(message) {
+function roomApprovalHTML(message: RoomMessageRecord): string {
   const attrs = `data-run="${escapeHTML(message.runId)}" data-node="${escapeHTML(message.nodeId)}" data-name="${escapeHTML(message.nodeName || message.nodeId)}"`;
   if (message.resolved) {
     return `<div class="room-decision">${escapeHTML(message.nodeName || '审批')} 已处理 · <button type="button" class="room-link" data-open-run="${escapeHTML(message.runId)}">看运行</button></div>`;
@@ -430,7 +500,7 @@ function roomApprovalHTML(message) {
   return `<article class="room-message room-card room-approval ${message.resolved ? 'resolved' : ''}"><header>${escapeHTML(roomAuthorName(message.author) || 'LOOP')} · ${escapeHTML(where)}</header><b>${message.resolved ? '✓' : '⏸'} ${escapeHTML(message.nodeName || '')} ${message.resolved ? '确认已处理' : '待确认'}</b>${message.resolved ? '' : `<p>${escapeHTML(message.body || '')}</p>`}${actions}</article>`;
 }
 
-function roomMessageHTML(message, mine, prev) {
+function roomMessageHTML(message: RoomMessageRecord, mine: number, prev: RoomMessageRecord | null): string {
   const own = mine > 0 && Number(message.userId) === mine;
   const author = escapeHTML(message.author || '群成员');
   switch (message.kind) {
@@ -444,29 +514,29 @@ function roomMessageHTML(message, mine, prev) {
 
 // roomTextHTML escapes a chat line and highlights @mentions; mentions of the
 // current user get an extra class so they stand out.
-function roomTextHTML(text) {
+function roomTextHTML(text: string): string {
   const me = String(state.currentUser?.loginName || '').toLowerCase();
   const names = (activeRoom()?.members || []).map(m => escapeHTML(m.name || '')).filter(Boolean)
     .sort((a, b) => b.length - a.length)
     .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const pattern = new RegExp(`(^|\\s)@(${names.length ? names.join('|') + '|' : ''}[A-Za-z0-9_.-]+)`, 'g');
-  return escapeHTML(text).replace(pattern, (all, lead, name) => {
+  return escapeHTML(text).replace(pattern, (_all, lead: string, name: string) => {
     const mine = me && name.toLowerCase().startsWith(me);
     return `${lead}<span class="room-at${mine ? ' me' : ''}">@${name}</span>`;
   });
 }
 
-function roomNoSOPHint() {
+function roomNoSOPHint(): string {
   return '<div class="room-res-more">当前项目还没有可派发的 LOOP。<button type="button" class="room-link" data-room-go-sops>去「LOOP 流程」新建或复制一条</button></div>';
 }
 
-function bindRoomGoSOPs(host) {
-  host?.querySelectorAll('[data-room-go-sops]').forEach(button => {
+function bindRoomGoSOPs(host: ParentNode | null | undefined): void {
+  host?.querySelectorAll<HTMLElement>('[data-room-go-sops]').forEach(button => {
     button.onclick = () => switchView('sops');
   });
 }
 
-function roomGuideHTML() {
+function roomGuideHTML(): string {
   const noSOP = !roomWorkflowChoices().length;
   return `<div class="room-guide">
     <h2>${escapeHTML(roomGreeting())}</h2>
@@ -479,26 +549,26 @@ function roomGuideHTML() {
   </div>`;
 }
 
-function roomMentionState() {
+function roomMentionState(): NonNullable<RoomState['mention']> {
   const rs = roomState();
   if (!rs.mention) rs.mention = {open: false, items: [], index: 0, start: -1, targetsOnly: false};
   return rs.mention;
 }
 
-function roomMentionToken(input) {
+function roomMentionToken(input: HTMLTextAreaElement): { start: number; query: string } | null {
   const before = input.value.slice(0, input.selectionStart);
   const match = before.match(/(^|\s)@([^\s@]{0,30})$/);
   return match ? {start: before.length - match[2].length - 1, query: match[2]} : null;
 }
 
-function roomMentionItems(query, targetsOnly) {
+function roomMentionItems(query: string, targetsOnly: boolean): RoomMentionItem[] {
   const q = String(query || '').trim().toLowerCase();
-  const hit = (...values) => !q || values.some(value => String(value || '').toLowerCase().includes(q));
-  const items = [];
+  const hit = (...values: Array<string | undefined>) => !q || values.some(value => String(value || '').toLowerCase().includes(q));
+  const items: RoomMentionItem[] = [];
   const wantSOP = targetsOnly || roomState().mode === 'issue';
   if (wantSOP) {
     roomWorkflowChoices().forEach(w => {
-      if (hit(w.name, w.id)) items.push({kind: 'sop', id: w.id, name: roomWorkflowLabel(w), sub: (w.nodes || []).length ? w.nodes.length + ' 个步骤，派发后立即运行' : '派发后立即运行'});
+      if (hit(w.name, w.id)) items.push({kind: 'sop', id: w.id, name: roomWorkflowLabel(w), sub: (w.nodes || []).length ? (w.nodes || []).length + ' 个步骤，派发后立即运行' : '派发后立即运行'});
     });
   }
   if (!targetsOnly) {
@@ -509,7 +579,7 @@ function roomMentionItems(query, targetsOnly) {
   return items.slice(0, 40);
 }
 
-function openRoomMention({targetsOnly = false, token = null} = {}) {
+function openRoomMention({targetsOnly = false, token = null}: { targetsOnly?: boolean; token?: { start: number; query: string } | null } = {}): void {
   const ms = roomMentionState();
   ms.open = true;
   ms.targetsOnly = targetsOnly;
@@ -519,7 +589,7 @@ function openRoomMention({targetsOnly = false, token = null} = {}) {
   renderRoomMention(token?.query || '');
 }
 
-function closeRoomMention() {
+function closeRoomMention(): void {
   const ms = roomMentionState();
   ms.targetsOnly = false;
   if (!ms.open) return;
@@ -528,19 +598,19 @@ function closeRoomMention() {
   if (box) box.hidden = true;
 }
 
-function updateRoomMention() {
-  const input = $('#roomInput');
+function updateRoomMention(): void {
+  const input = $<HTMLTextAreaElement>('#roomInput');
   if (!input) return;
   const token = roomMentionToken(input);
   if (token && (!token.query || roomMentionItems(token.query, false).length)) openRoomMention({token});
   else if (!roomMentionState().targetsOnly) closeRoomMention();
 }
 
-function renderRoomMention(query) {
+function renderRoomMention(query: string): void {
   const box = $('#roomMention');
   const ms = roomMentionState();
   if (!box) return;
-  const groups = [['sop', 'LOOP · 建单并运行'], ['member', '成员 · 提醒']];
+  const groups: [string, string][] = [['sop', 'LOOP · 建单并运行'], ['member', '成员 · 提醒']];
   let html = ms.targetsOnly ? '<div class="room-mention-title">选这条 Issue 要跑的 LOOP</div>' : '';
   groups.forEach(([kind, label]) => {
     const rows = ms.items.map((item, index) => ({item, index})).filter(row => row.item.kind === kind);
@@ -552,7 +622,7 @@ function renderRoomMention(query) {
   if (!ms.items.length && !html.includes('room-mention-group')) html += `<div class="room-mention-empty">${lfT(`没有匹配「${escapeHTML(query)}」的${roomState().mode === 'issue' || ms.targetsOnly ? ' LOOP 或成员' : '成员'}`, `No ${roomState().mode === 'issue' || ms.targetsOnly ? 'LOOPs or members' : 'members'} matching “${escapeHTML(query)}”`)}</div>`;
   box.innerHTML = html;
   box.hidden = false;
-  box.querySelectorAll('[data-mention]').forEach(button => {
+  box.querySelectorAll<HTMLElement>('[data-mention]').forEach(button => {
     button.onmousedown = event => event.preventDefault();
     button.onclick = () => pickRoomMention(ms.items[Number(button.dataset.mention)]);
   });
@@ -560,7 +630,7 @@ function renderRoomMention(query) {
   box.querySelector('.room-mention-item.active')?.scrollIntoView({block: 'nearest'});
 }
 
-function roomMentionKey(event) {
+function roomMentionKey(event: KeyboardEvent): boolean {
   const ms = roomMentionState();
   if (!ms.open || event.isComposing) return false;
   if (event.key === 'Escape') {
@@ -573,7 +643,8 @@ function roomMentionKey(event) {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     ms.index = (ms.index + (event.key === 'ArrowDown' ? 1 : ms.items.length - 1)) % ms.items.length;
-    renderRoomMention(roomMentionToken($('#roomInput'))?.query || '');
+    const input = $<HTMLTextAreaElement>('#roomInput');
+    renderRoomMention((input && roomMentionToken(input)?.query) || '');
     return true;
   }
   if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
@@ -584,8 +655,8 @@ function roomMentionKey(event) {
   return false;
 }
 
-function pickRoomMention(item) {
-  const input = $('#roomInput');
+function pickRoomMention(item: RoomMentionItem | undefined): void {
+  const input = $<HTMLTextAreaElement>('#roomInput');
   const ms = roomMentionState();
   if (!item || !input) return;
   if (ms.start >= 0) {
@@ -606,10 +677,10 @@ function pickRoomMention(item) {
   if (item.kind === 'sop' && !input.value.trim()) toast('已选好 LOOP，第一行写 Issue 标题，回车建单');
 }
 
-async function decideRoomStep(action, runId, nodeId, name) {
+async function decideRoomStep(action: string, runId: string, nodeId: string, name: string): Promise<void> {
   const id = roomState().activeId;
   if (!id) return;
-  let reason = '';
+  let reason: string | null = '';
   if (action === 'reject') {
     reason = await afPrompt({title: '打回「' + name + '」', message: '说明要改什么，会带给被打回的步骤。', label: '打回原因', placeholder: '例如：边界情况没覆盖', confirmText: '打回'});
     if (reason == null) return;
@@ -619,55 +690,55 @@ async function decideRoomStep(action, runId, nodeId, name) {
     toast(action === 'approve' ? '已批准' : '已打回');
     await refreshRoomMessages();
   } catch (error) {
-    toast(error.message);
+    toast((error as Error).message);
   }
 }
 
-async function renameRoom() {
+async function renameRoom(): Promise<void> {
   const room = activeRoom();
-  if (!room) return toast('先选择一个群');
+  if (!room) { toast('先选择一个群'); return; }
   const name = await afPrompt({title: '重命名协作群', message: '新名称会显示在左侧群列表和顶栏。', label: '群名称', placeholder: '例如：需求值班群', defaultValue: room.name, confirmText: '保存'});
   if (name == null) return;
   const next = String(name).trim();
   if (!next || next === room.name) return;
   try {
-    const updated = await api('/api/rooms/' + encodeURIComponent(room.id), {method: 'PATCH', body: JSON.stringify({name: next})});
+    const updated = await api<RoomRecord>('/api/rooms/' + encodeURIComponent(room.id), {method: 'PATCH', body: JSON.stringify({name: next})});
     room.name = updated.name || next;
     renderRoomList(roomState().items || []);
     const title = $('#roomTitle');
     if (title) title.textContent = room.name;
     toast('已重命名');
   } catch (error) {
-    toast(error.message);
+    toast((error as Error).message);
   }
 }
 
-async function createRoom() {
+async function createRoom(): Promise<void> {
   const projectId = roomProjectId();
-  if (!projectId) return toast('先在顶栏选择项目');
+  if (!projectId) { toast('先在顶栏选择项目'); return; }
   const name = await afPrompt({title: '新建协作群', message: '群名称会显示在当前项目的群列表里。', label: '群名称', placeholder: '例如：需求值班群', confirmText: '创建'});
   if (!name || !String(name).trim()) return;
   try {
-    const room = await api('/api/rooms', {method: 'POST', body: JSON.stringify({projectId, name: String(name).trim()})});
+    const room = await api<RoomRecord>('/api/rooms', {method: 'POST', body: JSON.stringify({projectId, name: String(name).trim()})});
     roomState().activeId = room.id;
     await loadRooms();
     toast('已创建协作群');
   } catch (error) {
-    toast(error.message);
+    toast((error as Error).message);
   }
 }
 
-function submitRoomComposer() {
-  if (roomState().mode === 'issue') dispatchRoomIssue();
-  else sendRoomMessage();
+function submitRoomComposer(): void {
+  if (roomState().mode === 'issue') void dispatchRoomIssue();
+  else void sendRoomMessage();
 }
 
-async function sendRoomMessage() {
+async function sendRoomMessage(): Promise<void> {
   const id = roomState().activeId;
-  const input = $('#roomInput');
+  const input = $<HTMLTextAreaElement>('#roomInput');
   const body = input?.value.trim();
-  if (!id) return toast('先选择一个群');
-  if (!body) return;
+  if (!id) { toast('先选择一个群'); return; }
+  if (!body || !input) return;
   try {
     await api('/api/rooms/' + encodeURIComponent(id) + '/messages', {method: 'POST', body: JSON.stringify({body})});
     input.value = '';
@@ -675,36 +746,37 @@ async function sendRoomMessage() {
     syncRoomComposer();
     await openRoom(id);
   } catch (error) {
-    toast(error.message);
+    toast((error as Error).message);
   }
 }
 
-function splitRoomIssueText(text) {
+function splitRoomIssueText(text: string | undefined): { title: string; description: string } {
   const lines = String(text || '').split('\n');
   const title = (lines.shift() || '').trim().slice(0, 200);
   return {title, description: lines.join('\n').trim()};
 }
 
-async function dispatchRoomIssue() {
+async function dispatchRoomIssue(): Promise<void> {
   const rs = roomState();
   const id = rs.activeId;
-  if (!id) return toast('先选择一个群');
-  const {title, description} = splitRoomIssueText($('#roomInput')?.value);
+  if (!id) { toast('先选择一个群'); return; }
+  const input = $<HTMLTextAreaElement>('#roomInput');
+  const {title, description} = splitRoomIssueText(input?.value);
   const workflowIds = rs.sops.slice();
-  if (!title) return toast('第一行写 Issue 标题');
-  if (!workflowIds.length) return toast('请选择要派发的 LOOP');
-  const button = $('#roomDispatch');
-  button.disabled = true;
+  if (!title) { toast('第一行写 Issue 标题'); return; }
+  if (!workflowIds.length) { toast('请选择要派发的 LOOP'); return; }
+  const button = $<HTMLButtonElement>('#roomDispatch');
+  if (button) button.disabled = true;
   try {
-    const result = await api('/api/rooms/' + encodeURIComponent(id) + '/issues', {method: 'POST', body: JSON.stringify({title, description, workflowIds})});
-    $('#roomInput').value = '';
+    const result = await api<{ issue?: IssueRecord; tasks?: unknown[]; dispatchError?: string }>('/api/rooms/' + encodeURIComponent(id) + '/issues', {method: 'POST', body: JSON.stringify({title, description, workflowIds})});
+    if (input) input.value = '';
     rs.sops = [];
     rs.mode = 'chat';
     closeRoomMention();
     syncRoomComposer();
     if (result.issue) {
       const items = state.data.issues || [];
-      const index = items.findIndex(issue => issue.id === result.issue.id);
+      const index = items.findIndex(issue => issue.id === result.issue?.id);
       if (index >= 0) items[index] = result.issue;
       else items.unshift(result.issue);
       state.data.issues = items;
@@ -713,11 +785,11 @@ async function dispatchRoomIssue() {
     const started = (result.tasks || []).length;
     toast(result.dispatchError ? 'Issue 已创建，部分派发未成功：' + result.dispatchError : (started ? `已建单并启动 ${started} 条 LOOP，进度会显示在卡片上` : 'Issue 已创建，但没有启动 LOOP'));
   } catch (error) {
-    toast(error.message);
+    toast((error as Error).message);
   } finally {
-    button.disabled = false;
+    if (button) button.disabled = false;
   }
 }
 
 bindRooms();
-if ((state.currentView || activeViewName()) === 'rooms') loadRooms();
+if ((state.currentView || activeViewName()) === 'rooms') void loadRooms();

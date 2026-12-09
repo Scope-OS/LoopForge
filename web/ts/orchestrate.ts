@@ -2,8 +2,65 @@
 // sop-designer surface (/chatbot/?surface=sop-designer), embedded in the
 // canvas side panel; this file owns the canvas: it hands the chat the graph
 // to edit and replays the streamed draft as nodes and wires on the canvas.
+interface AiStreamingOp {
+  op?: string;
+  node?: WorkflowNode;
+  source?: string;
+  target?: string;
+  when?: string;
+}
+
+type AiBuildQueueItem =
+  | { kind: 'node'; data: WorkflowNode }
+  | { kind: 'edge'; key: string; data: WorkflowEdge };
+
+interface AiBuildState {
+  token: number;
+  projectId: string;
+  workflowId: string;
+  selectedNode: string | null;
+  buffer: string;
+  thought: string;
+  placed: Map<string, WorkflowNode>;
+  wired: Set<string>;
+  pendingEdges: Array<{ key: string; data: WorkflowEdge }>;
+  queue: AiBuildQueueItem[];
+  draining: Promise<void> | null;
+  ghostText: string;
+  ghostHidden: boolean;
+  freePositions: boolean;
+  mode: 'create' | 'edit';
+  previous?: WorkflowDefinition | null;
+  base?: WorkflowDefinition;
+}
+
+interface AiWorkflowRaw {
+  id?: string;
+  name?: string;
+  owner?: string;
+  tags?: string[];
+  description?: string;
+  projectId?: string;
+  revision?: number;
+  version?: number;
+  sandboxProfileId?: string;
+  autoSelectSandbox?: boolean;
+  preview?: WorkflowDefinition['preview'];
+  nodes?: WorkflowNode[];
+  edges?: WorkflowEdge[];
+}
+
+interface AiRoleDraftPayload {
+  id?: string;
+  name?: string;
+  description?: string;
+  prompt?: string;
+  executorId?: string;
+  model?: string;
+}
+
 let aiBuildToken = 0;
-let aiBuild = null;
+let aiBuild: AiBuildState | null = null;
 
 const AI_FRAME_PATH = '/chatbot/';
 const AI_MESSAGES = {
@@ -20,27 +77,28 @@ const AI_MESSAGES = {
   reset: 'agentflow-sop-designer-reset'
 };
 
-function layoutAIGraph(nodes, edges) {
+function layoutAIGraph(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowNode[] {
   const ids = nodes.map(node => node.id);
   const indegree = new Map(ids.map(id => [id, 0]));
-  const next = new Map(ids.map(id => [id, []]));
+  const next = new Map(ids.map(id => [id, [] as string[]]));
   edges.forEach(edge => {
-    if (!indegree.has(edge.source) || !indegree.has(edge.target)) return;
-    indegree.set(edge.target, indegree.get(edge.target) + 1);
-    next.get(edge.source).push(edge.target);
+    if (!edge.source || !edge.target || !indegree.has(edge.source) || !indegree.has(edge.target)) return;
+    indegree.set(edge.target, (indegree.get(edge.target) || 0) + 1);
+    next.get(edge.source)?.push(edge.target);
   });
   const depth = new Map(ids.map(id => [id, 0]));
   const queue = ids.filter(id => indegree.get(id) === 0);
   const pending = new Map(indegree);
   while (queue.length) {
-    const id = queue.shift();
+    const id = queue.shift()!;
     for (const target of next.get(id) || []) {
       depth.set(target, Math.max(depth.get(target) || 0, (depth.get(id) || 0) + 1));
-      pending.set(target, pending.get(target) - 1);
-      if (pending.get(target) === 0) queue.push(target);
+      const rem = (pending.get(target) || 0) - 1;
+      pending.set(target, rem);
+      if (rem === 0) queue.push(target);
     }
   }
-  const rows = new Map();
+  const rows = new Map<number, number>();
   nodes.forEach(node => {
     const column = depth.get(node.id) || 0;
     const row = rows.get(column) || 0;
@@ -51,27 +109,27 @@ function layoutAIGraph(nodes, edges) {
   return nodes;
 }
 
-function normalizeAIWorkflow(raw) {
+function normalizeAIWorkflow(raw: AiWorkflowRaw): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
   const sourceNodes = Array.isArray(raw.nodes) ? raw.nodes : [];
   const nodes = sourceNodes.map((node, index) => normalizeAINode(node, index));
   const known = new Set(nodes.map(node => node.id));
-  const edges = (Array.isArray(raw.edges) ? raw.edges : []).filter(edge => known.has(edge.source) && known.has(edge.target) && edge.source !== edge.target).map(normalizeAIEdge);
+  const edges = (Array.isArray(raw.edges) ? raw.edges : []).filter(edge => edge.source && edge.target && known.has(edge.source) && known.has(edge.target) && edge.source !== edge.target).map(normalizeAIEdge);
   layoutAIGraph(nodes, edges);
   return {nodes, edges};
 }
 
-function normalizeAINode(node, index) {
+function normalizeAINode(node: WorkflowNode, index: number): WorkflowNode {
   const pos = node.position && Number.isFinite(node.position.x) && Number.isFinite(node.position.y) ? {x: node.position.x, y: node.position.y} : undefined;
   return {...node, id: node.id || uid('node'), name: node.name || node.type || ('步骤 ' + (index + 1)), type: node.type || 'agent', position: pos};
 }
 
-function normalizeAIEdge(edge) {
+function normalizeAIEdge(edge: WorkflowEdge): WorkflowEdge {
   return {...edge, id: edge.id || uid('edge'), when: edge.when || 'success'};
 }
 
 // ---- 流式草稿解析：从 submit_assistant_reply 的参数增量里挑出已完整的节点/连线 ----
 
-function aiDecodePartialString(text, start) {
+function aiDecodePartialString(text: string, start: number): string {
   let out = '';
   for (let i = start; i < text.length; i++) {
     const ch = text[i];
@@ -86,26 +144,26 @@ function aiDecodePartialString(text, start) {
       i += 5;
       continue;
     }
-    out += {n: '\n', t: '\t', r: '\r', b: '\b', f: '\f'}[nx] ?? nx;
+    out += ({n: '\n', t: '\t', r: '\r', b: '\b', f: '\f'} as Record<string, string>)[nx] ?? nx;
     i++;
   }
   return out;
 }
 
 // Body may arrive as an object or, from some models, as a JSON string.
-function aiDraftBodyText(buffer) {
+function aiDraftBodyText(buffer: string): string {
   const m = /"body"\s*:\s*"/.exec(buffer);
   if (m && !/"body"\s*:\s*\{/.test(buffer.slice(0, m.index + m[0].length + 1))) return aiDecodePartialString(buffer, m.index + m[0].length);
   return buffer;
 }
 
-function aiExtractArray(text, key) {
+function aiExtractArray<T = unknown>(text: string, key: string): { items: T[]; closed: boolean } {
   const re = new RegExp('"' + key + '"\\s*:\\s*\\[', 'g');
-  let m;
+  let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     if (text[m.index - 1] !== '\\') break;
   }
-  const items = [];
+  const items: T[] = [];
   if (!m) return {items, closed: false};
   let depth = 0, start = -1, inStr = false, esc = false;
   for (let i = m.index + m[0].length; i < text.length; i++) {
@@ -126,7 +184,7 @@ function aiExtractArray(text, key) {
       if (depth === 0) return {items, closed: true};
       depth--;
       if (depth === 0 && start >= 0) {
-        try { items.push(JSON.parse(text.slice(start, i + 1))); } catch {}
+        try { items.push(JSON.parse(text.slice(start, i + 1)) as T); } catch {}
         start = -1;
       }
     }
@@ -134,40 +192,40 @@ function aiExtractArray(text, key) {
   return {items, closed: false};
 }
 
-function aiExtractName(text) {
+function aiExtractName(text: string): string {
   const nodesAt = text.search(/"nodes"\s*:/);
   const head = nodesAt >= 0 ? text.slice(0, nodesAt) : text;
   const all = [...head.matchAll(/"name"\s*:\s*"((?:[^"\\]|\\.)*)"/g)];
   if (!all.length) return '';
-  try { return JSON.parse('"' + all[all.length - 1][1] + '"'); } catch { return ''; }
+  try { return String(JSON.parse('"' + all[all.length - 1][1] + '"')); } catch { return ''; }
 }
 
-function parseStreamingWorkflow(buffer) {
+function parseStreamingWorkflow(buffer: string): { name: string; nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
   const text = aiDraftBodyText(buffer);
-  return {name: aiExtractName(text), nodes: aiExtractArray(text, 'nodes').items, edges: aiExtractArray(text, 'edges').items};
+  return {name: aiExtractName(text), nodes: aiExtractArray<WorkflowNode>(text, 'nodes').items, edges: aiExtractArray<WorkflowEdge>(text, 'edges').items};
 }
 
 // An edit streams operations ({"op":"add_node",…}); place each added node and
 // wire as soon as its operation is complete.
-function parseStreamingOperations(buffer) {
-  const ops = aiExtractArray(aiDraftBodyText(buffer), 'operations').items;
+function parseStreamingOperations(buffer: string): { name: string; nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
+  const ops = aiExtractArray<AiStreamingOp>(aiDraftBodyText(buffer), 'operations').items;
   return {
     name: '',
-    nodes: ops.filter(op => op?.op === 'add_node' && op.node?.id).map(op => op.node),
-    edges: ops.filter(op => op?.op === 'add_edge' && op.source && op.target).map(op => ({source: op.source, target: op.target, when: op.when || 'success'}))
+    nodes: ops.filter((op): op is AiStreamingOp & { node: WorkflowNode } => op?.op === 'add_node' && !!op.node?.id).map(op => op.node),
+    edges: ops.filter((op): op is AiStreamingOp & { source: string; target: string } => op?.op === 'add_edge' && !!op.source && !!op.target).map(op => ({source: op.source, target: op.target, when: op.when || 'success'}))
   };
 }
 
 // ---- 面板：嵌入对话，转发画布上下文 ----
 
-function shellForAIWorkflow(raw) {
+function shellForAIWorkflow(raw: AiWorkflowRaw): WorkflowDefinition {
   const existing = (state.data?.workflows || []).find(item => item.id && item.id === raw.id);
   const current = state.workflow && state.workflow.id === raw.id ? state.workflow : null;
   const revision = (existing || current)
     ? Math.max(
         Number(existing?.revision) || 0,
         Number(current?.revision) || 0,
-        Number.isFinite(raw.revision) ? raw.revision : 0
+        raw.revision !== undefined && Number.isFinite(raw.revision) ? raw.revision : 0
       )
     : 0;
   const requestedSandbox = String(raw.sandboxProfileId || '').trim();
@@ -176,10 +234,10 @@ function shellForAIWorkflow(raw) {
   const chosenSandbox = requestedSandbox || String(current?.sandboxProfileId || '').trim();
   const fallbackSandbox = typeof defaultSOPSandbox === 'function' ? defaultSOPSandbox()?.id : '';
   const sandboxProfileId = autoSelectSandbox ? '' : (chosenSandbox || fallbackSandbox || 'generic-docker');
-  const shell = existing ? clone(existing) : {
+  const shell: WorkflowDefinition = existing ? clone(existing) : {
     id: raw.id || uid('sop'),
     name: raw.name || 'AI 编排 LOOP',
-    version: Number.isFinite(raw.version) ? raw.version : 1,
+    version: raw.version !== undefined && Number.isFinite(raw.version) ? raw.version : 1,
     revision,
     status: 'draft',
     projectId: raw.projectId || state.projectFilter || '',
@@ -201,7 +259,7 @@ function shellForAIWorkflow(raw) {
   return shell;
 }
 
-function setAIBuildStatus(text, failed=false) {
+function setAIBuildStatus(text: string, failed=false): void {
   const status = $('#aiBuildStatus');
   if (!status) return;
   status.hidden = !text;
@@ -211,21 +269,21 @@ function setAIBuildStatus(text, failed=false) {
   }
 }
 
-function aiOrchestratorFrame() {
-  return $('#aiOrchestratorFrame');
+function aiOrchestratorFrame(): HTMLIFrameElement | null {
+  return $<HTMLIFrameElement>('#aiOrchestratorFrame');
 }
 
-function aiOrchestratorContext() {
+function aiOrchestratorContext(): { projectId: string; workflowId: string } {
   return {projectId: state.projectFilter || state.workflow?.projectId || '', workflowId: state.workflow?.id || ''};
 }
 
-function postToAIOrchestrator(type, payload = {}) {
+function postToAIOrchestrator(type: string, payload: Record<string, unknown> = {}): void {
   const target = aiOrchestratorFrame()?.contentWindow;
   if (target) target.postMessage({type, ...payload}, location.origin);
 }
 
 // Load the chat on first open; afterwards only tell it which LOOP is shown.
-function syncAIOrchestratorFrame() {
+function syncAIOrchestratorFrame(): void {
   const frame = aiOrchestratorFrame();
   if (!frame || $('#aiOrchestrator')?.hidden !== false) return;
   const context = aiOrchestratorContext();
@@ -241,7 +299,7 @@ function syncAIOrchestratorFrame() {
   postToAIOrchestrator(AI_MESSAGES.context, context);
 }
 
-function setAIOrchestratorOpen(open) {
+function setAIOrchestratorOpen(open: boolean): void {
   const panel = $('#aiOrchestrator');
   if (!panel) return;
   const changed = panel.hidden === open;
@@ -255,14 +313,14 @@ function setAIOrchestratorOpen(open) {
   if (open) {
     syncAIOrchestratorFrame();
     aiOrchestratorFrame()?.focus();
-  } else window.HuiPopover?.closeAll();
+  } else window.HuiPopover?.closeAll?.();
 }
 
-function openAIOrchestrator() {
+function openAIOrchestrator(): void {
   setAIOrchestratorOpen(true);
 }
 
-function abortAIBuild() {
+function abortAIBuild(): void {
   const build = aiBuild;
   const restore = isCurrentAIBuild(build);
   aiBuildToken++;
@@ -273,12 +331,12 @@ function abortAIBuild() {
   setAIBuildStatus('');
 }
 
-function resetAIOrchestrator() {
+function resetAIOrchestrator(): void {
   abortAIBuild();
   postToAIOrchestrator(AI_MESSAGES.newConversation);
 }
 
-function syncCanvasAIEntry() {
+function syncCanvasAIEntry(): void {
   const entry = $('#canvasAIEntry');
   if (!entry) return;
   entry.hidden = !!aiBuild || !state.workflow || (state.workflow.nodes || []).length > 0;
@@ -286,33 +344,43 @@ function syncCanvasAIEntry() {
 
 // The chat asks before every turn: the canvas prepares the build and hands
 // over the graph it shows, so the server edits exactly what the user sees.
-async function beginAIOrchestratorTurn(requestId) {
-  const reply = (payload) => postToAIOrchestrator(AI_MESSAGES.begun, {requestId, ...payload});
-  if (!state.projectFilter) return reply({ok: false, error: '先在顶栏选择项目'});
-  if (aiBuild) return reply({ok: false, error: '画布还在生成上一轮的流程，请稍候'});
+async function beginAIOrchestratorTurn(requestId: unknown): Promise<void> {
+  const reply = (payload: Record<string, unknown>) => postToAIOrchestrator(AI_MESSAGES.begun, {requestId, ...payload});
+  if (!state.projectFilter) { reply({ok: false, error: '先在顶栏选择项目'}); return; }
+  if (aiBuild) { reply({ok: false, error: '画布还在生成上一轮的流程，请稍候'}); return; }
   const context = aiOrchestratorContext();
   await refreshWorkflowAgents().catch(() => {});
   const current = aiOrchestratorContext();
   if (aiBuild || context.projectId !== current.projectId || context.workflowId !== current.workflowId) {
-    return reply({ok: false, error: '画布已切换，请重试'});
+    reply({ok: false, error: '画布已切换，请重试'});
+    return;
   }
   const canvas = state.workflow ? aiClone(state.workflow) : null;
   const build = await beginAIOrchestration();
-  if (!build) return reply({ok: false, error: '画布暂时不能编排'});
+  if (!build) { reply({ok: false, error: '画布暂时不能编排'}); return; }
   reply({ok: true, projectId: state.projectFilter, workflowId: canvas?.id || state.workflow?.id || '', canvas});
 }
 
-function ingestAIDraftBuffer(buffer) {
+function ingestAIDraftBuffer(buffer: unknown): void {
   const build = aiBuild;
   if (!build || typeof buffer !== 'string') return;
   build.buffer = buffer;
   ingestStreamingWorkflow(build.mode === 'edit' ? parseStreamingOperations(buffer) : parseStreamingWorkflow(buffer));
 }
 
-async function handleAIOrchestratorMessage(event) {
+async function handleAIOrchestratorMessage(event: MessageEvent): Promise<unknown> {
   const frame = aiOrchestratorFrame();
   if (!frame || event.source !== frame.contentWindow || event.origin !== location.origin) return;
-  const data = event.data || {};
+  const data = (event.data || {}) as {
+    type?: string;
+    requestId?: unknown;
+    buffer?: unknown;
+    draft?: { tool?: string; body?: AiWorkflowRaw | string | null };
+    projectId?: string;
+    workflowId?: string;
+    role?: AiRoleDraftPayload;
+    error?: string;
+  };
   switch (data.type) {
     case AI_MESSAGES.ready:
       frame.dataset.context = '';
@@ -321,7 +389,8 @@ async function handleAIOrchestratorMessage(event) {
     case AI_MESSAGES.begin:
       return beginAIOrchestratorTurn(data.requestId);
     case AI_MESSAGES.draft:
-      return ingestAIDraftBuffer(data.buffer);
+      ingestAIDraftBuffer(data.buffer);
+      return;
     case AI_MESSAGES.reply:
       if (data.draft?.tool === 'agents_save') {
         abortAIBuild();
@@ -329,7 +398,7 @@ async function handleAIOrchestratorMessage(event) {
       }
       return finishAIOrchestration(data.draft?.body || null);
     case AI_MESSAGES.role:
-      if (!aiBuild && data.projectId === state.projectFilter && data.workflowId === state.workflow?.id) {
+      if (!aiBuild && data.projectId === state.projectFilter && data.workflowId === state.workflow?.id && data.role) {
         configureAIRoleDraft(data.role);
       }
       return;
@@ -338,7 +407,7 @@ async function handleAIOrchestratorMessage(event) {
       if (data.error) setAIBuildStatus(data.error, true);
       return;
     case AI_MESSAGES.place:
-      if (!aiBuild && data.draft) await playAIDraft(data.draft);
+      if (!aiBuild && data.draft) await playAIDraft(data.draft as AiWorkflowRaw | string);
       return;
     case AI_MESSAGES.reset:
       if (aiBuild) abortAIBuild();
@@ -346,19 +415,22 @@ async function handleAIOrchestratorMessage(event) {
   }
 }
 
-function bindOrchestrator() {
+function bindOrchestrator(): void {
   const open = $('#openAIOrchestrator');
   if (!open || open.dataset.bound) return;
   open.dataset.bound = '1';
   open.onclick = () => setAIOrchestratorOpen($('#aiOrchestrator')?.hidden !== false);
-  $('#closeAIOrchestrator').onclick = () => setAIOrchestratorOpen(false);
-  $('#aiOrchestratorReset').onclick = resetAIOrchestrator;
-  $('#canvasAIEntry').onclick = openAIOrchestrator;
+  const closeBtn = $('#closeAIOrchestrator');
+  if (closeBtn) closeBtn.onclick = () => setAIOrchestratorOpen(false);
+  const resetBtn = $('#aiOrchestratorReset');
+  if (resetBtn) resetBtn.onclick = resetAIOrchestrator;
+  const entryBtn = $('#canvasAIEntry');
+  if (entryBtn) entryBtn.onclick = openAIOrchestrator;
   window.addEventListener('message', event => { void handleAIOrchestratorMessage(event); });
   if (typeof renderCanvas === 'function' && !renderCanvas.aiWrapped) {
     const base = renderCanvas;
-    renderCanvas = function () {
-      const out = base.apply(this, arguments);
+    renderCanvas = function (this: unknown) {
+      const out = base.apply(this, arguments as unknown as []);
       syncCanvasAIEntry();
       placeAIGhost();
       syncAIOrchestratorFrame();
@@ -371,25 +443,25 @@ function bindOrchestrator() {
 
 // ---- 画布构建：队列逐个放节点、画连线，镜头跟随 ----
 
-function aiSleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+function aiSleep(ms: number): Promise<void> {
+  return new Promise(resolve => window.setTimeout(resolve, ms));
 }
 
-function aiCanvasFollow(x, y) {
+function aiCanvasFollow(x: number, y: number): void {
   flowViewport.centerOn(x + 122, y + 60, {smooth: true});
 }
 
-function aiProvisionalPosition(index) {
+function aiProvisionalPosition(index: number): { x: number; y: number } {
   return {x: 80 + index * 280, y: 120};
 }
 
-function setAIGhostText(text) {
+function setAIGhostText(text: string): void {
   if (!aiBuild) return;
   aiBuild.ghostText = text;
   placeAIGhost();
 }
 
-function placeAIGhost() {
+function placeAIGhost(): void {
   const host = $('#nodes');
   if (!host) return;
   host.querySelector('.ai-ghost-node')?.remove();
@@ -403,12 +475,12 @@ function placeAIGhost() {
   host.append(ghost);
 }
 
-function isCurrentAIBuild(build) {
+function isCurrentAIBuild(build: AiBuildState | null): build is AiBuildState {
   return !!build && aiBuild === build && build.token === aiBuildToken
     && state.projectFilter === build.projectId && state.workflow?.id === build.workflowId;
 }
 
-async function startAIBuild(raw, opts = {}) {
+async function startAIBuild(raw: AiWorkflowRaw, opts: { confirmed?: boolean; ghost?: string } = {}): Promise<AiBuildState | null> {
   const occupied = !!state.workflow && ((state.workflow.nodes || []).length > 0 || state.workflowDirty);
   if (occupied && !opts.confirmed) {
     const ok = await afConfirm({
@@ -441,7 +513,7 @@ async function startAIBuild(raw, opts = {}) {
   return aiBuild;
 }
 
-function ingestStreamingWorkflow(graph) {
+function ingestStreamingWorkflow(graph: { name: string; nodes: WorkflowNode[]; edges: WorkflowEdge[] }): void {
   const build = aiBuild;
   if (!isCurrentAIBuild(build)) return;
   if (graph.name && state.workflow && state.workflow.name !== graph.name) {
@@ -460,18 +532,18 @@ function ingestStreamingWorkflow(graph) {
     if (build.wired.has(key) || build.pendingEdges.some(item => item.key === key) || build.queue.some(item => item.kind === 'edge' && item.key === key)) return;
     build.pendingEdges.push({key, data: normalizeAIEdge(edge)});
   });
-  drainAIBuild();
+  void drainAIBuild();
 }
 
-function drainAIBuild() {
+function drainAIBuild(): Promise<void> | undefined {
   const build = aiBuild;
-  if (!build || build.draining) return build?.draining;
+  if (!build || build.draining) return build?.draining || undefined;
   build.draining = (async () => {
     // Yield first so the assignment above lands before the loop can finish and clear it.
     await Promise.resolve();
     try {
       while (isCurrentAIBuild(build)) {
-        const ready = build.pendingEdges.findIndex(item => build.placed.has(item.data.source) && build.placed.has(item.data.target));
+        const ready = build.pendingEdges.findIndex(item => item.data.source && item.data.target && build.placed.has(item.data.source) && build.placed.has(item.data.target));
         if (ready >= 0) {
           const [item] = build.pendingEdges.splice(ready, 1);
           build.queue.push({kind: 'edge', key: item.key, data: item.data});
@@ -488,8 +560,10 @@ function drainAIBuild() {
   return build.draining;
 }
 
-async function aiPlaceNode(build, node) {
+async function aiPlaceNode(build: AiBuildState, node: WorkflowNode): Promise<void> {
+  if (!state.workflow) return;
   if (!node.position) node.position = aiProvisionalPosition(build.placed.size);
+  if (!state.workflow.nodes) state.workflow.nodes = [];
   state.workflow.nodes.push(node);
   build.placed.set(node.id, node);
   if ($('#aiOrchestrator')?.hidden === false) state.selectedNode = node.id;
@@ -502,8 +576,9 @@ async function aiPlaceNode(build, node) {
   await aiSleep(420);
 }
 
-function aiDrawEdge(edgeId) {
-  const path = document.querySelector('[data-edge="' + (CSS.escape ? CSS.escape(edgeId) : edgeId) + '"] .edge');
+function aiDrawEdge(edgeId: string | undefined): void {
+  if (!edgeId) return;
+  const path = document.querySelector<SVGGeometryElement>('[data-edge="' + (CSS.escape ? CSS.escape(edgeId) : edgeId) + '"] .edge');
   if (!path || typeof path.getTotalLength !== 'function') return;
   const len = path.getTotalLength();
   path.classList.add('ai-just-wired');
@@ -512,32 +587,35 @@ function aiDrawEdge(edgeId) {
   path.getBoundingClientRect();
   path.style.transition = 'stroke-dashoffset .5s ease-out';
   path.style.strokeDashoffset = '0';
-  setTimeout(() => { path.style.strokeDasharray = ''; path.style.strokeDashoffset = ''; path.style.transition = ''; }, 700);
+  window.setTimeout(() => { path.style.strokeDasharray = ''; path.style.strokeDashoffset = ''; path.style.transition = ''; }, 700);
 }
 
-async function aiWireEdge(build, edge, key) {
+async function aiWireEdge(build: AiBuildState, edge: WorkflowEdge, key: string): Promise<void> {
+  if (!state.workflow) return;
   build.wired.add(key);
+  if (!state.workflow.edges) state.workflow.edges = [];
   state.workflow.edges.push(edge);
   renderEdges();
   aiDrawEdge(edge.id);
-  const from = build.placed.get(edge.source);
-  const to = build.placed.get(edge.target);
+  const from = edge.source ? build.placed.get(edge.source) : undefined;
+  const to = edge.target ? build.placed.get(edge.target) : undefined;
   setAIBuildStatus('连线 ' + (from?.name || edge.source) + ' → ' + (to?.name || edge.target));
   await aiSleep(280);
 }
 
 // Glide every node to its final layered position, then redraw the wires.
-async function aiRelayout(build) {
-  const nodes = state.workflow.nodes;
+async function aiRelayout(build: AiBuildState): Promise<void> {
+  if (!state.workflow) return;
+  const nodes = state.workflow.nodes || [];
   const target = nodes.map(node => ({...node, position: build.freePositions ? undefined : node.position}));
-  layoutAIGraph(target, state.workflow.edges);
-  const moved = target.some((node, i) => node.position.x !== nodes[i].position.x || node.position.y !== nodes[i].position.y);
+  layoutAIGraph(target, state.workflow.edges || []);
+  const moved = target.some((node, i) => node.position?.x !== nodes[i].position?.x || node.position?.y !== nodes[i].position?.y);
   if (!moved) return;
   const canvas = $('#canvas');
   canvas?.classList.add('ai-relayout');
   target.forEach((node, i) => {
-    const el = document.querySelector('.flow-node[data-id="' + (CSS.escape ? CSS.escape(node.id) : node.id) + '"]');
-    if (el) { el.style.left = node.position.x + 'px'; el.style.top = node.position.y + 'px'; }
+    const el = document.querySelector<HTMLElement>('.flow-node[data-id="' + (CSS.escape ? CSS.escape(node.id) : node.id) + '"]');
+    if (el && node.position) { el.style.left = node.position.x + 'px'; el.style.top = node.position.y + 'px'; }
     nodes[i].position = node.position;
   });
   await aiSleep(620);
@@ -546,29 +624,29 @@ async function aiRelayout(build) {
 }
 
 // Fit the whole flow into view once it has been built.
-async function aiOverview() {
+async function aiOverview(): Promise<void> {
   if (!(state.workflow?.nodes || []).length) return;
   flowViewport.fit({smooth: true});
   await aiSleep(600);
 }
 
-function finishAIBuildVisuals() {
+function finishAIBuildVisuals(): void {
   const canvas = $('#canvas');
   canvas?.classList.remove('ai-building', 'ai-relayout');
   $('#nodes')?.querySelector('.ai-ghost-node')?.remove();
   document.querySelectorAll('.ai-live-thought.live').forEach(box => box.classList.remove('live'));
 }
 
-async function completeAIBuild(build, finalRaw) {
+async function completeAIBuild(build: AiBuildState, finalRaw: AiWorkflowRaw | null): Promise<boolean> {
   if (build.mode === 'edit') return completeAIEdit(build, finalRaw);
   if (finalRaw && Array.isArray(finalRaw.nodes)) {
     ingestStreamingWorkflow({name: finalRaw.name || '', nodes: finalRaw.nodes, edges: finalRaw.edges || []});
   }
   await drainAIBuild();
-  if (!isCurrentAIBuild(build)) return false;
+  if (!isCurrentAIBuild(build) || !state.workflow) return false;
   if (finalRaw && Array.isArray(finalRaw.nodes)) {
     const finalById = new Map(finalRaw.nodes.filter(n => n.id).map(n => [n.id, n]));
-    state.workflow.nodes.forEach(node => {
+    (state.workflow.nodes || []).forEach(node => {
       const fin = finalById.get(node.id);
       if (fin) Object.assign(node, {...fin, position: node.position});
     });
@@ -589,7 +667,7 @@ async function completeAIBuild(build, finalRaw) {
   if (!await validateAIBuildRoles(build)) return false;
   build.ghostHidden = true;
   placeAIGhost();
-  if (!state.workflow.nodes.length) {
+  if (!(state.workflow.nodes || []).length) {
     finishAIBuildVisuals();
     aiBuild = null;
     syncCanvasAIEntry();
@@ -597,25 +675,25 @@ async function completeAIBuild(build, finalRaw) {
   }
   setAIBuildStatus('整理布局…');
   await aiRelayout(build);
-  if (!isCurrentAIBuild(build)) return false;
+  if (!isCurrentAIBuild(build) || !state.workflow) return false;
   const canvas = $('#canvas');
   finishAIBuildVisuals();
   canvas?.classList.add('ai-done');
-  setTimeout(() => canvas?.classList.remove('ai-done'), 1600);
+  window.setTimeout(() => canvas?.classList.remove('ai-done'), 1600);
   aiBuild = null;
   dirty();
   renderWorkflowMeta();
   renderCanvas();
   renderProperties();
-  aiOverview();
-  setAIBuildStatus(state.workflow.edges.length ? '节点和连线都已放好，确认后点保存' : '节点已放好，确认后点保存');
+  void aiOverview();
+  setAIBuildStatus((state.workflow.edges || []).length ? '节点和连线都已放好，确认后点保存' : '节点已放好，确认后点保存');
   return true;
 }
 
-async function validateAIBuildRoles(build) {
-  const unavailable = () => state.workflow.nodes.filter(node => node.type === 'agent'
+async function validateAIBuildRoles(build: AiBuildState): Promise<boolean> {
+  const unavailable = () => (state.workflow?.nodes || []).filter(node => node.type === 'agent'
     && !(isPreviewBuildNode(node.id) && node.agentId === PREVIEW_BUILD_AGENT_ID)
-    && !workflowAgent(node.agentId));
+    && !workflowAgent(node.agentId || ''));
   if (!isCurrentAIBuild(build)) return false;
   if (!unavailable().length) return true;
   // A role may have been created or shared while the assistant was working.
@@ -629,40 +707,41 @@ async function validateAIBuildRoles(build) {
   return false;
 }
 
-function configureAIRoleDraft(role) {
+function configureAIRoleDraft(role: AiRoleDraftPayload): void {
   if (!role?.name || catalogGeneric(state.workflow)) return;
   const {id, name, description, prompt, executorId, model} = role;
-  if (id && agentIdTaken(id)) return toast('这个角色标识已存在，请使用已保存的角色继续编排');
+  if (id && agentIdTaken(id)) { toast('这个角色标识已存在，请使用已保存的角色继续编排'); return; }
   openAgentWizard({id: '', name, description, prompt, executorId, model, projectId: state.projectFilter});
   if (id) {
     state.agentIdAuto = false;
-    $('#agentForm').elements.id.value = id;
+    const idInput = $<HTMLFormElement>('#agentForm')?.elements.namedItem('id') as HTMLInputElement | null;
+    if (idInput) idInput.value = id;
     syncAgentSlug();
   }
   setAgentCreateStep(2);
 }
 
-function aiClone(value) {
-  return value == null ? value : JSON.parse(JSON.stringify(value));
+function aiClone<T>(value: T): T {
+  return value == null ? value : JSON.parse(JSON.stringify(value)) as T;
 }
 
 // The server applies edit operations to the canvas it was given, so ids are
 // stable: match by id and keep layout and scripts the model left out.
-function mergeAIEdit(base, incoming) {
+function mergeAIEdit(base: WorkflowDefinition | undefined, incoming: AiWorkflowRaw): WorkflowDefinition {
   const prevNodes = base?.nodes || [];
   const nodes = (Array.isArray(incoming?.nodes) ? incoming.nodes : []).map((raw, index) => {
     const normalized = normalizeAINode(raw, index);
     const prev = prevNodes.find(node => node.id === normalized.id);
     if (!prev) return normalized;
-    const merged = {...prev, ...normalized};
+    const merged: WorkflowNode = {...prev, ...normalized};
     if (!raw.script && prev.script) merged.script = prev.script;
     if (!raw.position || !Number.isFinite(raw.position.x)) merged.position = prev.position;
     return merged;
   });
   const known = new Set(nodes.map(node => node.id));
   const edges = (Array.isArray(incoming?.edges) ? incoming.edges : []).map(normalizeAIEdge)
-    .filter(edge => known.has(edge.source) && known.has(edge.target) && edge.source !== edge.target);
-  const shell = {...(base || {}), ...(incoming || {}), nodes, edges};
+    .filter(edge => edge.source && edge.target && known.has(edge.source) && known.has(edge.target) && edge.source !== edge.target);
+  const shell: WorkflowDefinition = {...(base || {id: incoming?.id || uid('sop')}), ...(incoming || {}), nodes, edges};
   shell.name = incoming?.name || base?.name;
   const incomingSandbox = String(incoming?.sandboxProfileId || '').trim();
   if (incoming?.autoSelectSandbox === true) {
@@ -695,15 +774,15 @@ function mergeAIEdit(base, incoming) {
 }
 
 // A canvas with steps is edited in place; an empty one gets a new graph.
-async function beginAIOrchestration() {
+async function beginAIOrchestration(): Promise<AiBuildState | null> {
   const hasGraph = !!state.workflow && (state.workflow.nodes || []).length > 0;
-  if (hasGraph) {
+  if (hasGraph && state.workflow) {
     const token = ++aiBuildToken;
     finishAIBuildVisuals();
     aiBuild = {
       token, projectId: state.projectFilter, workflowId: state.workflow.id, selectedNode: state.selectedNode,
       buffer: '', thought: '',
-      placed: new Map(state.workflow.nodes.map(node => [node.id, node])),
+      placed: new Map((state.workflow.nodes || []).map(node => [node.id, node])),
       wired: new Set((state.workflow.edges || []).map(edge => edge.source + '→' + edge.target)),
       pendingEdges: [], queue: [], draining: null,
       ghostText: '', ghostHidden: true, freePositions: false,
@@ -734,24 +813,24 @@ async function beginAIOrchestration() {
   return build;
 }
 
-async function completeAIEdit(build, finalRaw) {
-  if (!isCurrentAIBuild(build)) return false;
+async function completeAIEdit(build: AiBuildState, finalRaw: AiWorkflowRaw | null): Promise<boolean> {
+  if (!isCurrentAIBuild(build) || !state.workflow) return false;
   if (!finalRaw || !Array.isArray(finalRaw.nodes) || !finalRaw.nodes.length) {
     abortAIBuild();
     return false;
   }
   const merged = mergeAIEdit(build.base, finalRaw);
-  const oldIds = new Set((build.base.nodes || []).map(node => node.id));
+  const oldIds = new Set((build.base?.nodes || []).map(node => node.id));
   const streamed = new Map((state.workflow.nodes || []).map(node => [node.id, node]));
   // Nodes already placed while the edit streamed keep where they landed.
-  merged.nodes.forEach(node => {
-    if (!node.position && streamed.get(node.id)?.position) node.position = streamed.get(node.id).position;
+  (merged.nodes || []).forEach(node => {
+    if (!node.position && streamed.get(node.id)?.position) node.position = streamed.get(node.id)?.position;
   });
-  const kept = merged.nodes.filter(node => oldIds.has(node.id) || streamed.has(node.id));
+  const kept = (merged.nodes || []).filter(node => oldIds.has(node.id) || streamed.has(node.id));
   const keptIds = new Set(kept.map(node => node.id));
-  const newcomers = merged.nodes.filter(node => !keptIds.has(node.id));
-  const immediateEdges = merged.edges.filter(edge => keptIds.has(edge.source) && keptIds.has(edge.target));
-  const laterEdges = merged.edges.filter(edge => !keptIds.has(edge.source) || !keptIds.has(edge.target));
+  const immediateEdges = (merged.edges || []).filter(edge => edge.source && edge.target && keptIds.has(edge.source) && keptIds.has(edge.target));
+  const laterEdges = (merged.edges || []).filter(edge => !edge.source || !edge.target || !keptIds.has(edge.source) || !keptIds.has(edge.target));
+  const newcomers = (merged.nodes || []).filter(node => !keptIds.has(node.id));
   state.workflow = {...merged, nodes: kept.slice(), edges: immediateEdges.slice()};
   build.placed = new Map(kept.map(node => [node.id, node]));
   build.wired = new Set(immediateEdges.map(edge => edge.source + '→' + edge.target));
@@ -762,7 +841,7 @@ async function completeAIEdit(build, finalRaw) {
   renderProperties();
   if (newcomers.length || laterEdges.length) {
     setAIBuildStatus('补上新的步骤…');
-    ingestStreamingWorkflow({name: merged.name, nodes: newcomers, edges: laterEdges});
+    ingestStreamingWorkflow({name: merged.name || '', nodes: newcomers, edges: laterEdges});
     await drainAIBuild();
   }
   if (!await validateAIBuildRoles(build)) return false;
@@ -775,26 +854,26 @@ async function completeAIEdit(build, finalRaw) {
   renderCanvas();
   renderProperties();
   setAIBuildStatus('已改在当前流程上，确认后点保存');
-  return (state.workflow.nodes || []).length > 0;
+  return (state.workflow?.nodes || []).length > 0;
 }
 
-function restoreAIBuildFailure(build) {
+function restoreAIBuildFailure(build: AiBuildState | null): void {
   if (!build) return;
-  state.workflow = build.mode === 'edit' ? build.base : build.previous;
+  state.workflow = (build.mode === 'edit' ? build.base : build.previous) || null;
   state.selectedNode = build.selectedNode;
   renderWorkflowMeta();
   renderCanvas();
   renderProperties();
 }
 
-function aiDraftObject(raw) {
-  if (typeof raw !== 'string') return raw && typeof raw === 'object' ? raw : null;
-  try { return JSON.parse(raw); } catch { return null; }
+function aiDraftObject(raw: unknown): AiWorkflowRaw | null {
+  if (typeof raw !== 'string') return raw && typeof raw === 'object' ? raw as AiWorkflowRaw : null;
+  try { return JSON.parse(raw) as AiWorkflowRaw; } catch { return null; }
 }
 
 // The turn's reply arrived. An edit keeps the LOOP's id; a body with another
 // id is a new LOOP and replaces the canvas only after the user agrees.
-async function finishAIOrchestration(raw) {
+async function finishAIOrchestration(raw: unknown): Promise<boolean> {
   const build = aiBuild;
   if (!isCurrentAIBuild(build)) {
     if (build) abortAIBuild();
@@ -815,7 +894,7 @@ async function finishAIOrchestration(raw) {
 }
 
 // "重新放到画布" on an earlier reply.
-async function playAIDraft(raw) {
+async function playAIDraft(raw: AiWorkflowRaw | string): Promise<boolean> {
   const body = aiDraftObject(raw);
   if (!body) return false;
   if (state.workflow && body.id && body.id === state.workflow.id && (state.workflow.nodes || []).length) {
@@ -826,7 +905,7 @@ async function playAIDraft(raw) {
 }
 
 // Replays a finished draft (e.g. from the side assistant) with the same builder.
-async function playWorkflowOnCanvas(raw, opts = {}) {
+async function playWorkflowOnCanvas(raw: AiWorkflowRaw, opts: { confirmed?: boolean; source?: string } = {}): Promise<boolean> {
   const graph = normalizeAIWorkflow(raw || {});
   if (!graph.nodes.length) {
     toast('AI 没有给出可放置的节点');

@@ -5,15 +5,18 @@ interface WorkflowNode {
   agentId?: string;
   position?: { x: number; y: number };
   rejectTo?: string;
+  script?: string;
   notifications?: NotificationBinding[];
   [key: string]: unknown;
 }
 
 interface WorkflowEdge {
+  id?: string;
   from?: string;
   to?: string;
   source?: string;
   target?: string;
+  when?: string;
   [key: string]: unknown;
 }
 
@@ -38,9 +41,11 @@ interface WorkflowDefinition {
   projectCredentialIds?: string[];
   metrics?: unknown;
   sharing?: { by?: string; at?: string };
+  createdAt?: string | number;
   updatedAt?: string;
   sourceTemplateVersion?: number;
   publishedRevision?: number;
+  revision?: number;
   version?: number;
   sandboxProfileId?: string;
   autoSelectSandbox?: boolean;
@@ -453,6 +458,23 @@ interface AppState {
   agentWizardStep?: number;
   agentCreateStep?: number;
   agentSaving?: boolean;
+  rooms?: {
+    items: Array<{ id: string; name: string; members?: Array<{ userId: number | string; name?: string; role?: string }> }>;
+    activeId: string;
+    sops: string[];
+    active: boolean;
+    mode: string;
+    sopQuery?: string;
+    sopExpanded?: boolean;
+    threadSignature?: string;
+    mention?: {
+      open: boolean;
+      items: Array<{ kind: string; id: string; name: string; sub?: string }>;
+      index: number;
+      start: number;
+      targetsOnly: boolean;
+    };
+  };
   selectedRun: string | null;
   selectedRunNode: string | null;
   runFilter: string;
@@ -609,7 +631,12 @@ declare function renderObservability(): void;
 declare function renderIssues(): void;
 declare function renderRuns(): void;
 declare function openRepositoryModal(): void;
-declare function renderCanvas(): void;
+declare var renderCanvas: (() => void) & { aiWrapped?: boolean };
+declare function renderEdges(): void;
+declare function syncFlowDrawerLayout(): void;
+declare function sopSandboxChoices(): Array<{ id: string; [key: string]: unknown }>;
+declare function defaultSOPSandbox(choices?: Array<{ id: string }>, preferredId?: string): { id: string } | undefined;
+declare var PREVIEW_BUILD_AGENT_ID: string;
 declare function renderProperties(): void;
 declare function dirty(): void;
 declare function renderAssets(): void;
@@ -1121,7 +1148,6 @@ interface EvoState {
 }
 
 declare var evo: EvoState;
-declare var kb: { drawer: { seq: number }; [key: string]: unknown };
 declare var EVO_CANARY_PERCENTS: number[];
 declare var EVO_CANARY_STATUS: Record<string, [string, string]>;
 declare var EVO_WATCH_STATUS: Record<string, [string, string]>;
@@ -1130,7 +1156,6 @@ declare var EVO_GROUPS: Record<string, [string, string]>;
 declare var EVO_OUTCOMES: Record<string, [string, string]>;
 declare var EVO_SCORES: string[];
 declare var EVO_SNOOZE_DAYS: number;
-declare function kbBadge(label: string, tone?: string, title?: string): string;
 declare function relativeTime(value: string | number | Date): string;
 declare function evoAssetKey(kind: string | undefined, id: string | undefined): string;
 declare function evoIssueRows(): EvoIssueRow[];

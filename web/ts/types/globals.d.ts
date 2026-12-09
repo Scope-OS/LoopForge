@@ -242,6 +242,12 @@ interface ExecutorModelCatalogEntry {
 }
 
 interface Window {
+  __roomsVisibilityBound?: boolean;
+  LoopForgeWorkbench?: { mount: (el: HTMLElement) => void };
+  AgentFlowAssistant?: {
+    draftLabel?: (tool: string) => string;
+    draftTitle?: (draft: Record<string, unknown>) => string;
+  };
   AgentFlowAssistantModels?: AgentFlowAssistantModelsApi;
   AgentFlowExecutorModels?: Record<string, ExecutorModelCatalogEntry> | null;
   __AGENTFLOW_APP_DOMAIN__?: string;
