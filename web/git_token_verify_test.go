@@ -63,7 +63,7 @@ const document={querySelectorAll:()=>[],activeElement:null};
 const window={};
 const location={search:'',pathname:'/',hash:'',origin:'http://localhost'};
 let replaced=0;const history={replaceState(){replaced++}};
-eval(code.slice(code.indexOf('const CREDENTIAL_GROUPS='),code.indexOf('// 谁能改通用模板'))+';globalThis.cred={kind:credentialKind};');
+eval(code.slice(code.indexOf('const CREDENTIAL_GROUPS ='),code.indexOf('// 谁能改通用模板'))+';globalThis.cred={kind:credentialKind};');
 const gitToken=cred.kind('gitToken');
 (async()=>{
  // Entering the page verifies a configured token once and caches the answer.

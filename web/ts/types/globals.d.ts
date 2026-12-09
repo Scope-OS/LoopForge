@@ -182,9 +182,11 @@ interface AssistantModelItem {
 interface AssistantEngineItem {
   id: string;
   name?: string;
+  credential?: string;
   personal?: boolean;
   configured?: boolean;
   unavailable?: boolean;
+  serverMissing?: boolean;
   models: AssistantModelItem[];
 }
 
@@ -195,6 +197,8 @@ interface AssistantModelCatalog {
   preferences?: {
     executor?: string;
     model?: string;
+    effort?: string;
+    approval?: string;
   };
 }
 
@@ -292,7 +296,7 @@ interface Window {
   AgentFlowSlidingTabs?: {
     mount: (root: HTMLElement | null, options?: SlidingTabsOptions) => SlidingTabsController;
   };
-  AgentFlowHarnessIcons?: { hydrate?: (root?: ParentNode | null) => void; render?: (el: Element, name?: string) => void };
+  AgentFlowHarnessIcons?: { hydrate: (root?: ParentNode | null) => void; render?: (el: Element, name?: string) => void };
   HuiPopover?: Readonly<HuiPopoverApi>;
   HuiAuto?: Readonly<HuiAutoApi>;
   enhanceSelect?: (select: HTMLSelectElement | null) => HuiSelectInstance | null;

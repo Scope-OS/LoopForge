@@ -517,7 +517,7 @@ const api = async (path, options = {}) => {
 };
 const $ = () => null, setTimeout = () => {}, location = {origin: 'http://localhost'};
 const document = {activeElement: null, querySelectorAll: () => []};
-eval(code.slice(code.indexOf('const CREDENTIAL_GROUPS='), code.indexOf('// 谁能改通用模板')) +
+eval(code.slice(code.indexOf('const CREDENTIAL_GROUPS ='), code.indexOf('// 谁能改通用模板')) +
   ';globalThis.cred={CREDENTIAL_KINDS,CREDENTIAL_GROUPS,kind:credentialKind,get wizard(){return credentialWizard},set wizard(v){credentialWizard=v}};');
 const count = (html, needle) => html.split(needle).length - 1;
 
@@ -992,7 +992,7 @@ assert.deepEqual(approvalItems().map(r => r.id), ['run-afp']);
 state.data.runs[1].executionContext = {responsibleUserId:7};
 assert.equal(runProjectId(state.data.runs[1]), 'platform');
 assert.ok(code.includes('renderApprovals(true);'));
-assert.ok(code.includes('value:approvalItems().length'));
+assert.ok(code.includes('value: approvalItems().length'));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {
@@ -2160,7 +2160,7 @@ func TestPlatformAdminLivesOnItsOwnView(t *testing.T) {
 	}
 	// 入口只对平台管理员渲染，未授权的 #/platform 要被挡回去；
 	// 后端的 403 是底线，但不能靠它来当第一道门。
-	if !strings.Contains(source, "group.hidden=!isPlatformAdmin()") {
+	if !strings.Contains(source, "group.hidden = !isPlatformAdmin()") {
 		t.Fatal("the platform nav entry is rendered for non-admins")
 	}
 	if !strings.Contains(source, "if (name === 'platform' && !isPlatformAdmin())\n        name = 'collaboration';") {

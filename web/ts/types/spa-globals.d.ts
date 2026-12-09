@@ -449,15 +449,20 @@ interface UserRecord {
   id: number | string;
   loginName?: string;
   chineseName?: string;
+  deptName?: string;
+  staffId?: string;
   isGuest?: boolean;
   isPlatformAdmin?: boolean;
+  gitTokenOAuth?: boolean;
   gitHubCredentialConfigured?: boolean;
   gitSshKeyConfigured?: boolean;
   gitHttpCredentialsConfigured?: boolean;
   codexApiKeyConfigured?: boolean;
   claudeCodeApiKeyConfigured?: boolean;
   codeBuddyApiKeyConfigured?: boolean;
-  agentCliCredentials?: Record<string, { apiKeyConfigured?: boolean }>;
+  codeBuddyInternetEnvironment?: string;
+  codeBuddyBaseUrl?: string;
+  agentCliCredentials?: Record<string, { apiKeyConfigured?: boolean; baseUrl?: string; protocol?: string; models?: CredentialCatalogModel[]; modelsCustomized?: boolean }>;
   [key: string]: unknown;
 }
 
@@ -699,7 +704,9 @@ interface AppDataStore {
   gongfengHost?: string;
   syncing?: boolean;
   schedulerEnabled?: boolean;
-  assistantDefaults?: { executor?: string; model?: string; effort?: string };
+  sponsoredModels?: string[];
+  sponsoredModel?: string;
+  assistantDefaults?: { executor?: string; model?: string; effort?: string; approval?: string };
   capabilities?: { docker?: boolean; [key: string]: unknown };
   executors: Array<{ id: string; kind?: string; model?: string; name?: string; [key: string]: unknown }>;
   sandboxes: SandboxRecord[];
@@ -921,7 +928,12 @@ interface AppState {
     } | null;
     [key: string]: unknown;
   } | null;
-  gitTokenVerify?: unknown;
+  gitTokenVerify?: { userId?: number | string; busy?: boolean; result?: GitTokenVerifyResult | null; checkedAt?: number } | null;
+  gitTokenAnnounceVerify?: boolean;
+  gitTokenVerifyInFlight?: boolean;
+  platformTab?: string;
+  gongfengOAuthEnabled?: boolean;
+  credentialUI?: CredentialUIState | null;
   listPages: Record<string, number>;
   revisionKind?: string | null;
   revisionEntity?: string | null;
@@ -979,36 +991,15 @@ interface IssueLaneRecord {
 
 // Functions/values provided by unconverted web/app/*.js scripts (pruned per batch).
 declare function renderRuns(): void;
-declare function renderDashboard(): void;
 declare function runContext(run: RunRecord | null | undefined): { issue?: IssueRecord | null };
-declare function updateApprovalBadge(): void;
-declare function listenForGongfengOAuth(): void;
 declare function showRunDetail(id: string): void;
 declare function showRunList(): void;
 declare function startRun(): void;
 declare function bindArtifactPreview(): void;
 declare function copyText(text: string, label: string): void;
-declare function renderUserBadge(): void;
-declare function renderPlatformNav(): void;
-declare function renderPersonalSettings(): void;
-declare function renderPlatformAdminPanel(): void;
 declare function loadKnowledgeView(): void;
 declare function stopQueuedRunRefresh(): void;
-declare function closeCredentialWizard(silent?: boolean): void;
-declare function storeCredentialUser(user: UserRecord): void;
-declare function notifyCredentialsChanged(): void;
-declare var credentialWizard: { kind?: string } | null | undefined;
-declare function renderCredentialPanel(): void;
 declare function refreshRuns(silent?: boolean, fromSwitch?: boolean): Promise<unknown> | void;
-declare function setPlatformTabCount(host: Element, tab: string, count: number): void;
-declare function hydrateCredentialIcons(root?: ParentNode | null): void;
-declare function credentialGlyph(name: string, size?: number): string;
-declare function credentialFieldHTML(opts: { label: string; name: string; type?: string; multiline?: boolean; placeholder?: string; hint?: string | null }): string;
-declare function credentialUser(): UserRecord;
-declare function renderCredentialGitGroup(): void;
-declare function rememberCredentialGitHosts(creds: unknown[]): void;
-declare function openRunFromId(id: string, opts?: { forceRuns?: boolean }): void;
-declare function userAvatarHTML(user: UserRecord | null | undefined, size?: number): string;
 declare function deleteIssueById(id: string): void;
 declare function closeIssueById(id: string): void;
 declare function passFailedNode(runId?: string, nodeId?: string, button?: HTMLElement): void;
@@ -1038,22 +1029,6 @@ declare function renderRunDetail(r: RunRecord | null | undefined): void;
 declare function previewReviewDiff(runId?: string, opener?: Element | null): Promise<void>;
 declare function previewArtifact(run: RunRecord, artifactId?: string, opener?: Element | null): Promise<void>;
 declare function isRunRetrospectiveArtifact(artifact: ArtifactRecord | null | undefined): boolean;
-declare function credentialCatalogHTML(
-  kind: CredentialKindSpec,
-  user: UserRecord,
-  opts?: { runnerLogin?: boolean; label?: string; savedModels?: unknown[] }
-): string;
-declare function loadCredentialEffortCatalogs(): Promise<void>;
-declare function refreshCredentialCatalogEfforts(catalog: Element | null): void;
-declare function credentialCatalogDirty(catalog: Element | null): boolean;
-declare function syncCredentialCatalogProbe(catalog: Element | null): void;
-declare function syncCredentialCatalogEfforts(row: Element | null): void;
-declare function credentialCatalogAction(action: string, row: Element, catalog: Element, button: Element): void;
-declare function startCredentialCatalogDrag(event: PointerEvent, grip: Element): void;
-declare function credentialCatalogKeydown(event: KeyboardEvent): void;
-declare function credentialCatalogPayload(catalog: Element | null): unknown[] | null;
-declare function validateCredentialCatalog(catalog: Element | null, models: unknown[]): boolean;
-declare function saveCredential(key: string, values?: Record<string, unknown>, options?: Record<string, unknown>): Promise<void>;
 declare function renderRequirementMarkdown(text: unknown): string;
 declare function runnableWorkflowOptions(): WorkflowDefinition[];
 declare function clarifyOptionLabel(opt: unknown): string;
@@ -2051,23 +2026,110 @@ interface Window {
   currentProject?: () => ProjectRecord | null | undefined;
   openRunEvalTarget?: (target: string, id: string) => void;
   evoLoad?: (pid: string) => Promise<unknown>;
+  __avatarErrBound?: boolean;
 }
 
 declare function formatTokens(v: unknown): string;
 declare function duration(v: unknown): string;
 
+interface GitTokenVerifyResult {
+  valid?: boolean;
+  error?: string;
+  missing?: string[];
+  scopes?: string[];
+}
+
+interface CredentialCatalogModel {
+  id: string;
+  name?: string;
+  contextWindow?: number | null;
+  efforts?: Record<string, unknown>;
+  defaultEffort?: string;
+  reasoningEfforts?: string[];
+  discoveredReasoningEfforts?: string[];
+}
+
+interface CredentialProbeResult {
+  connected?: boolean;
+  error?: string;
+  code?: string;
+  source?: string;
+  models?: CredentialCatalogModel[];
+}
+
+interface CredentialUIState {
+  userId?: number | string | null;
+  open?: string | null;
+  catalog?: AssistantModelCatalog | null;
+  gitHttpOtherHosts?: boolean;
+  savingDefaults?: boolean;
+}
+
+interface CodeBuddyEnvironmentOption {
+  value: string;
+  label: string;
+  site?: string;
+  keyUrl?: string;
+  enterprise?: boolean;
+}
+
+interface CredentialExtraByProtocol {
+  placeholder: string;
+  note?: string;
+}
+
+interface CredentialKindExtraSpec {
+  name: string;
+  label: string;
+  placeholder?: string;
+  url?: boolean;
+  clearWithKey?: boolean;
+  required?: (protocol?: string) => boolean;
+  note?: string;
+  fallback?: string;
+  options?: CodeBuddyEnvironmentOption[];
+  byProtocol?: Record<string, CredentialExtraByProtocol>;
+}
+
+interface CredentialKindModelsSpec {
+  name: string;
+  engine: string;
+  endpoint?: string;
+}
+
+interface CredentialKindProtocolSpec {
+  name: string;
+  options: Array<[string, string]>;
+}
+
+type CredentialGuideStep =
+  | [string]
+  | [string, string | ((value: string) => string), string | ((value: string) => string)];
+
 interface CredentialKindSpec {
   key: string;
-  name?: string;
-  short?: string;
-  agentCli?: boolean;
-  models?: { engine?: string; name?: string; [key: string]: unknown };
-  extra?: { url?: unknown; [key: string]: unknown };
+  group: string;
+  name: string;
+  short: string;
+  logo?: string;
+  icon?: string;
+  monochrome?: boolean;
+  dialog?: () => void;
+  action?: string;
+  use?: string;
+  description?: string;
+  guide?: CredentialGuideStep[];
+  placeholder?: string;
+  hint?: string;
+  secretLabel?: string;
+  impact?: string;
+  extra?: CredentialKindExtraSpec;
+  baseURL?: string;
+  protocol?: CredentialKindProtocolSpec;
+  authMode?: string;
+  models?: CredentialKindModelsSpec;
+  agentCli?: string | boolean;
   [key: string]: unknown;
 }
 
-declare var CREDENTIAL_KINDS: CredentialKindSpec[];
-declare function credentialKind(key: string): CredentialKindSpec | null | undefined;
-declare function revealCredentialRow(name: string): void;
-declare function openCredentialWizard(name: string): void;
 declare function workflowStages(workflow: WorkflowDefinition): WorkflowNode[][];

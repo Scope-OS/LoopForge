@@ -92,6 +92,7 @@ web/native-chat/
 /web/app/observability.js
 /web/app/flows.js
 /web/app/evolution-sop.js
+/web/app/workbench.js
 __pycache__/
 *.pyc
 .venv/
