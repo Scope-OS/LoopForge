@@ -255,5 +255,9 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 |---|---|---|---|---|
 | `web/boot-theme.js` | `web/ts/boot-theme.ts` | `/web/boot-theme.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 early head theme script |
 | `web/boot.js` | `web/ts/boot.ts` | `/web/boot.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 early i18n/lang bootstrap script |
-| `web/gongfeng-oauth-done.js` | `web/ts/gongfeng-oauth-done.ts` | `/web/gongfeng-oauth-done.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 OAuth popup completion script; updated `web/gongfeng_oauth_notify_test.go` spacing |
-| `web/knowledge-oauth-done.js` | `web/ts/knowledge-oauth-done.ts` | `/web/knowledge-oauth-done.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 knowledge OAuth popup completion script |
+| `web/gongfeng-oauth-done.js` | `web/ts/gongfeng-oauth-done.ts` | `/web/gongfeng-oauth-done.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 OAuth popup completion script; updated `web/gongfeng_oauth_notify_test.go` and `internal/httpapi/studio_test.go` spacing |
+| `web/knowledge-oauth-done.js` | `web/ts/knowledge-oauth-done.ts` | `/web/knowledge-oauth-done.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 knowledge OAuth popup completion script; updated `internal/httpapi/knowledge_oauth_test.go` spacing |
+| `web/bot-bind.js` | `web/ts/bot-bind.ts` | `/web/bot-bind.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 1 standalone bot binding page script |
+| `web/bot-approve.js` | `web/ts/bot-approve.ts` | `/web/bot-approve.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 1 standalone bot draft approval page script |
+| `web/login.js` | `web/ts/login.ts` | `/web/login.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 1 standalone login page script |
+| `web/previewui/theme.js` | `web/ts/previewui/theme.ts` | `/web/previewui/theme.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 1 preview site picker theme/search script |

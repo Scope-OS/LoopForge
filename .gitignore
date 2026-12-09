@@ -21,6 +21,10 @@ web/native-chat/
 /web/boot.js
 /web/gongfeng-oauth-done.js
 /web/knowledge-oauth-done.js
+/web/bot-bind.js
+/web/bot-approve.js
+/web/login.js
+/web/previewui/theme.js
 __pycache__/
 *.pyc
 .venv/
