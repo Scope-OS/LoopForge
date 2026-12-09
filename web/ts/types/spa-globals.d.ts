@@ -241,7 +241,7 @@ interface RunNodeState {
   startedAt?: string | number;
   recoveryState?: string;
   failureKind?: string;
-  routeDecision?: string;
+  routeDecision?: { edgeKeyVersion?: number | string; selectedEdges?: Record<string, boolean>; [key: string]: unknown } | null;
   output?: string;
   approvers?: { userIds?: Array<number | string>; roles?: string[] };
   gateResult?: {
@@ -281,12 +281,15 @@ interface RunRecord {
   artifacts?: ArtifactRecord[];
   events?: Array<{ type: string; nodeId?: string; timestamp?: string; message?: string }>;
   durationMs?: number;
+  workspaceCleanedAt?: string;
   executionContext?: {
     projectId?: string;
     issueId?: string;
     parentRunId?: string;
     responsibleUserId?: number | string;
     traceId?: string;
+    purpose?: string;
+    evolutionCanaryIds?: string[];
     clarificationInput?: { status?: string; source?: string; revision?: string };
     [key: string]: unknown;
   };
@@ -488,9 +491,14 @@ interface IssueRecord {
   closureAllowed?: boolean;
   deletionAllowed?: boolean;
   deletionBlock?: IssueDeletionBlockInfo | null;
-  externalRef?: { externalId?: string; externalIid?: string | number; externalState?: string; externalUrl?: string; [key: string]: unknown } | null;
+  externalRef?: { source?: string; externalId?: string; externalIid?: string | number; externalState?: string; externalUrl?: string; [key: string]: unknown } | null;
   repositoryId?: string;
   repositoryIds?: string[];
+  baseBranch?: string;
+  repositoryBranches?: Record<string, string>;
+  executionRunnerId?: string;
+  automationState?: string;
+  syncTarget?: string;
   assigneeUserId?: number | string;
   assigneeId?: string;
   assigneeType?: string;
@@ -530,6 +538,10 @@ interface TaskRecord {
   id?: string;
   runId?: string;
   issueId?: string;
+  workflowId?: string;
+  status?: string;
+  agentId?: string;
+  createdAt?: string | number;
   [key: string]: unknown;
 }
 
@@ -624,6 +636,7 @@ interface AppDataStore {
     autoSyncEnabled?: boolean;
     [key: string]: unknown;
   };
+  gongfengHost?: string;
   syncing?: boolean;
   schedulerEnabled?: boolean;
   assistantDefaults?: { executor?: string; model?: string; effort?: string };
@@ -757,6 +770,9 @@ interface AppState {
   issueView: string;
   issueSnapshotReady: boolean;
   issueSnapshotError: string;
+  issueSnapshotAt?: number;
+  issueEditReturn?: { id: string; tab: string; scrollTop: number } | null;
+  runDetailTab?: string;
   assetType: string;
   selectedAsset: string | null;
   assetQuery: string;
@@ -896,9 +912,7 @@ interface IssueLaneRecord {
 // Functions/values provided by unconverted web/app/*.js scripts (pruned per batch).
 declare function obsRefreshPaged(key: string): void;
 declare function renderObservability(): void;
-declare function renderIssues(): void;
 declare function renderRuns(): void;
-declare function openRepositoryModal(): void;
 declare var renderCanvas: (() => void) & { aiWrapped?: boolean };
 declare function renderEdges(): void;
 declare function syncFlowDrawerLayout(): void;
@@ -908,15 +922,12 @@ declare var PREVIEW_BUILD_AGENT_ID: string;
 declare function renderProperties(): void;
 declare function dirty(): void;
 declare function markWorkflowClean(): void;
-declare function issueSnapshotTicket(): unknown;
-declare function applyIssueSnapshot(ticket: unknown, data: { runs: RunRecord[]; tasks: TaskRecord[]; issues: IssueRecord[] }): void;
 declare function renderDashboard(): void;
 declare function runContext(run: RunRecord | null | undefined): { issue?: IssueRecord | null };
 declare function updateApprovalBadge(): void;
 declare function listenForGongfengOAuth(): void;
 declare function showRunDetail(id: string): void;
 declare function showRunList(): void;
-declare function evoApplyRoute(): void;
 declare function renderThemeToggle(): void;
 declare function setSettingsSidebarExpanded(expanded: boolean, focusToggle?: boolean): void;
 declare function bindFlowDesigner(): void;
@@ -929,21 +940,11 @@ declare function renderThemeSegment(options?: { snap?: boolean }): void;
 declare function saveWorkflow(): Promise<WorkflowDefinition | undefined>;
 declare function discardWorkflow(): void;
 declare function publishWorkflow(): void;
-declare function setIssueView(view: string, persist?: boolean): void;
 declare function startRun(): void;
 declare function renderAgentPreview(draft: AgentRecord | null | undefined): void;
-declare function refreshIssues(): Promise<unknown>;
-declare function openImportTAPDModal(): void;
-declare function importTAPDStory(e: Event): void;
 declare function createSOPFromWizard(e: Event): void;
 declare function setSOPWizardStep(step: number): void;
 declare function openSOPWizard(): void;
-declare function saveRepository(e: Event): void;
-declare function cancelIssueEdit(): void;
-declare function saveIssue(e: Event): void;
-declare function dispatchIssue(): void;
-declare function bindIssueHeadingMenu(): void;
-declare function enhanceIssueFilters(): void;
 declare function bindArtifactPreview(): void;
 declare function flowDesignerEscape(e: KeyboardEvent): boolean;
 declare function closeNodeDrawer(): boolean;
@@ -955,7 +956,6 @@ declare function renderWorkflowMeta(): void;
 declare function reloadMissingWorkflowRoles(): void;
 declare function renderUserBadge(): void;
 declare function renderObsTabs(): void;
-declare function renderEvolutionView(): void;
 declare function renderPlatformNav(): void;
 declare function renderPersonalSettings(): void;
 declare function renderPlatformAdminPanel(): void;
@@ -964,20 +964,14 @@ declare function showDirectRunButton(visible: boolean): void;
 declare function stopQueuedRunRefresh(): void;
 declare var obsCollapse: ((opts?: { silent?: boolean }) => void) | undefined;
 declare var obsDisposeSelects: (() => void) | undefined;
-declare function evoDispose(): void;
 declare function closeCredentialWizard(silent?: boolean): void;
-declare function captureIssueListSettings(): { projectId?: string } | undefined;
-declare function restoreIssueListSettings(saved: { projectId?: string }): void;
 declare function storeCredentialUser(user: UserRecord): void;
 declare function notifyCredentialsChanged(): void;
 declare var credentialWizard: { kind?: string } | null | undefined;
 declare function renderCredentialPanel(): void;
-declare function filteredIssues(): IssueRecord[];
-declare function invalidateIssueSnapshots(): void;
 declare function refreshRuns(silent?: boolean, fromSwitch?: boolean): Promise<unknown> | void;
 declare function setPlatformTabCount(host: Element, tab: string, count: number): void;
 declare function hydrateCredentialIcons(root?: ParentNode | null): void;
-declare function renderRepositoryCredentialHint(): void;
 declare function credentialGlyph(name: string, size?: number): string;
 declare function credentialFieldHTML(opts: { label: string; name: string; type?: string; multiline?: boolean; placeholder?: string; hint?: string | null }): string;
 declare function credentialUser(): UserRecord;
@@ -986,23 +980,13 @@ declare function addNode(type: string, opts?: { agentId?: string; at?: { x: numb
 declare function flowReadOnlyReason(wf?: WorkflowDefinition | null): string;
 declare var flowNodeMetrics: ((id: string) => { w: number; h: number } | null) | undefined;
 declare var flowNodeTint: ((node: WorkflowNode) => string) | undefined;
-declare function parseGongfengRepoURL(url: string): GitRepositoryInfo | null;
 declare var sopSandboxLabel: ((profile: Record<string, unknown>) => string) | undefined;
 declare function rememberCredentialGitHosts(creds: unknown[]): void;
 declare function openRunFromId(id: string, opts?: { forceRuns?: boolean }): void;
 declare function userAvatarHTML(user: UserRecord | null | undefined, size?: number): string;
-declare function repoDisplayPath(info: GitRepositoryInfo | null | undefined, fallback?: string): string;
-declare function issueKeyLabel(issue: IssueRecord): string;
-declare function issueStatusLabel(status: string): string;
-declare function openIssue(issue: IssueRecord | Partial<IssueRecord> | null): void;
 declare function deleteIssueById(id: string): void;
 declare function closeIssueById(id: string): void;
-declare function reopenDeliveredIssue(id: string): void;
-declare function retriggerIssue(id: string, workflowId?: string): void;
-declare function bindIssueTriggers(root: ParentNode): void;
-declare function openRerunFromNode(run: RunRecord | null | undefined, nodeId?: string): void;
 declare function passFailedNode(runId?: string, nodeId?: string, button?: HTMLElement): void;
-declare function resumeRun(runId?: string, button?: HTMLElement): void;
 declare function normalizeRunStatus(status?: string): string;
 declare function runNodeForDisplay(run: RunRecord, node: RunNodeState): RunNodeState;
 declare function isPreviewBuildNode(id: string): boolean;
@@ -1030,8 +1014,6 @@ declare function runLiveState(run: RunRecord): string;
 declare function openGenericTemplateEditor(id: string): void;
 declare function syncWorkflowFromServer(id: string): Promise<void>;
 declare function openNativeChatSearch(): void;
-declare function clearIssueListFilters(): void;
-declare function repoProviderLabel(info: GitRepositoryInfo | null | undefined): string;
 declare function defaultRunEval(): Record<string, unknown>;
 declare function openArtifactPreview(opts: {
   title: string;
@@ -1043,7 +1025,6 @@ declare function openArtifactPreview(opts: {
   loading: string;
   opener?: Element | null;
 }): AbortSignal;
-declare function triggerIssue(issueId: string, workflowId?: string): Promise<void> | void;
 declare function startLiveRun(id: string): void;
 declare function syncRunControlState(runId: string): Promise<RunRecord | null>;
 declare function runControlToast(run: RunRecord | null | undefined, message: string): string;
@@ -1069,30 +1050,18 @@ declare function credentialCatalogPayload(catalog: Element | null): unknown[] | 
 declare function validateCredentialCatalog(catalog: Element | null, models: unknown[]): boolean;
 declare function saveCredential(key: string, values?: Record<string, unknown>, options?: Record<string, unknown>): Promise<void>;
 declare function renderRequirementMarkdown(text: unknown): string;
-declare function trackerRefOf(issue: IssueRecord | null | undefined): unknown;
 declare function runnableWorkflowOptions(): WorkflowDefinition[];
-declare function defaultSOPForIssue(issue: { projectId?: string; kind?: string; source?: string }): string;
 declare function sopDeclaredArtifacts(wf: WorkflowDefinition): Array<{ name: string }>;
-declare function updateIssueBaseBranchInput(input: Element | null, hint: Element | null, repositoryIds: string[]): void;
 declare function clarifyOptionLabel(opt: unknown): string;
 declare function clarifyQuestionOptions(q: Record<string, unknown>): string[];
 declare function openIssueInChat(issue: IssueRecord, opts?: { intent?: string }): void;
 declare function selectProject(projectId: string): Promise<boolean>;
-declare function issueKeyFor(issue: IssueRecord, project: ProjectRecord | undefined): string;
-declare function issueStatusText(issue: IssueRecord): string;
-declare function issueMatchesQuery(issue: IssueRecord, project: ProjectRecord | undefined, q: string): boolean;
 declare function sopRuns(runs: RunRecord[] | null | undefined): RunRecord[];
 declare function runProjectId(r: RunRecord): string;
 declare function runIssueTitle(r: RunRecord): string;
 declare function runDisplayStatus(r: RunRecord): string;
-declare function issueSourceLabel(i: IssueRecord): string;
-declare function issuePriorityLabel(value?: string): string;
-declare function storedIssueWorkBranch(issue: IssueRecord | null | undefined): string;
-declare function rememberIssueEditReturn(issueId: string, scrollTop: number): void;
-declare function trackIssueAttachmentUpload(issueId: string, upload: Promise<boolean>): Promise<boolean>;
-declare function addIssueSOP(issueId: string, workflowId: string): Promise<void>;
-declare function setIssueSOPOwner(issueId: string, workflowId: string, userId: number): Promise<void>;
-declare function canRerunFromHere(r: RunRecord | null | undefined, nodeId: string): boolean;
+declare function runProgress(r: RunRecord): { done: number; total: number; pct: number };
+declare function sopSandboxPendingText(workflowID?: string): string;
 declare function sortRunsDescending(runs: RunRecord[]): RunRecord[];
 declare function taskTriggerInfo(task: TaskRecord | null | undefined): { label: string; kind?: string; title?: string };
 declare function runDisplayStatusClass(r: RunRecord): string;
@@ -1106,7 +1075,6 @@ declare function runHtmlPrototypePreviewHTML(
 ): string;
 declare function statusText(s?: string): string;
 declare function roleGates(agent: AgentRecord | null | undefined): AgentGateRecord[];
-declare function taskStatusLabel(value?: string): string;
 
 interface EvoAssetRef {
   id?: string;
@@ -1121,17 +1089,21 @@ interface EvoOccurrence {
 }
 
 interface EvoCluster {
+  id?: string;
   kind?: string;
   label?: string;
   runs?: number;
   count?: number;
   runId?: string;
+  nodeId?: string;
+  createdAt?: string;
   lastSeenAt?: string;
-  occurrences?: EvoOccurrence[];
+  occurrences?: Array<{ runId?: string; detail?: string; createdAt?: string }>;
 }
 
 interface EvoFinding {
   id: string;
+  title?: string;
   assetKind?: string;
   assetId?: string;
   assetName?: string;
@@ -1142,9 +1114,23 @@ interface EvoFinding {
   closeNote?: string;
   snoozedUntil?: string;
   sampleRunIds?: string[];
+  workflowIds?: string[];
+  signals?: Array<{ kind?: string; detail?: string }>;
   updatedAt?: string;
   lastSeenAt?: string;
-  triage?: { verdict?: string; score?: number; kinds?: Record<string, number> };
+  triage?: {
+    verdict?: string;
+    score?: number;
+    kinds?: Record<string, number>;
+    reason?: string;
+    probWorse?: number;
+    rate?: number;
+    rateLow?: number;
+    rateHigh?: number;
+    baselineRate?: number;
+    runs?: number;
+    staleRuns?: number;
+  };
   clusters?: EvoCluster[];
 }
 
@@ -1169,8 +1155,11 @@ interface EvoReplay {
   sourceScore?: number;
   score?: number;
   outcome?: string;
+  status?: string;
+  sourceStatus?: string;
   finishedAt?: string;
   error?: string;
+  reusedNodes?: string[];
   sourceMeasurements?: EvoMeasurement;
   replayMeasurements?: EvoMeasurement;
 }
@@ -1186,6 +1175,9 @@ interface EvoReviewChange {
 interface EvoCanaryArm {
   runs: number;
   clean?: number;
+  reworked?: number;
+  failed?: number;
+  rate?: number;
 }
 
 interface EvoCanaryState {
@@ -1194,6 +1186,9 @@ interface EvoCanaryState {
   minRuns?: number;
   auto?: boolean;
   verdict?: string;
+  startedAt?: string;
+  endedAt?: string;
+  probWorse?: number;
   control?: EvoCanaryArm;
   canary?: EvoCanaryArm;
 }
@@ -1202,6 +1197,9 @@ interface EvoWatchState {
   status?: string;
   prevVersion?: number;
   version?: number;
+  minRuns?: number;
+  startedAt?: string;
+  probWorse?: number;
   baselineReady?: boolean;
   verdict?: string;
   baseline?: EvoCanaryArm;
@@ -1255,6 +1253,9 @@ interface EvoProposal {
   candidateContent?: string;
   rationale?: string;
   error?: string;
+  model?: string;
+  decidedBy?: string;
+  decisionNote?: string;
   createdAt?: string;
   updatedAt?: string;
   decidedAt?: string;
@@ -1316,6 +1317,8 @@ interface EvoEvidenceArtifact {
 
 interface EvoEvidenceRun {
   id: string;
+  workflowId?: string;
+  status?: string;
   input?: string;
   nodes?: Record<string, EvoEvidenceRunNode>;
   artifacts?: EvoEvidenceArtifact[];
@@ -1329,15 +1332,29 @@ interface EvoEvidenceArtifactPair {
 }
 
 interface EvoEvidenceData {
-  record?: { runId: string; nodeId?: string; detail?: string; issueTitle?: string } | null;
+  record?: { runId: string; nodeId?: string; detail?: string; issueTitle?: string; createdAt?: string; workflowName?: string; unavailable?: boolean } | null;
   run?: EvoEvidenceRun | null;
   replay?: EvoReplay | null;
   comparison?: {
-    nodes: Array<{ id: string; shaped?: boolean; reused?: boolean; changed?: boolean; source?: { reason?: string }; replay?: { reason?: string } }>;
+    sourceRunId?: string;
+    runId?: string;
+    input?: string;
+    nodes: Array<{ id: string; name?: string; shaped?: boolean; reused?: boolean; changed?: boolean; source?: { status?: string; rework?: number; decision?: string; reason?: string }; replay?: { status?: string; rework?: number; decision?: string; reason?: string } }>;
   };
   source?: { run?: EvoEvidenceRun | null; error?: string };
   candidate?: { run?: EvoEvidenceRun | null; error?: string };
   artifactEvidence?: Record<string, { loading: boolean; pairs: EvoEvidenceArtifactPair[] }>;
+}
+
+interface EvoFindingRecordItem {
+  runId: string;
+  nodeId?: string;
+  issueTitle?: string;
+  workflowName?: string;
+  status?: string;
+  createdAt?: string;
+  detail?: string;
+  unavailable?: boolean;
 }
 
 interface EvoModalState {
@@ -1345,27 +1362,48 @@ interface EvoModalState {
   proposal?: EvoProposal | null;
   proposalId?: string;
   row?: EvoIssueRow | null;
-  data?: { items?: Array<{ runId: string; issueTitle?: string }> } | null;
+  data?: { items?: EvoFindingRecordItem[]; complete?: boolean; total?: number } | null;
+  dataError?: string | null;
   evidence?: EvoEvidenceRef | null;
   evidenceNode?: string;
   evidenceOpener?: HTMLElement | null;
   evidenceRequest?: unknown;
   evidenceData?: EvoEvidenceData | null;
+  evidenceCache: Map<string, EvoEvidenceData>;
+  evidenceTouched?: boolean;
   compareFilter: string;
+  detailTab?: string;
   diffExpanded?: boolean;
   diffContext?: boolean;
   diffSplit?: boolean;
   sourceKind?: string;
   openerKey?: string;
-  liveVersion?: { liveHash?: string } | null;
+  routeKey?: string;
+  status?: string;
+  page: number;
+  request?: unknown;
+  proposalRequest?: unknown;
+  viewOpen: string[];
+  lastRun?: string;
+  lastReplay?: string;
+  trafficFocus?: HTMLElement | null;
+  liveVersion?: { liveHash?: string; currentVersion?: number; drifted?: boolean } | null;
   liveVersionError?: boolean;
   [key: string]: unknown;
 }
 
 interface EvoOverview {
   queue?: EvoQueueItem[];
-  health?: Array<{ runs?: number }>;
-  sops?: unknown[];
+  pending?: EvoProposal[];
+  validating?: EvoProposal[];
+  trial?: EvoProposal[];
+  recent?: EvoProposal[];
+  findings?: EvoFinding[];
+  policies?: Array<{ assetKind?: string; assetId?: string; level: number }>;
+  autoEnabled?: boolean;
+  windowDays?: number;
+  health?: Array<{ assetKind?: string; assetId?: string; assetName?: string; level: number; readOnlyReason?: string; runs?: number; successRate?: number; failed?: number; reworked?: number; latestVersion?: number; openFindings?: number }>;
+  sops?: Array<{ enabled?: boolean; [key: string]: unknown }>;
   sopDetection?: { enabled?: boolean; model?: string };
   [key: string]: unknown;
 }
@@ -1374,67 +1412,43 @@ interface EvoState {
   tab: string;
   projectId: string | null;
   overview: EvoOverview | null;
+  findings: EvoFinding[] | null;
+  samples: Array<{ runId: string; note?: string; workflowId?: string; createdAt: string }> | null;
   error: string;
+  seq: number;
+  poll: number;
+  busy: Set<string>;
+  drawerProposal: EvoProposal | null;
+  stage: string;
+  filter: { kind: string; q: string; status: string; sort: string; days: string };
+  changes: { q: string; status: string; page: number };
   list: { section: string; status: string; sop: string; q: string; sort: string; page: number };
+  groups: Record<string, boolean>;
   modal: EvoModalState | null;
+  page: number;
+  selected: Set<string>;
   diagnosing: boolean;
+  composing: boolean;
   lastCheck: { projectId: string; runs: number; findings: number; at: string } | null;
   checkError: string;
   [key: string]: unknown;
 }
 
-declare var evo: EvoState;
-declare var EVO_CANARY_PERCENTS: number[];
-declare var EVO_CANARY_STATUS: Record<string, [string, string]>;
-declare var EVO_WATCH_STATUS: Record<string, [string, string]>;
-declare var EVO_SIGNALS: Record<string, string>;
-declare var EVO_GROUPS: Record<string, [string, string]>;
-declare var EVO_OUTCOMES: Record<string, [string, string]>;
-declare var EVO_SCORES: string[];
-declare var EVO_SNOOZE_DAYS: number;
+interface EvoSOPViewState {
+  workflowId?: string;
+  tab?: string;
+  scope?: string;
+  detail?: { assets?: Array<{ kind: string; id: string; name?: string; currentVersion?: number }> } | null;
+  [key: string]: unknown;
+}
+
+declare var evoSOPState: { view?: EvoSOPViewState | null; [key: string]: unknown };
+declare function evoOpenSOP(workflowId: string, tab?: string, scope?: string, fromRoute?: boolean): void;
+declare function evoCloseSOP(restore?: boolean): void;
+declare function evoSOPLoadDetail(view: EvoSOPViewState): Promise<void>;
+declare function evoSOPRenderDetail(): void;
+declare function evoSOPUpdateList(): void;
 declare function relativeTime(value: string | number | Date): string;
-declare function evoAssetKey(kind: string | undefined, id: string | undefined): string;
-declare function evoIssueRows(): EvoIssueRow[];
-declare function evoAllProposals(): EvoProposal[];
-declare function evoOpenProposal(id: string, fromRoute?: boolean): void;
-declare function evoOpenFinding(id: string, key?: string, fromRoute?: boolean): void;
-declare function evoLevelOf(kind: string | undefined, id: string | undefined): number;
-declare function evoChangeState(p: EvoProposal | null | undefined): { label: string; tone: string; note?: string };
-declare function evoDrawerOpen(title: string, sub: string, body: string, foot: string, opt?: { openerKey?: string; wide?: boolean }): void;
-declare function evoDrawerClose(): void;
-declare function evoProjectId(): string;
-declare function evoActive(): boolean;
-declare function evoAfterChange(openProposal?: string, context?: { pid: string | null; detail: EvoModalState | null }): Promise<void>;
-declare function evoSyncTraffic(): void;
-declare function evoSetDetailTab(key: string, remember?: boolean): void;
-declare function evoProductName(name: string | undefined, kind: string | undefined, id: string | undefined): string;
-declare function evoFindingWorkflows(finding: EvoFinding | null | undefined): WorkflowDefinition[];
-declare function evoKindLabel(kind: string | undefined): string;
-declare function evoDiffStats(oldText: string | undefined, newText: string | undefined): { add: number; del: number };
-declare function evoLineDiff(oldText: string | undefined, newText: string | undefined): Array<[string, string]>;
-declare function evoBeforeAfterHTML(p: EvoProposal, fullContext?: boolean, changesOnly?: boolean, compact?: boolean): string;
-declare function evoDiffHTML(oldText: string, newText: string, fullContext?: boolean, compact?: boolean, changesOnly?: boolean, lineLabels?: [string, string] | null): string;
-declare function evoFindingStats(r: EvoIssueRow): string;
-declare function evoIssueState(f: EvoFinding): string;
-declare function evoSnoozed(f: EvoFinding): boolean;
-declare function evoDismissButtonHTML(f: EvoFinding): string;
-declare function evoTime(t: string | undefined): string;
-declare function evoStatusBadge(map: Record<string, [string, string]>, key: string | undefined): string;
-declare function evoResultText(text: string | undefined): string;
-declare function evoNodeSideHTML(x: { status?: string; rework?: number; decision?: string }): string;
-declare function evoEvidenceRunLink(id: string | undefined, label: string): string;
-declare function evoReplaySourceChanged(replay: EvoReplay, source: { run?: EvoEvidenceRun | null; error?: string } | undefined): boolean;
-declare function evoReplayJudgmentHTML(replay: EvoReplay, source: { run?: EvoEvidenceRun | null; error?: string } | undefined): string;
-declare function evoProblemText(text: string | undefined): string;
-declare function evoHistoricalScore(score: number | undefined): string;
-declare function evoRenderComparisonList(m: EvoModalState): void;
-declare function evoSelectEvidence(selection: EvoEvidenceRef, refresh?: boolean, reveal?: boolean): Promise<void>;
-declare function evoUnifiedRows(): EvoAssetGroup[];
-declare function evoListCategory(row: Partial<EvoAssetGroup>): string;
-declare function evoListProgress(row: EvoAssetGroup): { label: string; tone: string };
-declare function evoIssueDate(t: string | undefined): string;
-declare function evoIcon(name: string): string;
-declare function evoDiagnose(btn?: HTMLElement | null): Promise<void> | void;
 declare function evoSOPIsEnabledView(): boolean;
 declare function evoSOPHomeHTML(): string;
 
@@ -1636,4 +1650,3 @@ declare var CREDENTIAL_KINDS: CredentialKindSpec[];
 declare function credentialKind(key: string): CredentialKindSpec | null | undefined;
 declare function revealCredentialRow(name: string): void;
 declare function openCredentialWizard(name: string): void;
-declare function huiIcon(name: string, cls?: string): string;
