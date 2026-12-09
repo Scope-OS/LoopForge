@@ -4,12 +4,121 @@ import {
   scheduledSession,
   sessionProjectName,
   sessionSearchText,
+  type SessionHistoryGroup,
+  type SessionHistoryItem,
+  type SessionProjectLike,
 } from "./session-history.js";
 import { executionLocked } from "./execution-target.js";
-import { sessionReplyStatus, sidebarReplyStatus } from "./session-status.js";
-import { unreadReply } from "./session-unread.js";
+import {
+  sessionReplyStatus,
+  sidebarReplyStatus,
+  type SessionGenerationLike,
+  type SessionStatusLike,
+} from "./session-status.js";
+import { unreadReply, type UnreadSessionLike } from "./session-unread.js";
 
-function isSessionUnread(session, activeId, readReplies) {
+export interface SessionSectionParticipant {
+  id?: string | null;
+}
+
+export interface SessionSectionItem
+  extends SessionHistoryItem,
+    SessionStatusLike,
+    UnreadSessionLike {
+  id: string;
+  unread?: boolean | null;
+  generationId?: string | null;
+  participants?: SessionSectionParticipant[] | null;
+  userId?: string | null;
+  taskId?: string | null;
+  executionTargetLocked?: boolean;
+  archived?: boolean;
+  updatedAt: string;
+}
+
+export interface ScheduledJobLike {
+  id: string;
+  name?: string;
+  projectId?: string;
+  sessionMode?: string;
+}
+
+export interface VisibleSessionsOptions {
+  archived?: boolean;
+  mineOnly?: boolean;
+  currentUserId?: string;
+  query?: string;
+  pinned?: string[];
+  activeId?: string;
+  hideIdleRuns?: boolean;
+  bucket?: "all" | "personal" | "scheduled" | string;
+}
+
+export interface SplitSidebarSectionsResult<
+  TSession extends SessionSectionItem = SessionSectionItem,
+> {
+  pinnedSessions: TSession[];
+  groups: Array<SessionHistoryGroup<TSession>>;
+}
+
+export interface GroupScheduledSessionsOptions {
+  jobs?: ScheduledJobLike[];
+  archived?: boolean;
+  mineOnly?: boolean;
+  currentUserId?: string;
+  query?: string;
+  pinned?: string[];
+  activeId?: string;
+  readReplies?: Record<string, string> | null;
+  activeGeneration?: SessionGenerationLike | null;
+  activeBusy?: boolean;
+}
+
+export interface ScheduledSessionGroup<
+  TSession extends SessionSectionItem = SessionSectionItem,
+> {
+  key: string;
+  taskId: string;
+  title: string;
+  projectId: string;
+  projectName: string;
+  job: ScheduledJobLike | null;
+  fixedSession: boolean;
+  sessions: TSession[];
+  latestAt: number;
+  running: boolean;
+  failed: boolean;
+  unread: number;
+}
+
+export interface SummarizeSidebarTabBadgesOptions {
+  activeId?: string;
+  archived?: boolean;
+  mineOnly?: boolean;
+  currentUserId?: string;
+  readReplies?: Record<string, string> | null;
+  activeGeneration?: SessionGenerationLike | null;
+  activeBusy?: boolean;
+}
+
+export interface SidebarTabBadges {
+  personal: {
+    unread: number;
+    running: number;
+  };
+  scheduled: {
+    total: number;
+    running: number;
+    failed: number;
+    unread: number;
+  };
+}
+
+function isSessionUnread(
+  session: SessionSectionItem | null | undefined,
+  activeId: string,
+  readReplies: Record<string, string> | null | undefined,
+): boolean {
   if (!session?.unread || session.id === activeId) return false;
   if (session.generationId) {
     return unreadReply(session, { activeId, read: readReplies || {} });
@@ -26,10 +135,13 @@ export const SCHEDULED_TASK_PREVIEW_LIMIT = 5;
 // joined. Rows saved before participants were cached, and chats nobody has
 // written in yet, carry no list at all: ownership decides for those, so the
 // reader's own empty conversation does not disappear.
-export function sessionIncludesUser(session, userId) {
+export function sessionIncludesUser(
+  session: SessionSectionItem | null | undefined,
+  userId?: string | number | null,
+): boolean {
   const me = String(userId ?? "").trim();
   if (!me) return false;
-  const participants = Array.isArray(session?.participants)
+  const participants: ReadonlyArray<SessionSectionParticipant> = Array.isArray(session?.participants)
     ? session.participants
     : [];
   if (participants.length)
@@ -42,7 +154,11 @@ export function sessionIncludesUser(session, userId) {
 // The first rows of a project group, plus the open conversation when it sits
 // further down: opening an older conversation (from a link or search) must not
 // leave the sidebar without a trace of where the reader is.
-export function previewSessions(sessions, limit, activeId = "") {
+export function previewSessions<T extends { id?: string }>(
+  sessions: T[] | null | undefined,
+  limit: number,
+  activeId = "",
+): T[] {
   const list = sessions || [];
   if (list.length <= limit) return list;
   const head = list.slice(0, limit);
@@ -52,7 +168,10 @@ export function previewSessions(sessions, limit, activeId = "") {
 
 // Extract a clean task label from a scheduled session's title when no schedule
 // job record is loaded yet.
-export function scheduledTaskTitle(session, jobsById = null) {
+export function scheduledTaskTitle(
+  session: SessionSectionItem | null | undefined,
+  jobsById: Map<string, ScheduledJobLike> | null = null,
+): string {
   const taskId = String(session?.taskId || "").trim();
   if (taskId && jobsById && jobsById.has(taskId)) {
     const jobName = String(jobsById.get(taskId)?.name || "").trim();
@@ -63,9 +182,9 @@ export function scheduledTaskTitle(session, jobsById = null) {
   return stripped || "定时任务";
 }
 
-function visibleSessions(
-  sessions,
-  projects,
+function visibleSessions<TSession extends SessionSectionItem>(
+  sessions: TSession[] | null | undefined,
+  projects: SessionProjectLike[] | null | undefined,
   {
     archived = false,
     mineOnly = false,
@@ -75,8 +194,8 @@ function visibleSessions(
     activeId = "",
     hideIdleRuns = false,
     bucket = "all",
-  } = {},
-) {
+  }: VisibleSessionsOptions = {},
+): TSession[] {
   const needle = query.trim().toLocaleLowerCase();
   const pinIds = new Set(pinned);
   return (sessions || []).filter((session) => {
@@ -107,11 +226,11 @@ function visibleSessions(
 // project group: the project tree is the only place a conversation lives.
 // Pass bucket="personal" or bucket="scheduled" to scope to one sidebar tab;
 // leaving bucket unset ("all") preserves the legacy combined view.
-export function splitSidebarSections(
-  sessions,
-  projects,
-  options = {},
-) {
+export function splitSidebarSections<TSession extends SessionSectionItem>(
+  sessions: TSession[] | null | undefined,
+  projects: SessionProjectLike[] | null | undefined,
+  options: VisibleSessionsOptions = {},
+): SplitSidebarSectionsResult<TSession> {
   const {
     archived = false,
     pinned = [],
@@ -138,9 +257,9 @@ export function splitSidebarSections(
 
 // Groups scheduled task conversations by their schedule job (taskId, or title
 // fallback for legacy rows) so repeated runs of one task stay tidy.
-export function groupScheduledSessionsByTask(
-  sessions,
-  projects,
+export function groupScheduledSessionsByTask<TSession extends SessionSectionItem>(
+  sessions: TSession[] | null | undefined,
+  projects: SessionProjectLike[] | null | undefined,
   {
     jobs = [],
     archived = false,
@@ -152,8 +271,8 @@ export function groupScheduledSessionsByTask(
     readReplies = null,
     activeGeneration = null,
     activeBusy = false,
-  } = {},
-) {
+  }: GroupScheduledSessionsOptions = {},
+): Array<ScheduledSessionGroup<TSession>> {
   const jobsById = new Map((jobs || []).map((job) => [job.id, job]));
   const visible = visibleSessions(sessions, projects, {
     archived,
@@ -165,15 +284,16 @@ export function groupScheduledSessionsByTask(
     hideIdleRuns: false,
     bucket: "scheduled",
   });
-  const updated = (s) => Date.parse(s.updatedAt) || 0;
-  const groups = new Map();
+  const updated = (s: SessionSectionItem): number => Date.parse(s.updatedAt) || 0;
+  const groups = new Map<string, ScheduledSessionGroup<TSession>>();
   for (const session of visible) {
     const taskId = String(session.taskId || "").trim();
     const title = scheduledTaskTitle(session, jobsById);
     const key = taskId ? `task:${taskId}` : `title:${session.projectId || ""}:${title}`;
     const job = taskId ? jobsById.get(taskId) || null : null;
-    if (!groups.has(key)) {
-      groups.set(key, {
+    let group = groups.get(key);
+    if (!group) {
+      group = {
         key,
         taskId,
         title,
@@ -186,9 +306,9 @@ export function groupScheduledSessionsByTask(
         running: false,
         failed: false,
         unread: 0,
-      });
+      };
+      groups.set(key, group);
     }
-    const group = groups.get(key);
     group.sessions.push(session);
     const ts = updated(session);
     if (ts > group.latestAt) group.latestAt = ts;
@@ -218,7 +338,7 @@ export function groupScheduledSessionsByTask(
 
 // Computes compact cross-tab indicators for the 2 sidebar tabs (个人 / 定时任务).
 export function summarizeSidebarTabBadges(
-  sessions,
+  sessions: SessionSectionItem[] | null | undefined,
   {
     activeId = "",
     archived = false,
@@ -227,8 +347,8 @@ export function summarizeSidebarTabBadges(
     readReplies = null,
     activeGeneration = null,
     activeBusy = false,
-  } = {},
-) {
+  }: SummarizeSidebarTabBadgesOptions = {},
+): SidebarTabBadges {
   const personal = { unread: 0, running: 0 };
   const scheduled = { total: 0, running: 0, failed: 0, unread: 0 };
   for (const session of sessions || []) {

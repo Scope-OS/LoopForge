@@ -1,13 +1,47 @@
-import { EXECUTORS, personalEngineConfigured } from "./engines.js";
+import { EXECUTORS, personalEngineConfigured, type EngineUserLike } from "./engines.js";
 import { uiText } from "./display-copy.js";
+
+export interface CodeBuddyEnvironment {
+  value: string;
+  label: string;
+  site?: string;
+  keyUrl?: string;
+  enterprise?: boolean;
+}
+
+export interface CredentialGuide {
+  url?: string;
+  link?: string;
+  steps: string[];
+}
+
+export interface CredentialHint {
+  field: string;
+  label: string;
+  owner: boolean;
+}
+
+export interface CredentialOwnerLike {
+  codeBuddyInternetEnvironment?: string;
+  codeBuddyBaseUrl?: string;
+}
+
+export interface CredentialUserLike extends EngineUserLike {
+  [key: string]: unknown;
+}
+
+export interface OpenCredentialSettingsOptions {
+  returnToQuickAccess?: boolean;
+}
 
 // Personal credentials configured under 个人配置 → 个人凭证. Field names match
 // the inputs there so the parent page can scroll to and focus the right card.
 // Keep the rules in sync with credentialHint in web/app/access.js.
-const agentCLIFields = EXECUTORS.filter(({ id }) => !["codebuddy", "codex", "claude-code"].includes(id))
-  .map(({ id, label }) => [`agentCli.${id}`, id === "cursor" ? "Cursor CLI" : label]);
+const agentCLIFields: Array<[string, string]> = EXECUTORS.filter(
+  ({ id }) => !["codebuddy", "codex", "claude-code"].includes(id),
+).map(({ id, label }) => [`agentCli.${id}`, id === "cursor" ? "Cursor CLI" : label]);
 
-export const CREDENTIALS = {
+export const CREDENTIALS: Record<string, string> = {
   executors: "执行器",
   ...Object.fromEntries(agentCLIFields.map(([field, name]) => [field, `${name} API Key`])),
   codeBuddyApiKey: "CodeBuddy API Key",
@@ -18,11 +52,11 @@ export const CREDENTIALS = {
   gitHttpCredentials: "Git 访问令牌",
 };
 
-export function credentialFieldForEngine(engine) {
+export function credentialFieldForEngine(engine?: string | null): string {
   if (engine === "codebuddy") return "codeBuddyApiKey";
   if (engine === "codex") return "codexApiKey";
   if (engine === "claude-code") return "claudeCodeApiKey";
-  const field = `agentCli.${engine}`;
+  const field = `agentCli.${engine ?? ""}`;
   return Object.hasOwn(CREDENTIALS, field) ? field : "executors";
 }
 
@@ -30,7 +64,7 @@ export function credentialFieldForEngine(engine) {
 // treats an unrecognized environment as 国际站. Keep in sync with
 // CODEBUDDY_ENVIRONMENTS in web/app/workbench.js and
 // domain.NormalizeCodeBuddyInternetEnvironment.
-export const CODEBUDDY_ENVIRONMENTS = [
+export const CODEBUDDY_ENVIRONMENTS: CodeBuddyEnvironment[] = [
   {
     value: "",
     label: "国际站",
@@ -53,7 +87,7 @@ export const CODEBUDDY_ENVIRONMENTS = [
   { value: "selfhosted", label: "企业域 · 私有化部署", enterprise: true },
 ];
 
-const CODEBUDDY_ENVIRONMENT_ALIASES = new Map([
+const CODEBUDDY_ENVIRONMENT_ALIASES = new Map<string, string>([
   ["public", ""],
   ["intl", ""],
   ["international", ""],
@@ -65,14 +99,14 @@ const CODEBUDDY_ENVIRONMENT_ALIASES = new Map([
 
 // codeBuddyEnvironment returns null for a value the CLI would not recognize.
 // The CLI receives the stored text as-is, so only the exact values count.
-export function codeBuddyEnvironment(value) {
+export function codeBuddyEnvironment(value?: string | null): CodeBuddyEnvironment | null {
   const key = String(value || "").trim();
   return CODEBUDDY_ENVIRONMENTS.find((env) => env.value === key) || null;
 }
 
 // codeBuddyEnvironmentIntent guesses what an old free-text value meant
 // (china → 国内站) so the fix can be preselected.
-export function codeBuddyEnvironmentIntent(value) {
+export function codeBuddyEnvironmentIntent(value?: string | null): CodeBuddyEnvironment | null {
   const key = String(value || "").trim().toLowerCase();
   const normalized = CODEBUDDY_ENVIRONMENT_ALIASES.has(key)
     ? CODEBUDDY_ENVIRONMENT_ALIASES.get(key)
@@ -82,19 +116,19 @@ export function codeBuddyEnvironmentIntent(value) {
 
 // codeBuddyEnvironmentLegacy is true for a stored value the CLI does not take
 // as written; it connects to 国际站 until the value is saved again.
-export function codeBuddyEnvironmentLegacy(value) {
+export function codeBuddyEnvironmentLegacy(value?: string | null): boolean {
   const raw = String(value || "").trim();
   return !!raw && !codeBuddyEnvironment(raw);
 }
 
-export function codeBuddyKeyURL(value) {
+export function codeBuddyKeyURL(value?: string | null): string {
   return (codeBuddyEnvironmentIntent(value) || CODEBUDDY_ENVIRONMENTS[0])
     .keyUrl || "";
 }
 
 // Advisory only: a third-party model key is accepted but CodeBuddy answers it
 // with 401.
-export function codeBuddyKeyWarning(key) {
+export function codeBuddyKeyWarning(key?: string | null): string {
   const text = String(key || "").trim();
   if (!text || text.startsWith("ck_")) return "";
   return /^sk-/i.test(text)
@@ -104,7 +138,7 @@ export function codeBuddyKeyWarning(key) {
 
 // Where and how to get each credential. Keep in sync with
 // assistantCredentialRules in internal/httpapi/assistant_run_view.go.
-export const CREDENTIAL_GUIDES = {
+export const CREDENTIAL_GUIDES: Record<string, CredentialGuide> = {
   gitSshKey: {
     steps: [
       "把专用公钥添加到代码托管账号，并按需授予仓库写权限",
@@ -154,12 +188,15 @@ export const CREDENTIAL_GUIDES = {
 
 // credentialGuide points the CodeBuddy link at the key page of the edition
 // the credential owner has selected.
-export function credentialGuide(field, owner) {
+export function credentialGuide(
+  field?: string | null,
+  owner?: CredentialOwnerLike | null,
+): CredentialGuide | null {
   if (field === "executors") return { steps: [uiText("在个人配置中添加要使用的执行器，再重试", "Add an executor in Personal settings and retry")] };
   if (field?.startsWith("agentCli.") && Object.hasOwn(CREDENTIALS, field)) {
     return { steps: [uiText(`到「个人配置 → ${CREDENTIALS[field]}」检查凭据，保存后重试`, `Open Personal settings → ${CREDENTIALS[field]} to check your credentials, save, and retry`)] };
   }
-  const guide = CREDENTIAL_GUIDES[field];
+  const guide = field ? CREDENTIAL_GUIDES[field] : undefined;
   if (!guide || field !== "codeBuddyApiKey") return guide || null;
   const env = codeBuddyEnvironmentIntent(owner?.codeBuddyInternetEnvironment) || CODEBUDDY_ENVIRONMENTS[0];
   if (env.enterprise) {
@@ -174,15 +211,21 @@ export function credentialGuide(field, owner) {
   return { ...guide, url: env.keyUrl, link: uiText(`打开 CodeBuddy ${env.label}创建 Key`, `Open CodeBuddy ${env.label} to create a key`) };
 }
 
-export function credentialFieldConfigured(user, field) {
+export function credentialFieldConfigured(
+  user: CredentialUserLike | null | undefined,
+  field: string,
+): boolean {
   if (field === "executors") return EXECUTORS.some(({ id }) => personalEngineConfigured(user, id));
   if (field.startsWith("agentCli.")) return personalEngineConfigured(user, field.slice("agentCli.".length));
   return Boolean(user?.[`${field}Configured`]);
 }
 
-const RULES = [
+const RULES: Array<[string, RegExp]> = [
   ["executors", /配置至少一个 CLI 的凭据|选择已配置个人凭据的执行器/],
-  ...agentCLIFields.map(([field, name]) => [field, new RegExp(`\\b${name}[^。\\n]{0,20}API Key`, "i")]),
+  ...agentCLIFields.map(([field, name]): [string, RegExp] => [
+    field,
+    new RegExp(`\\b${name}[^。\\n]{0,20}API Key`, "i"),
+  ]),
   ["codexApiKey", /Codex[^。\n]{0,64}(?:API Key|\b40[13]\b)|\b40[13]\b[^。\n]{0,64}Codex/i],
   ["claudeCodeApiKey", /Claude Code[^。\n]{0,16}API Key/i],
   [
@@ -202,7 +245,7 @@ const RULES = [
 // credentialHint recognizes errors caused by a missing or rejected personal
 // credential. owner is true when the message says the credential belongs to
 // the responsible user (LOOP runs use their credentials, not the viewer's).
-export function credentialHint(text) {
+export function credentialHint(text?: string | null): CredentialHint | null {
   const message = String(text || "");
   if (!message) return null;
   for (const [field, rule] of RULES)
@@ -215,8 +258,12 @@ export function credentialHint(text) {
   return null;
 }
 
-export function openCredentialSettings(field, sshRemote, { returnToQuickAccess = false } = {}) {
-  const credential = field === "executors" || Object.hasOwn(CREDENTIALS, field) ? field : "";
+export function openCredentialSettings(
+  field?: string | null,
+  sshRemote?: string,
+  { returnToQuickAccess = false }: OpenCredentialSettingsOptions = {},
+): void {
+  const credential = field === "executors" || (field ? Object.hasOwn(CREDENTIALS, field) : false) ? (field || "") : "";
   const resume = credential === "executors" && returnToQuickAccess;
   if (window.parent !== window) {
     window.parent.postMessage(

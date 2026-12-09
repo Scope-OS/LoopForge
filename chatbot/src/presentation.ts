@@ -1,25 +1,27 @@
 import { uiText } from "./display-copy.js";
+import type PptxGenJS from "pptxgenjs";
 
 // The source remains editable Markdown; export produces a real OOXML deck.
-export function presentationPages(source) {
+export function presentationPages(source: string): string[] {
   return source
     .trim()
     .split(/\r?\n\s*---\s*\r?\n/)
     .filter((s) => s.trim());
 }
-const plain = (s) =>
+const plain = (s: string): string =>
   s
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-export function presentationTitle(source) {
+export function presentationTitle(source: string): string {
   return plain(source.match(/^#{1,6}\s+(.+)$/m)?.[1] || "演示文稿")
     .replace(/[\\/:*?"<>|]/g, " ")
     .slice(0, 80);
 }
-export async function createPresentation(source) {
-  const { default: PptxGenJS } = await import("pptxgenjs");
-  const pptx = new PptxGenJS();
+export async function createPresentation(source: string): Promise<PptxGenJS> {
+  const { default: PptxGenJSClass } = await import("pptxgenjs");
+  // pptxgenjs accepts `lang` at runtime even though its bundled .d.ts omits it.
+  const pptx = new PptxGenJSClass() as PptxGenJS & { lang?: string };
   pptx.layout = "LAYOUT_WIDE";
   pptx.author = "LoopForge";
   pptx.subject = "会话生成的演示文稿";
@@ -29,7 +31,7 @@ export async function createPresentation(source) {
     headFontFace: "Microsoft YaHei",
     bodyFontFace: "Microsoft YaHei",
     lang: "zh-CN",
-  };
+  } as PptxGenJS.ThemeProps & { lang?: string };
   const pages = presentationPages(source);
   pages.forEach((page, index) => {
     const slide = pptx.addSlide();
@@ -101,7 +103,7 @@ export async function createPresentation(source) {
   });
   return pptx;
 }
-export async function exportPresentation(source) {
+export async function exportPresentation(source: string): Promise<void> {
   const pptx = await createPresentation(source);
   await pptx.writeFile({ fileName: presentationTitle(source) + ".pptx" });
 }
