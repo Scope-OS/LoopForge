@@ -254,6 +254,17 @@ interface RunNodeState {
   [key: string]: unknown;
 }
 
+interface RunRepositorySnapshot {
+  repositoryId?: string;
+  name?: string;
+  gongfengProjectId?: string;
+  defaultBranch?: string;
+  baseBranch?: string;
+  workBranch?: string;
+  webUrl?: string;
+  [key: string]: unknown;
+}
+
 interface RunRecord {
   id: string;
   kind?: string;
@@ -268,17 +279,19 @@ interface RunRecord {
   cancelRequested?: boolean;
   artifactCount?: number;
   artifacts?: ArtifactRecord[];
-  events?: Array<{ type: string; nodeId?: string; timestamp?: string }>;
+  events?: Array<{ type: string; nodeId?: string; timestamp?: string; message?: string }>;
+  durationMs?: number;
   executionContext?: {
     projectId?: string;
     issueId?: string;
     parentRunId?: string;
     responsibleUserId?: number | string;
+    traceId?: string;
     clarificationInput?: { status?: string; source?: string; revision?: string };
     [key: string]: unknown;
   };
-  repository?: { repositoryId?: string; name?: string };
-  repositories?: unknown[];
+  repository?: RunRepositorySnapshot;
+  repositories?: RunRepositorySnapshot[];
   nodes?: Record<string, RunNodeState>;
   [key: string]: unknown;
 }
@@ -410,12 +423,37 @@ interface DeliveryMrRecord {
   project?: string;
   iid?: number;
   repository?: string;
+  repositoryId?: string;
+  targetBranch?: string;
 }
 
 interface IssueDeletionBlockInfo {
   code?: string;
   reason: string;
   runId?: string;
+  taskId?: string;
+}
+
+interface IssueClarificationRecord {
+  status?: string;
+  lastError?: string;
+  summary?: string;
+  writeBackStatus?: string;
+  writeBackError?: string;
+  questions?: Array<Record<string, unknown>>;
+  history?: Array<{ role?: string; content?: string }>;
+  [key: string]: unknown;
+}
+
+interface IssueOperationRecord {
+  at: string | number;
+  action: string;
+  actor?: string;
+  actorSender?: string;
+  actorSenderName?: string;
+  actorChannel?: string;
+  detail?: string;
+  changes?: Array<{ field: string; before?: string; after?: string; truncated?: boolean }>;
 }
 
 interface IssueRecord {
@@ -440,7 +478,13 @@ interface IssueRecord {
   parentId?: string;
   number?: number;
   autoDispatch?: boolean;
-  clarification?: { status?: string; questions?: unknown[] };
+  clarification?: IssueClarificationRecord;
+  description?: string;
+  priority?: string;
+  updatedAt?: string | number;
+  createdAt?: string | number;
+  deliveryUpdatedAt?: string | number;
+  operations?: IssueOperationRecord[];
   closureAllowed?: boolean;
   deletionAllowed?: boolean;
   deletionBlock?: IssueDeletionBlockInfo | null;
@@ -743,6 +787,9 @@ interface AppState {
   obsCrossProject: unknown;
   drawerOpen: boolean;
   issueDetailTab: string;
+  issueProtoIndex?: number;
+  issueRunProtoIndex?: number;
+  issueSOPOpen?: string;
   propTab: string;
   uiScroll: {
     runId: string;
@@ -772,10 +819,21 @@ interface AppState {
   issueDetailData: {
     issue?: IssueRecord | null;
     run?: RunRecord | null;
+    task?: TaskRecord | null;
+    deletionTask?: TaskRecord | null;
+    comments?: Array<{ id?: string; authorType?: string; authorId?: string; createdAt: string | number; body: string }>;
+    images?: Array<{ id: string; name?: string }>;
+    attachments?: Array<{ id: string; kind: string; name: string; size?: number }>;
     requirement?: {
       issue?: IssueRecord | null;
-      overall?: { status?: string };
+      overall?: { status?: string; runCount?: number; tokens?: number; cycleDurationMs?: number };
       lanes?: IssueLaneRecord[];
+      conversation?: {
+        sessionId?: string;
+        available?: boolean;
+        branches?: Array<{ repository?: string; webUrl?: string; baseBranch?: string; workBranch?: string }>;
+      };
+      [key: string]: unknown;
     } | null;
     [key: string]: unknown;
   } | null;
@@ -812,6 +870,7 @@ interface IssueLaneStage {
   status?: string;
   name?: string;
   nodeId?: string;
+  childRunId?: string;
   children?: IssueLaneStage[];
 }
 
@@ -887,12 +946,10 @@ declare function bindIssueHeadingMenu(): void;
 declare function enhanceIssueFilters(): void;
 declare function bindArtifactPreview(): void;
 declare function flowDesignerEscape(e: KeyboardEvent): boolean;
-declare function closeIssueDrawer(): void;
 declare function closeNodeDrawer(): boolean;
 declare function refreshObs(): void;
 declare function exportObsReport(): void;
 declare function switchObsTab(tab: string | undefined): void;
-declare function renderIssueDetailTab(): void;
 declare function copyText(text: string, label: string): void;
 declare function renderWorkflowMeta(): void;
 declare function reloadMissingWorkflowRoles(): void;
@@ -912,7 +969,6 @@ declare function closeCredentialWizard(silent?: boolean): void;
 declare function captureIssueListSettings(): { projectId?: string } | undefined;
 declare function restoreIssueListSettings(saved: { projectId?: string }): void;
 declare function storeCredentialUser(user: UserRecord): void;
-declare function openIssueDetail(issueId: string, dtab?: string): void;
 declare function notifyCredentialsChanged(): void;
 declare var credentialWizard: { kind?: string } | null | undefined;
 declare function renderCredentialPanel(): void;
@@ -936,19 +992,17 @@ declare function rememberCredentialGitHosts(creds: unknown[]): void;
 declare function openRunFromId(id: string, opts?: { forceRuns?: boolean }): void;
 declare function userAvatarHTML(user: UserRecord | null | undefined, size?: number): string;
 declare function repoDisplayPath(info: GitRepositoryInfo | null | undefined, fallback?: string): string;
-declare function issueClarifying(id?: string): boolean;
 declare function issueKeyLabel(issue: IssueRecord): string;
 declare function issueStatusLabel(status: string): string;
 declare function openIssue(issue: IssueRecord | Partial<IssueRecord> | null): void;
 declare function deleteIssueById(id: string): void;
 declare function closeIssueById(id: string): void;
 declare function reopenDeliveredIssue(id: string): void;
-declare function retriggerIssue(id: string): void;
+declare function retriggerIssue(id: string, workflowId?: string): void;
 declare function bindIssueTriggers(root: ParentNode): void;
 declare function openRerunFromNode(run: RunRecord | null | undefined, nodeId?: string): void;
 declare function passFailedNode(runId?: string, nodeId?: string, button?: HTMLElement): void;
 declare function resumeRun(runId?: string, button?: HTMLElement): void;
-declare function plannedSOPNodes(lane: unknown, wf: WorkflowDefinition | Record<string, unknown>): IssueLaneStage[];
 declare function normalizeRunStatus(status?: string): string;
 declare function runNodeForDisplay(run: RunRecord, node: RunNodeState): RunNodeState;
 declare function isPreviewBuildNode(id: string): boolean;
@@ -1031,6 +1085,28 @@ declare function sopRuns(runs: RunRecord[] | null | undefined): RunRecord[];
 declare function runProjectId(r: RunRecord): string;
 declare function runIssueTitle(r: RunRecord): string;
 declare function runDisplayStatus(r: RunRecord): string;
+declare function issueSourceLabel(i: IssueRecord): string;
+declare function issuePriorityLabel(value?: string): string;
+declare function storedIssueWorkBranch(issue: IssueRecord | null | undefined): string;
+declare function rememberIssueEditReturn(issueId: string, scrollTop: number): void;
+declare function trackIssueAttachmentUpload(issueId: string, upload: Promise<boolean>): Promise<boolean>;
+declare function addIssueSOP(issueId: string, workflowId: string): Promise<void>;
+declare function setIssueSOPOwner(issueId: string, workflowId: string, userId: number): Promise<void>;
+declare function canRerunFromHere(r: RunRecord | null | undefined, nodeId: string): boolean;
+declare function sortRunsDescending(runs: RunRecord[]): RunRecord[];
+declare function taskTriggerInfo(task: TaskRecord | null | undefined): { label: string; kind?: string; title?: string };
+declare function runDisplayStatusClass(r: RunRecord): string;
+declare function nodeArtifactsHTML(artifacts: ArtifactRecord[], node: RunNodeState | Record<string, unknown>): string;
+declare function downloadRunLogs(runId?: string): Promise<void>;
+declare function runHtmlPrototypePreviewHTML(
+  run: RunRecord,
+  artifacts: ArtifactRecord[],
+  activeIdx: number,
+  opts?: { selectAttr?: string; showNodeName?: boolean; className?: string }
+): string;
+declare function statusText(s?: string): string;
+declare function roleGates(agent: AgentRecord | null | undefined): AgentGateRecord[];
+declare function taskStatusLabel(value?: string): string;
 
 interface EvoAssetRef {
   id?: string;

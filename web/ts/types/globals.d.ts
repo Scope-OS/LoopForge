@@ -309,6 +309,7 @@ interface Window {
 }
 
 declare function lfT(zh: string, en?: string): string;
+declare var lfLang: (() => string) | undefined;
 declare var lfTranslateExact: ((text: string) => string) | undefined;
 declare var LoopForgeGitSSHHost: (endpoint?: unknown) => string;
 declare var LoopForgeGitSSH: (raw?: unknown) => GitRepositoryInfo | null;

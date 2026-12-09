@@ -84,6 +84,8 @@ web/native-chat/
 /web/app/runners.js
 /web/app/approvals.js
 /web/app/sync-schedule.js
+/web/app/harness-motion.js
+/web/app/issue-drawer.js
 __pycache__/
 *.pyc
 .venv/

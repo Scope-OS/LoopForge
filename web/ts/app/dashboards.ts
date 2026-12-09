@@ -13,7 +13,7 @@ interface DashboardMetricsSummary {
 
 interface DashboardIssueLike {
   source?: string;
-  externalRef?: { source?: string } | null;
+  externalRef?: { source?: string; [key: string]: unknown } | null;
 }
 
 interface MetricHealthStatus {

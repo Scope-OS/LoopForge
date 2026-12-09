@@ -7,7 +7,16 @@
   // Node UI tests eval this file with a stub document. Skip the live icon pass there.
   if (typeof document === "undefined" || typeof document.createElementNS !== "function" || typeof MutationObserver !== "function") return;
 
-  const definitions = {
+  interface HarnessIconDefinition {
+    body: string;
+    duration: number;
+    viewBox: string;
+    filled: boolean;
+    strokeWidth: number;
+    note?: string;
+  }
+
+  const definitions: Record<string, HarnessIconDefinition> = {
   "copy": {
     "body": "<rect class=\"front\" x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path class=\"back\" d=\"M5 15V5a2 2 0 0 1 2-2h10\"/>",
     "duration": 1050,
@@ -1145,7 +1154,7 @@
     "note": "尚未创建工作流"
   }
 };
-  const views = {
+  const views: Record<string, string> = {
     collaboration: "home-start", issues: "form", approvals: "gate",
     sops: "workflow", runs: "runs", management: "dashboard", runners: "server",
     settings: "settings", bots: "robot", assistant: "sparkles", projects: "users", flow: "workflow",
@@ -1153,24 +1162,24 @@
     sandboxes: "layers",
     evolution: "sparkles", observability: "token", guide: "key", platform: "gate",
   };
-  const controls = {
+  const controls: Record<string, string> = {
     collabNew: "plus", collabRefresh: "refresh", collabSearchToggle: "search",
     refreshDashboard: "refresh", themeToggle: "sun",
   };
   const hostSelector = 'button, a[href], summary, [role="button"], [role="tab"], [data-icon-motion-host]';
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const playback = new Map();
+  const playback = new Map<SVGElement, { frame: number; timer: number }>();
 
-  function disabled(host) {
+  function disabled(host: Element): boolean {
     return !!host.closest('[disabled], [aria-disabled="true"], [aria-readonly="true"], [inert]');
   }
 
-  function glyph(name, original) {
-    const definition = definitions[name];
+  function glyph(name: string | undefined, original?: Element | null): SVGSVGElement | null {
+    const definition = name ? definitions[name] : undefined;
     if (!definition) return null;
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const size = original?.getAttribute("width") || 18;
-    const attributes = {
+    const attributes: Record<string, string | number> = {
       class: [...new Set(["agent-icon", "harness-icon", ...(original?.getAttribute("class") || "").split(/\s+/).filter(Boolean)])].join(" "),
       viewBox: definition.viewBox, width: size,
       height: original?.getAttribute("height") || size,
@@ -1179,15 +1188,15 @@
       "stroke-width": definition.strokeWidth || 0,
       "stroke-linecap": "round", "stroke-linejoin": "round",
       "aria-hidden": "true", focusable: "false",
-      "data-icon": name, "data-icon-motion": "idle",
+      "data-icon": name as string, "data-icon-motion": "idle",
     };
-    Object.entries(attributes).forEach(([key, value]) => svg.setAttribute(key, value));
+    Object.entries(attributes).forEach(([key, value]) => svg.setAttribute(key, String(value)));
     // Static, vendored upstream artwork; no page or user content enters this markup.
     svg.innerHTML = definition.body;
     return svg;
   }
 
-  function replace(host, name, selector = "svg") {
+  function replace(host: Element | null, name: string | undefined, selector = "svg"): void {
     if (!host) return;
     const old = host.querySelector(selector);
     if (!old || old.classList.contains("agent-icon")) return;
@@ -1197,14 +1206,16 @@
 
   // Rendered markup can declare `<svg class="agent-icon harness-icon" data-icon="…">`
   // placeholders; they receive the same artwork as glyph() without replacing the node.
-  function hydrate(root) {
+  function hydrate(root?: ParentNode | null): void {
     if (!root || typeof root.querySelectorAll !== "function") return;
-    const found = root.matches?.("svg.agent-icon[data-icon]") ? [root] : [];
-    for (const svg of [...found, ...root.querySelectorAll("svg.agent-icon[data-icon]")]) {
-      const definition = definitions[svg.dataset.icon];
+    const matchTarget = root as ParentNode & { matches?: (selector: string) => boolean };
+    const found = matchTarget.matches?.("svg.agent-icon[data-icon]") ? [root as SVGElement] : [];
+    for (const svg of [...found, ...root.querySelectorAll<SVGElement>("svg.agent-icon[data-icon]")]) {
+      const iconName = svg.dataset.icon;
+      const definition = iconName ? definitions[iconName] : undefined;
       if (!definition || svg.childElementCount) continue;
       const size = svg.getAttribute("width") || 16;
-      const attributes = {
+      const attributes: Record<string, string | number> = {
         viewBox: definition.viewBox, width: size, height: svg.getAttribute("height") || size,
         fill: definition.filled ? "currentColor" : "none",
         stroke: definition.strokeWidth ? "currentColor" : "none",
@@ -1212,7 +1223,7 @@
         "stroke-linecap": "round", "stroke-linejoin": "round",
         "aria-hidden": "true", focusable: "false",
       };
-      Object.entries(attributes).forEach(([key, value]) => svg.setAttribute(key, value));
+      Object.entries(attributes).forEach(([key, value]) => svg.setAttribute(key, String(value)));
       if (!svg.dataset.iconMotion) svg.dataset.iconMotion = "idle";
       svg.innerHTML = definition.body;
     }
@@ -1220,30 +1231,31 @@
 
   // Dynamic controls use the same official artwork as the declarative navigation.
   window.AgentFlowHarnessIcons = Object.freeze({
-    render(host, name) {
-      if (!host) return;
+    render(host: Element | null, name?: string): void {
+      if (!host || !name) return;
       const svg = glyph(name, host.querySelector("svg"));
       if (svg) host.replaceChildren(svg);
     },
     hydrate,
   });
 
-  function reset(svg) {
+  function reset(svg: SVGElement): void {
     const pending = playback.get(svg);
     if (pending) { cancelAnimationFrame(pending.frame); clearTimeout(pending.timer); }
     playback.delete(svg);
     svg.dataset.iconMotion = "idle";
   }
 
-  function play(host) {
+  function play(host: Element | null): void {
     if (!host || reduced.matches || disabled(host)) return;
-    for (const svg of host.querySelectorAll("svg.agent-icon")) {
+    for (const svg of host.querySelectorAll<SVGElement>("svg.agent-icon")) {
       if (svg.closest(hostSelector) !== host || svg.dataset.iconMotion === "busy") continue;
       // Markup may declare an icon this bundle has no artwork for (an older
       // placeholder or a variant added by another page). hydrate() leaves those
       // alone; play() must skip them too instead of reading .duration off
       // undefined and aborting the animation of the remaining icons.
-      const definition = definitions[svg.dataset.icon];
+      const iconName = svg.dataset.icon;
+      const definition = iconName ? definitions[iconName] : undefined;
       if (!definition) continue;
       reset(svg);
       svg.getBoundingClientRect();
@@ -1259,8 +1271,8 @@
 
   const rail = document.getElementById("platformRail");
 
-  document.querySelectorAll("#platformRail .rail-btn[data-view], #configurationNav .nav[data-view]").forEach(host => {
-    replace(host, host.dataset.navIcon || views[host.dataset.view]);
+  document.querySelectorAll<HTMLElement>("#platformRail .rail-btn[data-view], #configurationNav .nav[data-view]").forEach(host => {
+    replace(host, host.dataset.navIcon || (host.dataset.view ? views[host.dataset.view] : undefined));
   });
   document.querySelectorAll("#configurationNav .management-back").forEach(host => replace(host, "chevron-left"));
   Object.entries(controls).forEach(([id, name]) => replace(document.getElementById(id), name));
@@ -1302,7 +1314,7 @@
   new MutationObserver(records => {
     for (const record of records) {
       const host = record.target;
-      if (host instanceof Element && disabled(host)) host.querySelectorAll("svg.agent-icon").forEach(reset);
+      if (host instanceof Element && disabled(host)) host.querySelectorAll<SVGElement>("svg.agent-icon").forEach(reset);
     }
   }).observe(document.body, {
     subtree: true, attributes: true,

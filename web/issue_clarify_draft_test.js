@@ -14,10 +14,10 @@ function extract(name) {
 
 const renderStart = source.indexOf('function renderIssueDetailTab()');
 const renderBody = source.slice(renderStart, source.indexOf('\nfunction drawerFact(', renderStart));
-const redraw=renderBody.indexOf('host.innerHTML=panes');
+const redraw=renderBody.indexOf('host.innerHTML = panes');
 assert.ok(redraw>0&&renderBody.indexOf('captureIssueClarifyDraft')<redraw);
 assert.ok(renderBody.includes("host.querySelector?.('.clarify-workspace')"));
-assert.ok(renderBody.includes('restoreIssueClarifyDraft(host,clarifyDraft)'));
+assert.ok(renderBody.includes('restoreIssueClarifyDraft(host, clarifyDraft)'));
 
 function classes(initial) {
   const values = new Set(initial || []);
@@ -161,10 +161,10 @@ assert.equal(ctx.submittedClarifyDraft, null);
 
 const paneStart = source.indexOf('function clarifyPane(');
 const pane = source.slice(paneStart, source.indexOf('\nfunction latestClarifyParsed(', paneStart));
-assert.ok(pane.includes("analyzing?'':clarifyQuestionCardsHTML"));
+assert.ok(pane.includes("analyzing ? '' : clarifyQuestionCardsHTML"));
 assert.ok(pane.includes('clarifySubmittedHTML(saved?.reply)'));
 const sendStart = source.indexOf('async function sendIssueClarification(');
 const send = source.slice(sendStart, source.indexOf('\nasync function retryIssueClarificationWriteBack(', sendStart));
-assert.ok(send.includes('rememberSubmittedClarifyDraft(issue,msg)'));
+assert.ok(send.includes('rememberSubmittedClarifyDraft(issue, msg)'));
 assert.ok(send.indexOf('issueClarifyJobs.set') < send.indexOf('renderIssueDetailTab()'));
 assert.ok(!pane.includes('class="issue-clarify-option" data-multi'));

@@ -42,7 +42,7 @@ func TestClarifyModelPickerAndMCPPrompt(t *testing.T) {
 		"data-clarify-model",
 		"/clarify-models",
 		"picker.querySelector('[data-feature-model]')?.value",
-		"JSON.stringify({message:msg,history,model})",
+		"JSON.stringify({ message: msg, history, model })",
 	} {
 		if !strings.Contains(string(app), want) {
 			t.Fatalf("clarify model picker is missing %q", want)
@@ -2281,10 +2281,10 @@ func TestClarifyOptionToggleLogic(t *testing.T) {
 	source := string(app)
 
 	// Verify issue clarify option unselect on second click
-	if !strings.Contains(source, "const wasSelected=b.classList.contains('selected');") {
+	if !strings.Contains(source, "const wasSelected = b.classList.contains('selected');") {
 		t.Fatal("issue clarify option does not track wasSelected to toggle off on repeat click")
 	}
-	if !strings.Contains(source, "if(!wasSelected)b.classList.add('selected');") {
+	if !strings.Contains(source, "if (!wasSelected)") || !strings.Contains(source, "b.classList.add('selected');") {
 		t.Fatal("issue clarify option does not conditionally add selected")
 	}
 
