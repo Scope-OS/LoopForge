@@ -63,6 +63,9 @@ web/native-chat/
 /web/app/evolution-review.js
 /web/app/evolution-home.js
 /web/app/evolution-story.js
+/web/app/observability-dashboard.js
+/web/app/obs-charts.js
+/web/app/project-credentials.js
 __pycache__/
 *.pyc
 .venv/

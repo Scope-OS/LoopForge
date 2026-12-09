@@ -1,4 +1,27 @@
-const projectCredentialKinds = {
+interface ProjectCredentialKindSpec {
+  label: string;
+  icon: string;
+  fields: Array<[string, string, string]>;
+}
+
+interface ProjectCredentialItem {
+  id: string;
+  name?: string;
+  kind?: string;
+  disabled?: boolean;
+  updatedAt?: string;
+  variables?: string[];
+}
+
+interface ProjectCredentialForm extends HTMLFormElement {
+  elements: HTMLFormControlsCollection & {
+    name: HTMLInputElement;
+    kind: HTMLSelectElement;
+    disabled: HTMLInputElement;
+  };
+}
+
+const projectCredentialKinds: Record<string, ProjectCredentialKindSpec> = {
   'username-password': {
     label: '账号密码',
     icon: 'user',
@@ -35,40 +58,40 @@ const projectCredentialKinds = {
 let projectCredentialsRequest = 0;
 let projectCredentialFieldUid = 0;
 
-function projectCredentialsPath(projectID) {
+function projectCredentialsPath(projectID: string): string {
   return '/api/projects/' + encodeURIComponent(projectID) + '/credentials';
 }
 
-function pcIcon(name, size = 14) {
+function pcIcon(name: string, size = 14): string {
   return `<svg class="agent-icon harness-icon" data-icon="${escapeHTML(name)}" width="${size}" height="${size}" aria-hidden="true" focusable="false"></svg>`;
 }
 
-function pcHydrate(root) {
+function pcHydrate(root: ParentNode | null | undefined): void {
   if (root) window.AgentFlowHarnessIcons?.hydrate?.(root);
 }
 
-function pcBadge(disabled) {
+function pcBadge(disabled: boolean | undefined): string {
   if (disabled) {
     return '<span class="hui-badge" data-size="sm" data-tone="neutral"><span class="hui-badge-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 12h12"/></svg></span><span class="hui-badge-label">已停用</span></span>';
   }
   return `<span class="hui-badge" data-size="sm" data-tone="success"><span class="hui-badge-glyph" aria-hidden="true">${pcIcon('check', 12)}</span><span class="hui-badge-label">已设置</span></span>`;
 }
 
-function pcFormatDate(value) {
+function pcFormatDate(value: string | undefined): string {
   if (!value) return '';
   const ts = Date.parse(value);
   if (Number.isNaN(ts)) return '';
   const d = new Date(ts);
-  const pad = n => String(n).padStart(2, '0');
+  const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
 }
 
-function pcPlaceholderExample(name) {
+function pcPlaceholderExample(name: string): string {
   const clean = String(name || '').trim() || 'API_KEY';
   return typeof lfT === 'function' ? lfT(`例如 ${clean}`, `e.g. ${clean}`) : `例如 ${clean}`;
 }
 
-function pcNoticeHTML({ icon = 'key', title, body, steps = [], actionHTML = '', isError = false }) {
+function pcNoticeHTML({ icon = 'key', title, body, steps = [], actionHTML = '', isError = false }: { icon?: string; title: string; body: string; steps?: Array<[string, string]>; actionHTML?: string; isError?: boolean }): string {
   return `<div class="project-credential-panel">
     <div class="project-credential-empty${isError ? ' is-error' : ''}">
       <div class="project-credential-empty-icon">${pcIcon(icon, 22)}</div>
@@ -80,12 +103,12 @@ function pcNoticeHTML({ icon = 'key', title, body, steps = [], actionHTML = '', 
   </div>`;
 }
 
-function closeProjectCredentialsPage() {
+function closeProjectCredentialsPage(): void {
   projectCredentialsRequest++;
   $('#projectCredentialsContent')?.replaceChildren();
 }
 
-async function loadProjectCredentialsPage() {
+async function loadProjectCredentialsPage(): Promise<void> {
   const host = $('#projectCredentialsContent');
   if (!host) return;
   const projectID = state.projectFilter;
@@ -96,8 +119,8 @@ async function loadProjectCredentialsPage() {
     projectBadge.textContent = project?.name || '';
     projectBadge.hidden = !project?.name;
   }
-  const create = $('#newProjectCredential');
-  create.hidden = true;
+  const create = $<HTMLButtonElement>('#newProjectCredential');
+  if (create) create.hidden = true;
   if (!projectID) {
     host.innerHTML = pcNoticeHTML({
       icon: 'key',
@@ -110,11 +133,13 @@ async function loadProjectCredentialsPage() {
   host.innerHTML = `<div class="project-credential-panel"><div class="project-credential-loading" role="status">${pcIcon('arc-spinner', 16)}<span>正在加载项目凭据…</span></div></div>`;
   pcHydrate(host);
   try {
-    const { credentials, canManage } = await api(projectCredentialsPath(projectID), { silent: true });
+    const { credentials, canManage } = await api<{ credentials: ProjectCredentialItem[]; canManage?: boolean }>(projectCredentialsPath(projectID), { silent: true });
     if (stamp !== projectCredentialsRequest || state.currentView !== 'projectCredentials') return;
     const redraw = () => loadProjectCredentialsPage();
-    create.hidden = !canManage;
-    create.onclick = () => editProjectCredential(host, projectID, null, redraw);
+    if (create) {
+      create.hidden = !canManage;
+      create.onclick = () => editProjectCredential(host, projectID, null, redraw);
+    }
     if (!credentials.length) {
       host.innerHTML = pcNoticeHTML({
         icon: 'key',
@@ -150,8 +175,8 @@ async function loadProjectCredentialsPage() {
         </div>
         <div class="project-credential-list">
           ${credentials.map(item => {
-            const spec = projectCredentialKinds[item.kind];
-            const kindLabel = spec?.label || item.kind;
+            const spec = item.kind ? projectCredentialKinds[item.kind] : undefined;
+            const kindLabel = spec?.label || item.kind || '';
             const kindIcon = spec?.icon || 'key';
             const updated = pcFormatDate(item.updatedAt);
             const sub = updated ? `${kindLabel} · 更新于 ${updated}` : kindLabel;
@@ -181,7 +206,7 @@ async function loadProjectCredentialsPage() {
     </div>`;
     pcHydrate(host);
     if (canManage) {
-      host.querySelectorAll('[data-edit-credential]').forEach((button, i) => {
+      host.querySelectorAll<HTMLButtonElement>('[data-edit-credential]').forEach((button, i) => {
         button.onclick = () => editProjectCredential(host, projectID, credentials[i], redraw);
       });
     }
@@ -190,7 +215,7 @@ async function loadProjectCredentialsPage() {
     host.innerHTML = pcNoticeHTML({
       icon: 'alert',
       title: '加载失败',
-      body: error.message || '读取项目凭据失败',
+      body: (error as Error).message || '读取项目凭据失败',
       actionHTML: `<button type="button" class="button" data-retry-credentials>${pcIcon('refresh')}重试</button>`,
       isError: true,
     });
@@ -199,7 +224,7 @@ async function loadProjectCredentialsPage() {
   }
 }
 
-function credentialVariableInput(label, placeholderName, valuePlaceholder, savedName, editingSaved, removable) {
+function credentialVariableInput(label: string, placeholderName: string, valuePlaceholder: string, savedName: string, editingSaved: boolean, removable: boolean): string {
   const uid = ++projectCredentialFieldUid;
   const envId = `pc-env-${uid}`;
   const valId = `pc-val-${uid}`;
@@ -207,8 +232,8 @@ function credentialVariableInput(label, placeholderName, valuePlaceholder, saved
   const envValue = editingSaved ? (savedName || '') : '';
   const envPlaceholder = pcPlaceholderExample(hintName);
   const secretPlaceholder = editingSaved ? '已设置，留空保持不变' : (valuePlaceholder || '输入变量值');
-  const envLabel = label === '变量' ? '环境变量名' : lfT(`${/[A-Za-z0-9)]$/.test(label) ? `${label} ` : label}环境变量名`, `${typeof lfTranslateExact === 'function' ? lfTranslateExact(label) : label} env var`);
-  const valLabel = lfT(`${/[A-Za-z0-9)]$/.test(label) ? `${label} ` : label}值`, `${typeof lfTranslateExact === 'function' ? lfTranslateExact(label) : label} value`);
+  const envLabel = label === '变量' ? '环境变量名' : lfT(`${/[A-Za-z0-9)]$/.test(label) ? `${label} ` : label}环境变量名`, `${typeof window.lfTranslateExact === 'function' ? window.lfTranslateExact(label) : label} env var`);
+  const valLabel = lfT(`${/[A-Za-z0-9)]$/.test(label) ? `${label} ` : label}值`, `${typeof window.lfTranslateExact === 'function' ? window.lfTranslateExact(label) : label} value`);
   return `<div class="project-credential-field" data-credential-field data-hint="${escapeHTML(hintName)}" data-original="${escapeHTML(editingSaved ? (savedName || '') : '')}">
     ${removable ? `<div class="project-credential-field-head"><span>${escapeHTML(label)}</span><button type="button" class="button ghost small project-credential-remove" data-remove-variable>${pcIcon('trash', 13)}移除</button></div>` : ''}
     <div class="project-credential-field-grid">
@@ -227,8 +252,8 @@ function credentialVariableInput(label, placeholderName, valuePlaceholder, saved
   </div>`;
 }
 
-function pcSyncFieldValidity(el) {
-  if (!el?.matches?.('input, select')) return;
+function pcSyncFieldValidity(el: EventTarget | null): void {
+  if (!(el instanceof Element) || !el.matches?.('input, select')) return;
   let invalid = false;
   try {
     invalid = el.matches(':user-invalid');
@@ -238,8 +263,9 @@ function pcSyncFieldValidity(el) {
   el.setAttribute('aria-invalid', invalid ? 'true' : 'false');
 }
 
-function editProjectCredential(host, projectID, item, onClose) {
-  $('#newProjectCredential').hidden = true;
+function editProjectCredential(host: HTMLElement, projectID: string, item: ProjectCredentialItem | null, onClose: () => void): void {
+  const newBtn = $('#newProjectCredential');
+  if (newBtn) newBtn.hidden = true;
   const uid = ++projectCredentialFieldUid;
   const nameId = `pc-name-${uid}`;
   const kindId = `pc-kind-${uid}`;
@@ -325,17 +351,17 @@ function editProjectCredential(host, projectID, item, onClose) {
     </aside>
   </div>`;
 
-  const form = host.querySelector('form');
-  const fields = form.querySelector('[data-credential-fields]');
-  const add = form.querySelector('[data-add-variable]');
-  const errorLabel = form.querySelector('[data-credential-error]');
-  const previewBox = host.querySelector('[data-env-preview]');
-  const previewStatus = host.querySelector('[data-preview-status]');
-  const previewDisabledNote = host.querySelector('[data-preview-disabled-note]');
+  const form = host.querySelector<ProjectCredentialForm>('form')!;
+  const fields = form.querySelector<HTMLElement>('[data-credential-fields]')!;
+  const add = form.querySelector<HTMLButtonElement>('[data-add-variable]')!;
+  const errorLabel = form.querySelector<HTMLElement>('[data-credential-error]')!;
+  const previewBox = host.querySelector<HTMLElement>('[data-env-preview]');
+  const previewStatus = host.querySelector<HTMLElement>('[data-preview-status]');
+  const previewDisabledNote = host.querySelector<HTMLElement>('[data-preview-disabled-note]');
   const kind = () => form.elements.kind.value;
-  const rows = () => Array.from(fields.querySelectorAll('[data-credential-field]'));
+  const rows = () => Array.from(fields.querySelectorAll<HTMLElement>('[data-credential-field]'));
 
-  function updateEnvPreview() {
+  function updateEnvPreview(): void {
     if (!previewBox) return;
     const isDisabled = !!form.elements.disabled?.checked;
     if (previewStatus) {
@@ -344,7 +370,7 @@ function editProjectCredential(host, projectID, item, onClose) {
     }
     if (previewDisabledNote) previewDisabledNote.hidden = !isDisabled;
     previewBox.innerHTML = rows().map(row => {
-      const typed = row.querySelector('[name=env]')?.value.trim() || '';
+      const typed = row.querySelector<HTMLInputElement>('[name=env]')?.value.trim() || '';
       const hint = row.dataset.hint || 'API_KEY';
       if (typed) {
         return `<div class="project-credential-preview-row"><code data-i18n-skip>${escapeHTML(typed)}</code><span class="project-credential-preview-eq">=</span><span class="project-credential-preview-val">••••••••</span></div>`;
@@ -353,25 +379,25 @@ function editProjectCredential(host, projectID, item, onClose) {
     }).join('');
   }
 
-  function syncFieldActions() {
+  function syncFieldActions(): void {
     const type = kind();
     const addLabel = type === 'aksk' ? '添加 Session Token' : '添加变量';
     add.innerHTML = `${pcIcon('plus', 13)}<span>${escapeHTML(addLabel)}</span>`;
     add.hidden = !(type === 'custom' && rows().length < 16 || type === 'aksk' && rows().length === 2);
     if (type === 'custom') {
-      fields.querySelectorAll('[data-remove-variable]').forEach(button => { button.disabled = rows().length <= 1; });
+      fields.querySelectorAll<HTMLButtonElement>('[data-remove-variable]').forEach(button => { button.disabled = rows().length <= 1; });
     }
     pcHydrate(add);
     updateEnvPreview();
   }
 
-  function showFields(saved) {
+  function showFields(saved?: string[]): void {
     const type = kind();
     const definition = projectCredentialKinds[type].fields;
     const initialCount = saved ? saved.length : (type === 'aksk' ? 2 : definition.length);
-    const items = saved || Array.from({ length: initialCount }, (_, i) => '');
+    const items = saved || Array.from({ length: initialCount }, () => '');
     fields.innerHTML = items.map((savedName, i) => {
-      const spec = definition[i] || definition[0] || ['变量', 'API_KEY', '输入变量值'];
+      const spec = definition[i] || definition[0] || (['变量', 'API_KEY', '输入变量值'] as [string, string, string]);
       return credentialVariableInput(
         spec[0],
         spec[1],
@@ -393,13 +419,14 @@ function editProjectCredential(host, projectID, item, onClose) {
     fields.insertAdjacentHTML('beforeend', credentialVariableInput(spec[0], spec[1], spec[2], '', false, true));
     pcHydrate(fields);
     syncFieldActions();
-    rows().at(-1)?.querySelector('[name=env]')?.focus();
+    rows().at(-1)?.querySelector<HTMLInputElement>('[name=env]')?.focus();
   };
 
   fields.onclick = event => {
-    const toggle = event.target.closest('[data-toggle-secret]');
+    const target = event.target as Element | null;
+    const toggle = target?.closest('[data-toggle-secret]');
     if (toggle) {
-      const input = toggle.closest('.project-credential-secret-wrap')?.querySelector('[name=secretValue]');
+      const input = toggle.closest('.project-credential-secret-wrap')?.querySelector<HTMLInputElement>('[name=secretValue]');
       if (!input) return;
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
@@ -412,38 +439,38 @@ function editProjectCredential(host, projectID, item, onClose) {
       pcHydrate(toggle);
       return;
     }
-    const button = event.target.closest('[data-remove-variable]');
+    const button = target?.closest('[data-remove-variable]');
     if (!button) return;
-    button.closest('[data-credential-field]').remove();
+    button.closest('[data-credential-field]')?.remove();
     syncFieldActions();
   };
 
   form.addEventListener('invalid', event => {
     const el = event.target;
-    if (!el?.setCustomValidity) return;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return;
     if (el.name === 'name' && el.validity.valueMissing) {
-      el.setCustomValidity(window.lfT('请填写名称', 'Enter a credential name'));
+      el.setCustomValidity(window.lfT?.('请填写名称', 'Enter a credential name') || '请填写名称');
     } else if (el.name === 'env') {
       if (el.validity.valueMissing) {
-        el.setCustomValidity(window.lfT('请填写环境变量名', 'Enter an environment variable name'));
+        el.setCustomValidity(window.lfT?.('请填写环境变量名', 'Enter an environment variable name') || '请填写环境变量名');
       } else if (el.validity.patternMismatch) {
-        el.setCustomValidity(window.lfT('请输入有效的环境变量名（以字母或下划线开头，仅含字母、数字、下划线）', 'Enter a valid variable name (start with a letter or underscore; letters, digits, and underscores only)'));
+        el.setCustomValidity(window.lfT?.('请输入有效的环境变量名（以字母或下划线开头，仅含字母、数字、下划线）', 'Enter a valid variable name (start with a letter or underscore; letters, digits, and underscores only)') || '请输入有效的环境变量名（以字母或下划线开头，仅含字母、数字、下划线）');
       }
     } else if (el.name === 'secretValue' && el.validity.valueMissing) {
-      el.setCustomValidity(window.lfT('请填写凭据值', 'Enter a secret value'));
+      el.setCustomValidity(window.lfT?.('请填写凭据值', 'Enter a secret value') || '请填写凭据值');
     }
     el.setAttribute('aria-invalid', 'true');
   }, true);
 
   form.addEventListener('input', event => {
     const el = event.target;
-    el?.setCustomValidity?.('');
+    if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.setCustomValidity('');
     pcSyncFieldValidity(el);
-    if (el?.name === 'env') updateEnvPreview();
+    if (el instanceof HTMLInputElement && el.name === 'env') updateEnvPreview();
   });
 
   form.addEventListener('change', event => {
-    if (event.target?.name === 'disabled') updateEnvPreview();
+    if (event.target instanceof HTMLInputElement && event.target.name === 'disabled') updateEnvPreview();
   });
 
   form.addEventListener('blur', event => {
@@ -451,27 +478,32 @@ function editProjectCredential(host, projectID, item, onClose) {
   }, true);
 
   const endpoint = projectCredentialsPath(projectID) + (item ? '/' + encodeURIComponent(item.id) : '');
-  const submit = form.querySelector('[type=submit]');
-  const showError = error => {
+  const submit = form.querySelector<HTMLButtonElement>('[type=submit]')!;
+  const showError = (error: Error) => {
     errorLabel.hidden = false;
     errorLabel.textContent = error.message;
   };
-  form.querySelector('[data-cancel-credential]').onclick = onClose;
-  form.querySelector('[data-back-credential]').onclick = onClose;
-  if (item) form.querySelector('[data-delete-credential]').onclick = async () => {
-    const message = window.lfT(
-      `已绑定「${item.name}」的执行在重新选择凭据后才能启动。`,
-      `Runs that use “${item.name}” need a replacement credential before they can start.`,
-    );
-    const confirmed = await afConfirm({ title: '删除凭据？', message, danger: true, confirmText: '删除' });
-    if (!confirmed || !form.isConnected) return;
-    try {
-      await api(endpoint, { method: 'DELETE', silent: true });
-      if (form.isConnected) onClose();
-    } catch (error) {
-      showError(error);
-    }
-  };
+  const cancelBtn = form.querySelector<HTMLButtonElement>('[data-cancel-credential]');
+  if (cancelBtn) cancelBtn.onclick = onClose;
+  const backBtn = form.querySelector<HTMLButtonElement>('[data-back-credential]');
+  if (backBtn) backBtn.onclick = onClose;
+  if (item) {
+    const delBtn = form.querySelector<HTMLButtonElement>('[data-delete-credential]');
+    if (delBtn) delBtn.onclick = async () => {
+      const message = window.lfT?.(
+        `已绑定「${item.name}」的执行在重新选择凭据后才能启动。`,
+        `Runs that use “${item.name}” need a replacement credential before they can start.`,
+      ) || `已绑定「${item.name}」的执行在重新选择凭据后才能启动。`;
+      const confirmed = await afConfirm({ title: '删除凭据？', message, danger: true, confirmText: '删除' });
+      if (!confirmed || !form.isConnected) return;
+      try {
+        await api(endpoint, { method: 'DELETE', silent: true });
+        if (form.isConnected) onClose();
+      } catch (error) {
+        showError(error as Error);
+      }
+    };
+  }
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;
@@ -482,8 +514,8 @@ function editProjectCredential(host, projectID, item, onClose) {
       kind: kind(),
       disabled: form.elements.disabled.checked,
       fields: rows().map(row => {
-        const name = row.querySelector('[name=env]').value.trim();
-        const value = row.querySelector('[name=secretValue]').value;
+        const name = row.querySelector<HTMLInputElement>('[name=env]')!.value.trim();
+        const value = row.querySelector<HTMLInputElement>('[name=secretValue]')!.value;
         const previousName = row.dataset.original;
         return { name, ...(previousName ? { previousName } : {}), ...(value || !previousName ? { value } : {}) };
       }),
@@ -492,7 +524,7 @@ function editProjectCredential(host, projectID, item, onClose) {
       await api(endpoint, { method: item ? 'PUT' : 'POST', body: JSON.stringify(input), silent: true });
       if (form.isConnected) onClose();
     } catch (error) {
-      showError(error);
+      showError(error as Error);
     } finally {
       submit.disabled = false;
     }
@@ -503,28 +535,29 @@ function editProjectCredential(host, projectID, item, onClose) {
 
 let workflowCredentialsRequest = 0;
 
-async function renderWorkflowProjectCredentials(workflow) {
+async function renderWorkflowProjectCredentials(workflow: WorkflowDefinition | null | undefined): Promise<void> {
   const host = $('#workflowProjectCredentials');
   if (!host) return;
   const stamp = ++workflowCredentialsRequest;
-  const visible = state.currentView === 'flow' && workflow?.projectId && !catalogGeneric(workflow) && !catalogForeign(workflow.projectId);
+  const visible = state.currentView === 'flow' && !!workflow?.projectId && !catalogGeneric(workflow) && !catalogForeign(workflow.projectId);
   host.hidden = !visible;
-  if (!visible) return;
-  const list = host.querySelector('[data-workflow-credential-list]');
+  if (!visible || !workflow?.projectId) return;
+  const list = host.querySelector<HTMLElement>('[data-workflow-credential-list]');
+  if (!list) return;
   list.textContent = '正在加载项目凭据…';
   try {
-    const { credentials } = await api(projectCredentialsPath(workflow.projectId), { silent: true });
+    const { credentials } = await api<{ credentials: ProjectCredentialItem[] }>(projectCredentialsPath(workflow.projectId), { silent: true });
     if (stamp !== workflowCredentialsRequest || state.workflow !== workflow) return;
     const selected = new Set(workflow.projectCredentialIds || []);
     const available = credentials.filter(item => !item.disabled || selected.has(item.id));
     const missing = [...selected].filter(id => !available.some(item => item.id === id));
-    list.innerHTML = [...available, ...missing.map(id => ({ id, disabled: true }))].map(item => `
+    list.innerHTML = [...available, ...missing.map((id): ProjectCredentialItem => ({ id, disabled: true }))].map(item => `
       <label class="project-credential-choice"><input type="checkbox" value="${escapeHTML(item.id)}" ${selected.has(item.id) ? 'checked' : ''} ${item.disabled && !selected.has(item.id) ? 'disabled' : ''}>
         <span>${item.name ? `<span data-i18n-skip>${escapeHTML(item.name)}</span>` : '凭据已不可用'}${item.disabled ? ' · 已停用或删除' : ''}</span>
       </label>`).join('') || '<p>当前项目没有可用的凭据。</p>';
     list.onchange = event => {
       const input = event.target;
-      if (input.type !== 'checkbox' || state.workflow !== workflow) return;
+      if (!(input instanceof HTMLInputElement) || input.type !== 'checkbox' || state.workflow !== workflow) return;
       if (input.checked) selected.add(input.value);
       else selected.delete(input.value);
       workflow.projectCredentialIds = Array.from(selected);
@@ -532,6 +565,6 @@ async function renderWorkflowProjectCredentials(workflow) {
       dirty();
     };
   } catch (error) {
-    if (stamp === workflowCredentialsRequest) list.textContent = error.message;
+    if (stamp === workflowCredentialsRequest) list.textContent = (error as Error).message;
   }
 }

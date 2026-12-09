@@ -34,6 +34,7 @@ interface WorkflowDefinition {
   edges?: WorkflowEdge[];
   preview?: unknown;
   notifications?: NotificationBinding[];
+  projectCredentialIds?: string[];
   [key: string]: unknown;
 }
 
@@ -296,7 +297,7 @@ interface AppState {
   appDomain?: string;
   loginUrl?: string;
   currentView: string;
-  analytics: unknown;
+  analytics: ObsAnalyticsSnapshot | null;
   workflow: WorkflowDefinition | null;
   workflowSaved: WorkflowDefinition | null;
   workflowDirty: boolean;
@@ -575,7 +576,6 @@ declare function parseProjectAdminRoute(hash: string): { id?: string } | null | 
 declare function projectAdminHash(id: string, tab: string): string;
 declare function refreshApprovals(): void;
 declare function loadBots(): void;
-declare function loadProjectCredentialsPage(): void;
 declare function renderSync(): void;
 declare function renderProjectAdmin(): void;
 declare function renderApprovals(silent?: boolean): void;
@@ -591,13 +591,11 @@ declare function loadKnowledgeView(): void;
 declare function renderGuide(): void;
 declare function showDirectRunButton(visible: boolean): void;
 declare function stopQueuedRunRefresh(): void;
-declare function obsDisposeCharts(): void;
 declare var obsCollapse: ((opts?: { silent?: boolean }) => void) | undefined;
 declare var obsDisposeSelects: (() => void) | undefined;
 declare function evoDispose(): void;
 declare function cancelCredentialFocus(): void;
 declare function closeCredentialWizard(silent?: boolean): void;
-declare function closeProjectCredentialsPage(): void;
 declare function resetAccessViewDraft(): void;
 declare function hideSOPCardMenu(): void;
 declare function captureIssueListSettings(): { projectId?: string } | undefined;
@@ -1000,3 +998,187 @@ declare function evoIcon(name: string): string;
 declare function evoDiagnose(btn?: HTMLElement | null): Promise<void> | void;
 declare function evoSOPIsEnabledView(): boolean;
 declare function evoSOPHomeHTML(): string;
+
+interface ObsPerformanceMetrics {
+  finishedRuns?: number;
+  measuredRuns?: number;
+  averageExecutionDurationMs?: number;
+  p95ExecutionDurationMs?: number;
+  toolCallsSucceeded?: number;
+  toolCallsFailed?: number;
+  [key: string]: unknown;
+}
+
+interface ObsCodingStats {
+  issues?: number;
+  withMr?: number | null;
+  delivered?: number | null;
+  [key: string]: unknown;
+}
+
+interface ObsTrendPoint {
+  date: string;
+  label?: string;
+  tokens?: number;
+  costCny?: number;
+  runs?: number;
+  issues?: number;
+  succeeded?: number;
+  failed?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  sopDelivered?: number;
+  vibeDelivered?: number;
+  sessions?: number;
+  collaborativeSessions?: number;
+  sopRuns?: number;
+  succeededRuns?: number;
+  failedRuns?: number;
+  humanRuns?: number;
+  awaitingApprovalRuns?: number;
+  approvals?: number;
+  rejections?: number;
+  retries?: number;
+  delivered?: number;
+  performance?: ObsPerformanceMetrics;
+  coding?: ObsCodingStats;
+  [key: string]: unknown;
+}
+
+interface ObsHumanTrendRow {
+  date: string;
+  node?: string;
+  approvals?: number;
+  rejections?: number;
+  retries?: number;
+  [key: string]: unknown;
+}
+
+interface ObsScopedViewStats {
+  tokens?: number;
+  costKnown?: boolean;
+  conversationIssues?: number;
+  conversationWorkspaces?: number;
+  [key: string]: unknown;
+}
+
+interface ObsAnalyticsSnapshot {
+  dashboard?: {
+    deliveredIssues?: number;
+    sopDelivered?: number;
+    vibeDelivered?: number;
+    sopRuns?: number;
+    humanRuns?: number;
+    succeededRuns?: number;
+    failedRuns?: number;
+    awaitingApprovalRuns?: number;
+    performance?: ObsPerformanceMetrics;
+    coding?: ObsCodingStats;
+    trend?: ObsTrendPoint[];
+    humanTrend?: ObsHumanTrendRow[];
+    humanNodes?: Array<{ key: string; name: string }>;
+  };
+  summary?: {
+    totalTokens?: number;
+    conversationIssues?: number;
+    conversationIssuesWithMr?: number;
+    conversationIssuesDelivered?: number;
+    [key: string]: unknown;
+  };
+  trend?: ObsTrendPoint[];
+  activityTrend?: ObsTrendPoint[];
+  tokenUsage?: Array<{ date: string; userId?: string; model?: string; tokens?: number }>;
+  userUsage?: Array<{ date: string; userId?: string; tokens?: number }>;
+  models?: Array<{ key?: string; name?: string; tokens?: number }>;
+  [key: string]: unknown;
+}
+
+interface ObsChartTheme {
+  mode?: string;
+  c1: string;
+  c2: string;
+  c3: string;
+  c4: string;
+  text: string;
+  muted: string;
+  muted2: string;
+  line: string;
+  lineStrong: string;
+  panel: string;
+  panel2: string;
+  panel3: string;
+  red: string;
+  green: string;
+  amber: string;
+  [key: string]: string | undefined;
+}
+
+interface ObsChartOptionsNormalized {
+  theme: ObsChartTheme;
+  reduced: boolean;
+  fmtTokens: (v: unknown) => string;
+  fmtCost: (v: unknown) => string;
+  fmtDuration: (v: unknown) => string;
+  label: (p: { label?: string; date?: string } | null | undefined) => string;
+}
+
+interface ObsChartSpec {
+  option?: (theme: ObsChartTheme, reduced: boolean) => Record<string, unknown>;
+  fallback?: () => string;
+  empty?: boolean;
+  emptyText?: string;
+  on?: Record<string, (params: { dataIndex: number; name?: string; value?: unknown }, entry: ObsChartEntry) => void>;
+  axisClick?: (idx: number, entry: ObsChartEntry) => void;
+  mounted?: (entry: ObsChartEntry) => void;
+}
+
+interface EChartsInstance {
+  setOption: (option: Record<string, unknown>, notMerge?: boolean | Record<string, unknown>) => void;
+  resize?: () => void;
+  dispose: () => void;
+  clear: () => void;
+  isDisposed?: () => boolean;
+  on: (event: string, fn: (params: { dataIndex: number; name?: string; value?: unknown }) => void) => void;
+  off: (event: string) => void;
+  getZr: () => { on: (event: string, fn: (e: { offsetX: number; offsetY: number }) => void) => void };
+  containPixel: (finder: Record<string, unknown>, value: [number, number]) => boolean;
+  convertFromPixel: (finder: Record<string, unknown>, value: [number, number]) => number | number[];
+}
+
+interface EChartsGlobal {
+  init: (el: Element, theme?: string | null, opts?: Record<string, unknown>) => EChartsInstance;
+}
+
+interface ObsChartEntry {
+  key: string;
+  el: HTMLElement;
+  chart: EChartsInstance;
+  spec: ObsChartSpec;
+}
+
+interface Window {
+  echarts?: EChartsGlobal;
+}
+
+declare function obsTrendGrain(): string;
+declare function obsPeriodKey(): string;
+declare function obsPeriodRange(key: string, grain: string): { from: Date; to: Date } | null | undefined;
+declare function obsTrendWindow<T>(points: T[]): T[];
+declare function obsTrendLabel(p: ObsTrendPoint): string;
+declare function obsRangeCaption(): string;
+declare function obsScopedView(): ObsScopedViewStats;
+declare function obsScope(): string;
+declare function obsActivityView(): Record<string, number> | null | undefined;
+declare function obsActivityUsageCard(a: Record<string, number> | null | undefined, collaborative: boolean): { value: string };
+declare function obsNoCostSamples(view: ObsScopedViewStats): boolean;
+declare function obsDashboardCostText(view: ObsScopedViewStats): string;
+declare function obsCard(key: string, title: string, sub: string, tools: string, body: string, opts?: { klass?: string; expand?: boolean; headExtra?: string }): string;
+declare function obsSeg(attr: string, items: Array<[string, string]>, active: string, small?: boolean): string;
+declare function obsIcon(name: string, size?: number): string;
+declare function formatTokens(v: unknown): string;
+declare function duration(v: unknown): string;
+declare function obsUserName(id: string): string;
+declare function obsSelectTrendPeriod(key: string): void;
+declare function obsCountUp(el: Element): void;
