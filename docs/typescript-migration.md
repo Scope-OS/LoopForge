@@ -285,3 +285,8 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `web/app/issue-bulk-delete.js` | `web/ts/app/issue-bulk-delete.ts` | `/web/app/issue-bulk-delete.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 3 bulk issue selection and delete workflow |
 | `web/app/platform-ssh-hosts.js` | `web/ts/app/platform-ssh-hosts.ts` | `/web/app/platform-ssh-hosts.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 3 platform trusted Git SSH hosts admin card |
 | `web/app/git-ssh-keys.js` | `web/ts/app/git-ssh-keys.ts` | `/web/app/git-ssh-keys.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 8 Wave 3 personal Git SSH key manager dialog |
+| `web/app/flow-palette.js` | `web/ts/app/flow-palette.ts` | `/web/app/flow-palette.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 3 flow designer icon set, node palette, and LOOP switcher; updated `web/flow_copy_name_test.go` comma spacing |
+| `web/app/flow-viewport.js` | `web/ts/app/flow-viewport.ts` | `/web/app/flow-viewport.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 3 flow designer canvas pan/zoom/minimap viewport |
+| `web/app/repo_drawer.js` | `web/ts/app/repo_drawer.ts` | `/web/app/repo_drawer.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 3 project repository add/edit drawer |
+| `web/app/assistant-models.js` | `web/ts/app/assistant-models.ts` | `/web/app/assistant-models.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 3 shared AI model & executor catalog picker |
+| `web/app/git-http-credentials.js` | `web/ts/app/git-http-credentials.ts` | `/web/app/git-http-credentials.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 9 Wave 3 personal Git HTTP(S) token manager dialog |

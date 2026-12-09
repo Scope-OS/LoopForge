@@ -3,6 +3,8 @@ interface WorkflowNode {
   name?: string;
   type?: string;
   agentId?: string;
+  position?: { x: number; y: number };
+  rejectTo?: string;
   notifications?: NotificationBinding[];
   [key: string]: unknown;
 }
@@ -10,6 +12,8 @@ interface WorkflowNode {
 interface WorkflowEdge {
   from?: string;
   to?: string;
+  source?: string;
+  target?: string;
   [key: string]: unknown;
 }
 
@@ -38,6 +42,8 @@ interface AgentRecord {
   name?: string;
   projectId?: string;
   shared?: boolean;
+  executorId?: string;
+  model?: string;
   [key: string]: unknown;
 }
 
@@ -136,9 +142,28 @@ interface ProjectRecord {
   [key: string]: unknown;
 }
 
+interface WorkBranchNamingConfig {
+  mode?: string;
+  prefix?: string;
+  prompt?: string;
+  executorId?: string;
+  model?: string;
+}
+
 interface RepositoryRecord {
   id: string;
   projectId?: string;
+  provider?: string;
+  webUrl?: string;
+  cloneUrl?: string;
+  name?: string;
+  defaultBranch?: string;
+  integrateBranch?: string;
+  preferredSandboxId?: string;
+  workBranchNaming?: WorkBranchNamingConfig;
+  localPath?: string;
+  gongfengProjectId?: string;
+  gitToken?: string;
   [key: string]: unknown;
 }
 
@@ -150,6 +175,7 @@ interface UserRecord {
   isPlatformAdmin?: boolean;
   gitHubCredentialConfigured?: boolean;
   gitSshKeyConfigured?: boolean;
+  gitHttpCredentialsConfigured?: boolean;
   [key: string]: unknown;
 }
 
@@ -191,8 +217,8 @@ interface AppDataStore {
   rules: Record<string, unknown>[];
   skills: Record<string, unknown>[];
   mcpServers: McpServerRecord[];
-  executors: Record<string, unknown>[];
-  sandboxes: Record<string, unknown>[];
+  executors: Array<{ id: string; kind?: string; model?: string; name?: string; [key: string]: unknown }>;
+  sandboxes: Array<{ id: string; name?: string; shared?: boolean; projectId?: string; privileged?: boolean; driver?: string; [key: string]: unknown }>;
   scheduleJobs?: ScheduleJobRecord[];
   [key: string]: unknown;
 }
@@ -442,7 +468,6 @@ declare function refreshAISchedules(): Promise<unknown>;
 declare function bindSharedScheduleUI(): void;
 declare function bindScheduleExecutionUI(): void;
 declare function bindProjectAdmin(): void;
-declare function bindRepoDrawer(): void;
 declare function closeRequirementComposer(): void;
 declare function createIssueFromChat(unused?: unknown, mode?: string): void;
 declare function toggleReqRepoPopover(open?: boolean): void;
@@ -544,11 +569,25 @@ declare function issueDeletePath(id: string, force: boolean): string;
 declare function invalidateIssueSnapshots(): void;
 declare function refreshRuns(silent?: boolean, fromSwitch?: boolean): Promise<unknown> | void;
 declare function setPlatformTabCount(host: Element, tab: string, count: number): void;
-declare function repoDrawerOpen(): boolean;
-declare function syncRepoDrawerDetect(): void;
+declare function hydrateCredentialIcons(root?: ParentNode | null): void;
 declare function renderRepositoryCredentialHint(): void;
 declare function credentialGlyph(name: string, size?: number): string;
 declare function credentialFieldHTML(opts: { label: string; name: string; type?: string; multiline?: boolean; placeholder?: string; hint?: string | null }): string;
 declare function credentialUser(): UserRecord;
 declare function renderCredentialGitGroup(): void;
-declare function hydrateCredentialIcons(root?: ParentNode | null): void;
+declare function addNode(type: string, opts?: { agentId?: string; at?: { x: number; y: number } }): void;
+declare function flowReadOnlyReason(): string;
+declare var flowNodeMetrics: ((id: string) => { w: number; h: number } | null) | undefined;
+declare var flowNodeTint: ((node: WorkflowNode) => string) | undefined;
+declare function parseGongfengRepoURL(url: string): GitRepositoryInfo | null;
+declare function executorConfigured(id: string): boolean;
+declare var executorModelCatalogRequest: unknown;
+declare function executorModelCatalogs(): Record<string, { models?: AssistantModelItem[] }>;
+declare var AGENT_CUSTOM_MODEL: string;
+declare function loadExecutorModelCatalogs(): Promise<unknown>;
+declare var sopSandboxLabel: ((profile: Record<string, unknown>) => string) | undefined;
+declare function persistProject(project: ProjectRecord): Promise<ProjectRecord | null>;
+declare function syncProjectDraftDefaultRepo(projectId: string, repoId: string): void;
+declare function captureProjectAdminForm(): void;
+declare function refreshProjectAdminRepos(repoId?: string): void;
+declare function rememberCredentialGitHosts(creds: unknown[]): void;

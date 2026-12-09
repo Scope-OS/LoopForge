@@ -169,7 +169,65 @@ interface AmdRequireFn {
   config: (options: Record<string, unknown>) => void;
 }
 
+interface AssistantModelItem {
+  id: string;
+  name?: string;
+  family?: string;
+  engine?: string;
+  credits?: string | number;
+  icon?: boolean;
+}
+
+interface AssistantEngineItem {
+  id: string;
+  name?: string;
+  personal?: boolean;
+  configured?: boolean;
+  unavailable?: boolean;
+  models: AssistantModelItem[];
+}
+
+interface AssistantModelCatalog {
+  default: string;
+  models: AssistantModelItem[];
+  engines?: AssistantEngineItem[];
+  preferences?: {
+    executor?: string;
+    model?: string;
+  };
+}
+
+interface FeaturePickerOptions {
+  model?: string;
+  legacyModel?: string;
+  readOnly?: boolean;
+  keepSaved?: boolean;
+  onChange?: (modelId: string) => void;
+  loadCatalog?: (path?: string) => Promise<AssistantModelCatalog>;
+}
+
+interface AgentFlowAssistantModelsApi {
+  DEFAULT: string;
+  catalog: () => AssistantModelCatalog;
+  cliIcon: (id: string) => string;
+  bindFeaturePicker: (host: (HTMLElement & { modelPickerReady?: Promise<void> }) | null, opts?: FeaturePickerOptions) => Promise<void> | undefined;
+  concreteModelId: (id: unknown) => string;
+  engineOf: (id: unknown, source?: AssistantModelCatalog) => string;
+  familyOf: (id: unknown) => string;
+  featureExecutors: (source: AssistantModelCatalog) => AssistantEngineItem[];
+  featurePickerHTML: (modelName?: string) => string;
+  fetchCatalog: (path?: string) => Promise<AssistantModelCatalog>;
+  load: (options?: { refresh?: boolean }) => Promise<AssistantModelCatalog>;
+  modelIcon: (item?: { id?: string; family?: string } | null) => string;
+  paint: (toggle: Element | null, selectedId?: string) => void;
+  paintItem: (toggle: Element | null, item?: AssistantModelItem | null) => void;
+  preferredFeatureModel: (source: AssistantModelCatalog, executor?: string, models?: AssistantModelItem[]) => string;
+  renderList: (menu: HTMLElement | null, selectedId: string, onPick: (id: string) => void) => void;
+  renderOptions: (menu: HTMLElement | null, items: AssistantModelItem[], selectedId: string, onPick: (id: string) => void) => void;
+}
+
 interface Window {
+  AgentFlowAssistantModels?: AgentFlowAssistantModelsApi;
   __AGENTFLOW_APP_DOMAIN__?: string;
   lfLanguageCookie?: (value: string) => void;
   lfT?: (zh: string, en?: string) => string;

@@ -49,6 +49,11 @@ web/native-chat/
 /web/app/issue-bulk-delete.js
 /web/app/platform-ssh-hosts.js
 /web/app/git-ssh-keys.js
+/web/app/flow-palette.js
+/web/app/flow-viewport.js
+/web/app/repo_drawer.js
+/web/app/assistant-models.js
+/web/app/git-http-credentials.js
 __pycache__/
 *.pyc
 .venv/
