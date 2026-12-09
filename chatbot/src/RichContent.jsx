@@ -541,6 +541,7 @@ const markdownComponents = {
   ),
 };
 const emptyAssets = [];
+/** @param {{ message: unknown; assets?: ReadonlyArray<unknown>; projectId?: string; knowledgeReads?: ReadonlyArray<import("./knowledge-citations.js").KnowledgeRead> | null; knowledgeSummary?: import("./knowledge-citations.js").KnowledgeSummary | null; citationsEnabled?: boolean; streaming?: boolean; onCitationClick?: ((citeIndex: number) => void) | null }} props */
 export function RichContent({
   message,
   assets = emptyAssets,

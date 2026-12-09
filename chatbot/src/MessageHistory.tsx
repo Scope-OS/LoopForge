@@ -6,15 +6,52 @@ import React, {
   useRef,
   useState,
 } from "react";
-import TurnNavigator from "./TurnNavigator";
+import TurnNavigator, { type TurnJumpOptions } from "./TurnNavigator";
 import {
   extractConversationTurns,
   findActiveTurnIndex,
+  type ConversationTurn,
+  type TurnGenerationLike,
+  type TurnLiveReplyLike,
+  type TurnMessageLike,
+  type TurnPosition,
 } from "./turn-navigator.js";
 
 const pageSize = 40;
 
-export default function MessageHistory({
+interface JumpRequest {
+  localIndex: number;
+  turnIndex: number;
+  instant: boolean;
+  fromKeyboard: boolean;
+}
+
+interface JumpLock {
+  index: number;
+  follow: boolean;
+  nextTop: number;
+  until: number;
+}
+
+interface ScrollAnchor {
+  row: Element;
+  top: number;
+}
+
+export interface MessageHistoryProps<TMessage extends TurnMessageLike = TurnMessageLike> {
+  messages: ReadonlyArray<TMessage>;
+  renderMessage: (message: TMessage, index: number) => React.ReactNode;
+  scroll: React.RefObject<HTMLDivElement | null>;
+  follow: React.MutableRefObject<boolean>;
+  loading?: boolean;
+  earlier?: boolean;
+  live?: TurnLiveReplyLike | null;
+  busy?: boolean;
+  generation?: TurnGenerationLike | null;
+  children?: React.ReactNode;
+}
+
+export default function MessageHistory<TMessage extends TurnMessageLike = TurnMessageLike>({
   messages,
   renderMessage,
   scroll,
@@ -25,18 +62,18 @@ export default function MessageHistory({
   busy = false,
   generation = null,
   children,
-}) {
-  const [limit, setLimit] = useState(pageSize);
-  const [readingFrom, setReadingFrom] = useState(null);
-  const anchor = useRef(null);
-  const columnRef = useRef(null);
-  const pendingJumpRef = useRef(null);
-  const jumpLockRef = useRef(null);
-  const jumpTimerRef = useRef(null);
-  const lastScrollTopRef = useRef(0);
-  const measureFrameRef = useRef(0);
-  const highlightTimerRef = useRef(null);
-  const highlightedNodeRef = useRef(null);
+}: MessageHistoryProps<TMessage>): React.JSX.Element {
+  const [limit, setLimit] = useState<number>(pageSize);
+  const [readingFrom, setReadingFrom] = useState<number | null>(null);
+  const anchor = useRef<ScrollAnchor | null>(null);
+  const columnRef = useRef<HTMLDivElement | null>(null);
+  const pendingJumpRef = useRef<JumpRequest | null>(null);
+  const jumpLockRef = useRef<JumpLock | null>(null);
+  const jumpTimerRef = useRef<number | null>(null);
+  const lastScrollTopRef = useRef<number>(0);
+  const measureFrameRef = useRef<number>(0);
+  const highlightTimerRef = useRef<number | null>(null);
+  const highlightedNodeRef = useRef<HTMLElement | null>(null);
   const tailStart = Math.max(0, messages.length - limit);
   const first = Math.min(readingFrom ?? tailStart, tailStart);
 
@@ -44,7 +81,7 @@ export default function MessageHistory({
     () => extractConversationTurns(messages, { live, busy, generation }),
     [messages, live, busy, generation],
   );
-  const [activeTurnIndex, setActiveTurnIndex] = useState(() =>
+  const [activeTurnIndex, setActiveTurnIndex] = useState<number>(() =>
     turns.length ? turns.length - 1 : -1,
   );
 
@@ -52,7 +89,7 @@ export default function MessageHistory({
     follow.current = true;
   }, [follow]);
 
-  const clearJumpLock = useCallback(() => {
+  const clearJumpLock = useCallback((): void => {
     jumpLockRef.current = null;
     if (jumpTimerRef.current) {
       clearTimeout(jumpTimerRef.current);
@@ -70,7 +107,7 @@ export default function MessageHistory({
     [clearJumpLock],
   );
 
-  const measureActiveTurn = useCallback(() => {
+  const measureActiveTurn = useCallback((): void => {
     const scroller = scroll.current;
     if (!turns.length) {
       setActiveTurnIndex(-1);
@@ -87,7 +124,7 @@ export default function MessageHistory({
       return;
     }
     const containerRect = scroller.getBoundingClientRect();
-    const positions = new Map();
+    const positions = new Map<number, TurnPosition>();
     for (const turn of turns) {
       const node = scroller.querySelector(
         `[data-message-index="${turn.localIndex}"]`,
@@ -106,7 +143,7 @@ export default function MessageHistory({
     setActiveTurnIndex((prev) => (prev === next ? prev : next));
   }, [scroll, turns, clearJumpLock]);
 
-  const scheduleMeasure = useCallback(() => {
+  const scheduleMeasure = useCallback((): void => {
     if (measureFrameRef.current) return;
     measureFrameRef.current = requestAnimationFrame(() => {
       measureFrameRef.current = 0;
@@ -122,7 +159,7 @@ export default function MessageHistory({
   useEffect(() => {
     const scroller = scroll.current;
     if (!scroller) return undefined;
-    const onWheel = (event) => {
+    const onWheel = (event: WheelEvent): void => {
       clearJumpLock();
       if (event.deltaY < 0) {
         follow.current = false;
@@ -130,10 +167,10 @@ export default function MessageHistory({
       }
       scheduleMeasure();
     };
-    const onTouchStart = () => {
+    const onTouchStart = (): void => {
       clearJumpLock();
     };
-    const onScrollEnd = () => {
+    const onScrollEnd = (): void => {
       clearJumpLock();
       measureActiveTurn();
     };
@@ -141,7 +178,7 @@ export default function MessageHistory({
     scroller.addEventListener("touchstart", onTouchStart, { passive: true });
     scroller.addEventListener("scrollend", onScrollEnd);
 
-    let observer;
+    let observer: ResizeObserver | undefined;
     if (typeof ResizeObserver === "function") {
       observer = new ResizeObserver(scheduleMeasure);
       observer.observe(scroller);
@@ -156,10 +193,10 @@ export default function MessageHistory({
   }, [scroll, follow, first, clearJumpLock, measureActiveTurn, scheduleMeasure]);
 
   const performJump = useCallback(
-    (jump) => {
+    (jump: JumpRequest | null): boolean => {
       const scroller = scroll.current;
       if (!scroller || !jump) return false;
-      const target = scroller.querySelector(
+      const target = scroller.querySelector<HTMLElement>(
         `[data-message-index="${jump.localIndex}"]`,
       );
       if (!target) return false;
@@ -225,8 +262,8 @@ export default function MessageHistory({
   );
 
   const handleJump = useCallback(
-    (turn, turnIndex, { fromKeyboard = false } = {}) => {
-      const jump = {
+    (turn: ConversationTurn, turnIndex: number, { fromKeyboard = false }: Partial<TurnJumpOptions> = {}): void => {
+      const jump: JumpRequest = {
         localIndex: turn.localIndex,
         turnIndex,
         instant: turn.localIndex < first,
@@ -246,8 +283,8 @@ export default function MessageHistory({
     [first, messages.length, performJump],
   );
 
-  function showEarlier() {
-    const row = scroll.current.querySelector("[data-message-index]");
+  function showEarlier(): void {
+    const row = scroll.current?.querySelector("[data-message-index]");
     if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
     const start = Math.max(0, first - pageSize);
     setReadingFrom(start);
@@ -262,13 +299,13 @@ export default function MessageHistory({
       return;
     }
     const saved = anchor.current;
-    if (saved?.row.isConnected) {
+    if (saved?.row.isConnected && scroll.current) {
       scroll.current.scrollTop += saved.row.getBoundingClientRect().top - saved.top;
     }
     anchor.current = null;
   }, [first, messages.length, scroll, performJump]);
 
-  function onScroll(event) {
+  function onScroll(event: React.UIEvent<HTMLDivElement>): void {
     const el = event.currentTarget;
     const prevTop = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;

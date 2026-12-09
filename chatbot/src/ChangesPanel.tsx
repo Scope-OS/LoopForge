@@ -1,17 +1,46 @@
 import { useEffect, useRef, useState } from "react";
 import HarnessIcon from "./HarnessIcon";
 import { IconButton } from "./ui";
-import { branchCompareUrl } from "./changes";
+import {
+  branchCompareUrl,
+  type DiffLine as ChangeDiffLine,
+  type MergedChangeFile,
+  type ParsedDiffFile,
+  type WorkspaceRepositoryLike,
+} from "./changes";
 import { isWorkflowDocument } from "./platform.js";
 import { uiText } from "./display-copy.js";
 import "./changes-panel.css";
 
 // Rendering a huge generated file line by line is slower than it is useful.
 const MAX_LINES = 2000;
-const NO_FILES = [];
+const NO_FILES: MergedChangeFile[] = [];
 
-function diffRows(patch) {
-  const rows = [];
+type DiffDisplayRow =
+  | { kind: "hunk"; header: string; section: string }
+  | ChangeDiffLine;
+
+export interface ChangesPanelData {
+  status?: "idle" | "loading" | "ready" | "unavailable" | "error";
+  reason?: string;
+  warning?: string;
+  gitUnavailable?: boolean;
+  truncated?: boolean;
+  files?: MergedChangeFile[];
+  repositories?: WorkspaceRepositoryLike[];
+  additions?: number;
+  deletions?: number;
+  refresh?: () => void;
+  loadFile?: (file: MergedChangeFile) => Promise<ParsedDiffFile | null>;
+}
+
+export interface ChangesPanelProps {
+  changes?: ChangesPanelData | null;
+  onPrepareWorkflowDraft?: ((source: { workspacePath?: string }) => void) | null;
+}
+
+function diffRows(patch: ParsedDiffFile | null | undefined): DiffDisplayRow[] {
+  const rows: DiffDisplayRow[] = [];
   for (const hunk of patch?.hunks || []) {
     rows.push({ kind: "hunk", header: hunk.header, section: hunk.section });
     for (const line of hunk.lines || []) rows.push(line);
@@ -19,7 +48,7 @@ function diffRows(patch) {
   return rows;
 }
 
-function DiffLine({ line }) {
+function DiffLine({ line }: { line: ChangeDiffLine }): React.JSX.Element {
   return (
     <div className={`diff-line is-${line.kind}`}>
       <span className="diff-no" aria-hidden="true">
@@ -36,7 +65,13 @@ function DiffLine({ line }) {
   );
 }
 
-function FileRow({ file, selected, onSelect }) {
+interface FileRowProps {
+  file: MergedChangeFile;
+  selected: boolean;
+  onSelect: () => void;
+}
+
+function FileRow({ file, selected, onSelect }: FileRowProps): React.JSX.Element {
   return (
     <button
       type="button"
@@ -66,7 +101,7 @@ function FileRow({ file, selected, onSelect }) {
 // What the empty state has to explain: this view only reads the working tree,
 // so a session that committed or pushed still shows nothing here. Naming the
 // branches and linking to the code host keeps that case from looking like a broken panel.
-function BranchEntry({ repository }) {
+function BranchEntry({ repository }: { repository: WorkspaceRepositoryLike | null }): React.JSX.Element | null {
   const compareUrl = branchCompareUrl(repository);
   if (!repository?.workBranch) return null;
   return (
@@ -94,7 +129,7 @@ function BranchEntry({ repository }) {
   );
 }
 
-function EmptyChanges({ repository }) {
+function EmptyChanges({ repository }: { repository: WorkspaceRepositoryLike | null }): React.JSX.Element {
   return (
     <div className="changes-empty">
       <HarnessIcon name="git" size={24} />
@@ -111,12 +146,15 @@ function EmptyChanges({ repository }) {
 // The "改动" view of the conversation side panel: every file the agent touched
 // in the workspace, with a line-by-line diff. The workspace git state is the
 // source of truth, so files changed by shell commands show up too.
-export default function ChangesPanel({ changes, onPrepareWorkflowDraft }) {
-  const [selectedPath, setSelectedPath] = useState("");
-  const [patches, setPatches] = useState({});
-  const [loadingPath, setLoadingPath] = useState("");
-  const [error, setError] = useState("");
-  const inflight = useRef(new Set());
+export default function ChangesPanel({
+  changes,
+  onPrepareWorkflowDraft,
+}: ChangesPanelProps): React.JSX.Element {
+  const [selectedPath, setSelectedPath] = useState<string>("");
+  const [patches, setPatches] = useState<Record<string, ParsedDiffFile | null>>({});
+  const [loadingPath, setLoadingPath] = useState<string>("");
+  const [error, setError] = useState<string>("");
+  const inflight = useRef<Set<string>>(new Set());
   const files = changes?.files || NO_FILES;
   const selected = files.find((file) => file.path === selectedPath) || null;
   const loadFile = changes?.loadFile;
@@ -138,7 +176,7 @@ export default function ChangesPanel({ changes, onPrepareWorkflowDraft }) {
       .then((patch) => {
         setPatches((previous) => ({ ...previous, [selected.path]: patch }));
       })
-      .catch((reason) => setError(reason.message))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
       .finally(() => {
         inflight.current.delete(selected.path);
         setLoadingPath("");
@@ -152,8 +190,8 @@ export default function ChangesPanel({ changes, onPrepareWorkflowDraft }) {
         {files.length ? (
           <>
             <strong>{files.length}</strong>{uiText(" 个文件", files.length === 1 ? " file" : " files")}
-            <i className="is-add">+{changes.additions || 0}</i>
-            <i className="is-del">−{changes.deletions || 0}</i>
+            <i className="is-add">+{changes?.additions || 0}</i>
+            <i className="is-del">−{changes?.deletions || 0}</i>
           </>
         ) : (
           "相对 HEAD"

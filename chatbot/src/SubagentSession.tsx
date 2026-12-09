@@ -1,23 +1,54 @@
 import React, { useEffect, useState } from "react";
 import HarnessIcon from "./HarnessIcon";
 import SlidingTabs from "./SlidingTabs";
-import ActivityTrace, { DeferredActivity } from "./ActivityTrace";
+import ActivityTrace, { DeferredActivity, type LoadActivityFn } from "./ActivityTrace";
 import { RichContent } from "./RichContent";
-import { mergeActivity, processBlocks, resumeMissed, subagentDispatchStatus } from "./activity";
+import {
+  mergeActivity,
+  processBlocks,
+  resumeMissed,
+  subagentDispatchStatus,
+  type ActivityStep,
+  type CollectedSubagent,
+  type PublishedArtifactItem,
+  type SubagentDispatchStatus,
+} from "./activity";
+import type { CollectedArtifact } from "./api";
 import { uiText } from "./display-copy.js";
 
-export function subagentStatus(agent, live) {
+export interface PublishedArtifactRow extends PublishedArtifactItem {
+  pending: boolean;
+  artifact: CollectedArtifact | null | undefined;
+}
+
+export interface SubagentSessionProps {
+  agent: CollectedSubagent;
+  live?: boolean;
+  artifacts?: ReadonlyArray<CollectedArtifact>;
+  onOpenArtifact?: (artifact: CollectedArtifact) => void;
+  sessionId?: string | null;
+  loadActivity?: LoadActivityFn | null;
+}
+
+interface SubagentDispatchProps {
+  step: ActivityStep;
+  model?: string;
+  live: boolean;
+  hasMore?: boolean;
+}
+
+export function subagentStatus(agent: CollectedSubagent, live: boolean): SubagentDispatchStatus {
   return subagentDispatchStatus(agent.dispatches.at(-1), live);
 }
 
-export function subagentName(agent) {
+export function subagentName(agent: CollectedSubagent): string {
   return agent.role || agent.subagent || uiText("子 Agent", "Subagent");
 }
 
 // The subagent's last paragraph is its report, which also comes back as the
 // Agent result; it is shown once, as the reply.
-function processSteps(step, output) {
-  const report = (output || "").replace(/\s+/g, "");
+function processSteps(step: ActivityStep, output: unknown): ActivityStep[] {
+  const report = (typeof output === "string" ? output : "").replace(/\s+/g, "");
   return (step.children || []).filter(
     (child) =>
       !(
@@ -28,7 +59,12 @@ function processSteps(step, output) {
   );
 }
 
-function SubagentDispatch({ step, model, live, hasMore = false }) {
+function SubagentDispatch({
+  step,
+  model,
+  live,
+  hasMore = false,
+}: SubagentDispatchProps): React.JSX.Element {
   const status = subagentDispatchStatus(step, live);
   const running = status.tone === "running";
   const last = step.children?.at(-1);
@@ -74,13 +110,20 @@ function SubagentDispatch({ step, model, live, hasMore = false }) {
 // SubagentSession shows one subagent like a LOOP node: what Main Bot asked,
 // the model it ran on, how it worked and what it reported, once per dispatch
 // when it was resumed, plus its collected deliverables and what it published.
-export function SubagentSession({ agent, live = false, artifacts = [], onOpenArtifact, sessionId, loadActivity }) {
-  const [tab, setTab] = useState("conversation");
+export function SubagentSession({
+  agent,
+  live = false,
+  artifacts = [],
+  onOpenArtifact,
+  sessionId,
+  loadActivity,
+}: SubagentSessionProps): React.JSX.Element {
+  const [tab, setTab] = useState<"conversation" | "artifacts">("conversation");
   useEffect(() => setTab("conversation"), [agent.key]);
   // A deliverable opens the attachment of the reply that holds its dispatch,
   // not an older file of the same name. Until that reply is saved there is
   // no attachment yet.
-  const published = agent.published.map((item) => {
+  const published: PublishedArtifactRow[] = agent.published.map((item) => {
     const pending = item.source === "交付物" && !item.missing && item.messageIndex == null;
     const artifact =
       item.missing || pending
@@ -125,11 +168,12 @@ export function SubagentSession({ agent, live = false, artifacts = [], onOpenArt
                 activityRef={step.activityRef} dispatch={step.id} loadActivity={loadActivity}>
                 {(events, hasMore) => {
                   const [detailed] = mergeActivity([step], events.map((data, sequence) => ({ data, sequence })));
-                  return <SubagentDispatch step={detailed} model={agent.models?.[step.id]} live={live} hasMore={hasMore} />;
+                  const dispatchModel = step.id ? agent.models?.[step.id] : undefined;
+                  return <SubagentDispatch step={detailed} model={dispatchModel} live={live} hasMore={hasMore} />;
                 }}
               </DeferredActivity>
             ) : (
-              <SubagentDispatch key={step.id} step={step} model={agent.models?.[step.id]} live={live} />
+              <SubagentDispatch key={step.id} step={step} model={step.id ? agent.models?.[step.id] : undefined} live={live} />
             ))}
           </div>
         ) : (

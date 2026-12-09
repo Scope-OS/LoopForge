@@ -19,7 +19,7 @@ export interface ActivityStep {
   agentId?: string;
   resumed?: string;
   messageIndex?: number | null;
-  activityRef?: unknown;
+  activityRef?: string | null;
   children?: ActivityStep[];
 }
 
@@ -89,7 +89,7 @@ export interface ActivityMessageLike {
   role?: string;
   content?: unknown;
   model?: string;
-  activityRef?: unknown;
+  activityRef?: string | null;
   activity?: ActivityEventData[];
   generationId?: string;
   startedAt?: string;
@@ -453,7 +453,7 @@ export function collectSubagents(
     step: ActivityStep,
     messageIndex: number | null = null,
     replyModel = "",
-    activityRef?: unknown,
+    activityRef?: string | null,
   ): void => {
     const key = step.agentId || step.id || "";
     let agent = agents.find((item) => item.key === key || (step.agentId && item.agentId === step.agentId));

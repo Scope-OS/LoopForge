@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import HarnessIcon from "./HarnessIcon";
+import HarnessIcon, { type HarnessIconProps } from "./HarnessIcon";
 import {
   activityFace,
   activityGroupKind,
@@ -10,32 +10,95 @@ import {
   savedActivity,
   isDispatch,
   subagentDispatchStatus,
+  type ActivityBlock,
+  type ActivityEventData,
+  type ActivityStep,
 } from "./activity";
 import { elapsedSeconds, formatElapsed } from "./api";
 import { RichContent } from "./RichContent";
 import { CredentialAction } from "./ui";
 import { localizedSummary } from "./NativeApprovalPanel";
+import type { NativeApprovalItem } from "./useNativeApprovals";
+import type { KnowledgeRead, KnowledgeSummary } from "./knowledge-citations.js";
 import { isEnglishUI, uiText } from "./display-copy.js";
 
-const Brain = (props) => <HarnessIcon name="brain" {...props} />;
-const Terminal = (props) => <HarnessIcon name="terminal" {...props} />;
-const BookOpen = (props) => <HarnessIcon name="doc" {...props} />;
-const Wrench = (props) => <HarnessIcon name="integration" {...props} />;
-const Globe = (props) => <HarnessIcon name="globe" {...props} />;
-const Search = (props) => <HarnessIcon name="search" {...props} />;
-const Pencil = (props) => <HarnessIcon name="edit" {...props} />;
-const Image = (props) => <HarnessIcon name="image" {...props} />;
-const GitBranch = (props) => <HarnessIcon name="workflow" {...props} />;
-const LoaderCircle = (props) => (
+export interface ActivityCitationProps {
+  knowledgeReads?: KnowledgeRead[] | null;
+  knowledgeSummary?: KnowledgeSummary | null;
+  citationsEnabled?: boolean;
+  streaming?: boolean;
+  onCitationClick?: ((citeIndex: number) => void) | null;
+}
+
+export interface DeferredActivityPage {
+  events: ActivityEventData[];
+  next?: number | null;
+}
+
+export type LoadActivityFn = (
+  id: string,
+  index: string | number,
+  ref: string,
+  cursor?: string | number,
+  dispatch?: string,
+) => Promise<unknown>;
+
+export interface DeferredActivityProps {
+  sessionId?: string | null;
+  index?: number | string | null;
+  activityRef?: string | null;
+  dispatch?: string;
+  loadActivity: LoadActivityFn;
+  children: (events: ActivityEventData[], hasMore: boolean) => React.ReactNode;
+}
+
+export type DeferredActivityConfig = Omit<DeferredActivityProps, "children">;
+
+export interface ActivityTraceProps {
+  deferredActivity?: DeferredActivityConfig | null;
+  steps?: ActivityStep[];
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  live?: boolean;
+  interrupted?: boolean;
+  outcome?: string;
+  approvals?: NativeApprovalItem[];
+  narration?: ActivityBlock[] | null;
+  citationProps?: ActivityCitationProps | null;
+}
+
+export interface ReplyTimelineProps extends ActivityCitationProps {
+  deferredActivity?: DeferredActivityConfig | null;
+  steps?: ActivityStep[];
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  live?: boolean;
+  interrupted?: boolean;
+  outcome?: string;
+  approvals?: NativeApprovalItem[];
+}
+
+type TraceIconProps = Omit<HarnessIconProps, "name">;
+
+const Brain = (props: TraceIconProps) => <HarnessIcon name="brain" {...props} />;
+const Terminal = (props: TraceIconProps) => <HarnessIcon name="terminal" {...props} />;
+const BookOpen = (props: TraceIconProps) => <HarnessIcon name="doc" {...props} />;
+const Wrench = (props: TraceIconProps) => <HarnessIcon name="integration" {...props} />;
+const Globe = (props: TraceIconProps) => <HarnessIcon name="globe" {...props} />;
+const Search = (props: TraceIconProps) => <HarnessIcon name="search" {...props} />;
+const Pencil = (props: TraceIconProps) => <HarnessIcon name="edit" {...props} />;
+const Image = (props: TraceIconProps) => <HarnessIcon name="image" {...props} />;
+const GitBranch = (props: TraceIconProps) => <HarnessIcon name="workflow" {...props} />;
+const LoaderCircle = (props: TraceIconProps) => (
   <HarnessIcon name="spinner" motion="busy" {...props} />
 );
-const ChevronRight = (props) => <HarnessIcon name="chevron-right" {...props} />;
-const AlertCircle = (props) => <HarnessIcon name="alert" {...props} />;
-const Info = (props) => <HarnessIcon name="info" {...props} />;
-const UserRound = (props) => <HarnessIcon name="user" {...props} />;
-const CircleCheck = (props) => <HarnessIcon name="check" {...props} />;
-const ListTodo = (props) => <HarnessIcon name="stage-log" {...props} />;
-const icons = {
+const ChevronRight = (props: TraceIconProps) => <HarnessIcon name="chevron-right" {...props} />;
+const AlertCircle = (props: TraceIconProps) => <HarnessIcon name="alert" {...props} />;
+const Info = (props: TraceIconProps) => <HarnessIcon name="info" {...props} />;
+const UserRound = (props: TraceIconProps) => <HarnessIcon name="user" {...props} />;
+const CircleCheck = (props: TraceIconProps) => <HarnessIcon name="check" {...props} />;
+const ListTodo = (props: TraceIconProps) => <HarnessIcon name="stage-log" {...props} />;
+const icons: Record<string, React.ComponentType<TraceIconProps>> = {
   thinking: Brain,
   command: Terminal,
   read: BookOpen,
@@ -52,7 +115,7 @@ const icons = {
 };
 // A tool name reaches the trace from the CLI and the approval from the server;
 // prefixes and case can differ, so both sides are reduced to the bare name.
-export function approvalToolKey(name) {
+export function approvalToolKey(name?: string | null): string {
   return String(name || "")
     .toLowerCase()
     .trim()
@@ -64,17 +127,20 @@ export function approvalToolKey(name) {
 // Attach each pending external write to the newest unfinished row that ran the
 // same tool. Anything the CLI named differently still gets a row of its own,
 // so a waiting write is never only visible in the card.
-export function matchApprovalSteps(steps = [], approvals = []) {
-  const badges = new Map();
-  const unmatched = [];
+export function matchApprovalSteps(
+  steps: ReadonlyArray<ActivityStep> = [],
+  approvals: ReadonlyArray<NativeApprovalItem> = [],
+): { badges: Map<string, NativeApprovalItem[]>; unmatched: NativeApprovalItem[] } {
+  const badges = new Map<string, NativeApprovalItem[]>();
+  const unmatched: NativeApprovalItem[] = [];
   const candidates = steps.filter((step) => !step.finishedAt && step.tool);
   for (const item of approvals) {
     const key = approvalToolKey(item.tool);
-    let hit = null;
+    let hit: ActivityStep | null = null;
     for (const step of candidates) {
       if (approvalToolKey(step.tool) === key) hit = step;
     }
-    if (!hit) {
+    if (!hit?.id) {
       unmatched.push(item);
       continue;
     }
@@ -82,11 +148,22 @@ export function matchApprovalSteps(steps = [], approvals = []) {
   }
   return { badges, unmatched };
 }
-function Step({ step, live, interrupted, waitingItems = [] }) {
-  const [expanded, setExpanded] = useState(false);
+interface StepProps {
+  step: ActivityStep;
+  live: boolean;
+  interrupted: boolean;
+  waitingItems?: NativeApprovalItem[];
+}
+function Step({
+  step,
+  live,
+  interrupted,
+  waitingItems = [],
+}: StepProps): React.JSX.Element {
+  const [expanded, setExpanded] = useState<boolean>(false);
   const face = activityFace(step);
   const target = activityTarget(step);
-  const Icon = icons[face.kind];
+  const Icon = icons[face.kind] || Wrench;
   const pending = live && !step.finishedAt;
   const duration = elapsedSeconds(step.startedAt, step.finishedAt);
   const dispatch = isDispatch(step) ? subagentDispatchStatus(step, live && !interrupted) : null;
@@ -104,7 +181,7 @@ function Step({ step, live, interrupted, waitingItems = [] }) {
   else if (failed) label = uiText("执行失败", "Action failed");
   else if (stopped) label = uiText("已中断", "Interrupted");
   else if (pending) label = face.busy;
-  else if (face.kind === "command" && duration >= 1)
+  else if (face.kind === "command" && duration !== null && duration >= 1)
     label = uiText(`已在${formatElapsed(duration)}内运行`, `Ran in ${formatElapsed(duration)}`);
   return (
     <div
@@ -181,7 +258,7 @@ function Step({ step, live, interrupted, waitingItems = [] }) {
                   </pre>
                   {step.output ? (
                     <pre className="execution-detail execution-output" data-i18n-skip="">
-                      {step.output}
+                      {String(step.output)}
                     </pre>
                   ) : null}
                 </div>
@@ -200,7 +277,15 @@ function Step({ step, live, interrupted, waitingItems = [] }) {
 }
 // A dispatched subagent's own thoughts, tool calls and report, listed under
 // its dispatch like a nested trace.
-export function SubagentProcess({ step, live = false, interrupted = false }) {
+export function SubagentProcess({
+  step,
+  live = false,
+  interrupted = false,
+}: {
+  step: ActivityStep;
+  live?: boolean;
+  interrupted?: boolean;
+}): React.JSX.Element {
   const blocks = processBlocks(step.children || [], { live });
   if (!blocks.length)
     return <p className="execution-empty">{uiText("子 Agent 还没有产生过程。", "The subagent has no activity yet.")}</p>;
@@ -210,16 +295,26 @@ export function SubagentProcess({ step, live = false, interrupted = false }) {
     </div>
   );
 }
-function StepList({ steps, live, interrupted, badges }) {
+function StepList({
+  steps,
+  live,
+  interrupted,
+  badges,
+}: {
+  steps: ReadonlyArray<ActivityStep>;
+  live: boolean;
+  interrupted: boolean;
+  badges?: Map<string, NativeApprovalItem[]>;
+}): React.JSX.Element {
   return (
     <div className="execution-list">
-      {steps.map((step) => (
+      {steps.map((step, index) => (
         <Step
-          key={step.id}
+          key={step.id || index}
           step={step}
           live={live}
           interrupted={interrupted}
-          waitingItems={badges?.get(step.id)}
+          waitingItems={step.id ? badges?.get(step.id) : undefined}
         />
       ))}
     </div>
@@ -228,11 +323,23 @@ function StepList({ steps, live, interrupted, badges }) {
 // Like Codex, a round's steps sit in a box of fixed height that scrolls; the
 // edge with hidden steps fades. A running round follows its newest step until
 // the reader scrolls up, and follows again once they scroll back down.
-function ScrollList({ steps, live, interrupted, follow = false, badges }) {
-  const ref = useRef(null);
-  const atEnd = useRef(true);
-  const [fade, setFade] = useState({ top: false, bottom: false });
-  const measure = () => {
+function ScrollList({
+  steps,
+  live,
+  interrupted,
+  follow = false,
+  badges,
+}: {
+  steps: ReadonlyArray<ActivityStep>;
+  live: boolean;
+  interrupted: boolean;
+  follow?: boolean;
+  badges?: Map<string, NativeApprovalItem[]>;
+}): React.JSX.Element {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const atEnd = useRef<boolean>(true);
+  const [fade, setFade] = useState<{ top: boolean; bottom: boolean }>({ top: false, bottom: false });
+  const measure = (): void => {
     const el = ref.current;
     if (!el) return;
     const top = el.scrollTop > 1;
@@ -270,11 +377,23 @@ function ScrollList({ steps, live, interrupted, follow = false, badges }) {
 // step as it runs; once the model moves on it folds into one summary line.
 // Opening a finished reply's process shows every round in full. Failed steps
 // stay visible under the fold.
-function ActivityGroup({ block, live, interrupted, expandAll, badges }) {
+function ActivityGroup({
+  block,
+  live,
+  interrupted,
+  expandAll,
+  badges,
+}: {
+  block: Extract<ActivityBlock, { type: "activity" }>;
+  live: boolean;
+  interrupted: boolean;
+  expandAll: boolean;
+  badges?: Map<string, NativeApprovalItem[]>;
+}): React.JSX.Element {
   const active = live && !!block.active;
   // A round that is waiting for a person is not working: its header stops too.
-  const waiting = block.steps?.some((step) => badges?.get(step.id)?.length);
-  const [open, setOpen] = useState(active || expandAll);
+  const waiting = block.steps?.some((step) => step.id && badges?.get(step.id)?.length);
+  const [open, setOpen] = useState<boolean>(active || expandAll);
   useEffect(() => {
     setOpen(active || expandAll);
   }, [active, expandAll]);
@@ -343,7 +462,14 @@ function Narration({
   expandAll = false,
   badges,
   citationProps = null,
-}) {
+}: {
+  blocks: ReadonlyArray<ActivityBlock>;
+  live: boolean;
+  interrupted: boolean;
+  expandAll?: boolean;
+  badges?: Map<string, NativeApprovalItem[]>;
+  citationProps?: ActivityCitationProps | null;
+}): React.ReactNode {
   return blocks.map((block) =>
     block.type === "text" ? (
       <div key={block.id} className="reply-trace-text">
@@ -363,38 +489,64 @@ function Narration({
 }
 // The history response already contains the visible answer. Fetch the trace
 // when the reader opens it, or follows a dispatch into a subagent's process.
-export function DeferredActivity(props) {
+export function DeferredActivity(props: DeferredActivityProps): React.JSX.Element {
   const { sessionId, index, activityRef, dispatch } = props;
   return <ActivityPages key={JSON.stringify([sessionId, index, activityRef, dispatch])} {...props} />;
 }
 
-function ActivityPages({ sessionId, index, activityRef, dispatch, loadActivity, children }) {
-  const [page, setPage] = useState({ events: [], next: null, loaded: false, loading: true, error: "" });
-  const [cursor, setCursor] = useState(0);
-  const [attempt, setAttempt] = useState(0);
-  const nextPage = useRef(null);
+interface ActivityPagesState {
+  events: ActivityEventData[];
+  next: number | null;
+  loaded: boolean;
+  loading: boolean;
+  error: string;
+}
+
+function ActivityPages({
+  sessionId,
+  index,
+  activityRef,
+  dispatch,
+  loadActivity,
+  children,
+}: DeferredActivityProps): React.JSX.Element {
+  const [page, setPage] = useState<ActivityPagesState>({
+    events: [],
+    next: null,
+    loaded: false,
+    loading: true,
+    error: "",
+  });
+  const [cursor, setCursor] = useState<number>(0);
+  const [attempt, setAttempt] = useState<number>(0);
+  const nextPage = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     let current = true;
     setPage(previous => ({ ...previous, loading: true, error: "" }));
-    loadActivity(sessionId, index, activityRef, cursor, dispatch).then(({ events, next }) => {
+    loadActivity(sessionId ?? "", index ?? 0, activityRef ?? "", cursor, dispatch).then((raw) => {
+      const parsed = (raw && typeof raw === "object" ? raw : {}) as Partial<DeferredActivityPage>;
+      const events = Array.isArray(parsed.events) ? parsed.events : [];
+      const next = typeof parsed.next === "number" ? parsed.next : null;
       if (current) setPage(previous => ({
         events: [...previous.events, ...events], next, loaded: true, loading: false, error: "",
       }));
-    }).catch((e) => {
-      if (current) setPage(previous => ({ ...previous, loading: false, error: e.message || uiText("执行过程加载失败", "Could not load the activity trace.") }));
+    }).catch((e: unknown) => {
+      const message = e instanceof Error ? e.message : "";
+      if (current) setPage(previous => ({ ...previous, loading: false, error: message || uiText("执行过程加载失败", "Could not load the activity trace.") }));
     });
     return () => { current = false; };
   }, [sessionId, index, activityRef, dispatch, loadActivity, cursor, attempt]);
   useEffect(() => {
-    if (page.loading || page.error || page.next == null || !nextPage.current) return;
+    const nextCursor = page.next;
+    if (page.loading || page.error || nextCursor == null || !nextPage.current) return;
     if (typeof IntersectionObserver !== "function") {
-      setCursor(page.next);
+      setCursor(nextCursor);
       return;
     }
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         observer.disconnect();
-        setCursor(page.next);
+        setCursor(nextCursor);
       }
     }, { rootMargin: "0px 0px 240px" });
     observer.observe(nextPage.current);
@@ -430,7 +582,7 @@ export function ReplyTimeline({
   streaming = false,
   onCitationClick = null,
   approvals = [],
-}) {
+}: ReplyTimelineProps): React.JSX.Element {
   return (
     <div className="reply-heading">
       <ActivityTrace
@@ -470,10 +622,10 @@ export default function ActivityTrace({
   approvals = [],
   narration = null,
   citationProps = null,
-}) {
+}: ActivityTraceProps): React.JSX.Element {
   const english = isEnglishUI();
-  const [expanded, setExpanded] = useState(false);
-  const [now, setNow] = useState(Date.now);
+  const [expanded, setExpanded] = useState<boolean>(false);
+  const [now, setNow] = useState<number>(Date.now);
   // Fold the trace once its turn finishes (a LOOP node keeps this instance).
   useEffect(() => {
     if (!live) setExpanded(false);
@@ -495,7 +647,13 @@ export default function ActivityTrace({
     <span className="reply-divider" role="separator" aria-label={uiText("回复正文分隔线", "Reply divider")} />
   );
   if (live) {
-    const status = steps.findLast((step) => step.kind === "status");
+    let status: ActivityStep | undefined;
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      if (steps[i].kind === "status") {
+        status = steps[i];
+        break;
+      }
+    }
     // A pending external write pauses the turn: the header says who is being
     // waited on instead of claiming the model is still working.
     const waiting = approvals.length;
@@ -507,7 +665,8 @@ export default function ActivityTrace({
       : waiting
       ? `待审批${waiting > 1 ? ` · ${waiting} 项` : ""}${elapsed ? ` · 已用${elapsed}` : ""}`
       : `正在处理${elapsed}`;
-    const approvalSummary = (item) => localizedSummary(item.summary) || uiText("外部写入", "External write");
+    const approvalSummary = (item: NativeApprovalItem): string =>
+      localizedSummary(item.summary) || uiText("外部写入", "External write");
     const waitingLine = waiting
       ? uiText(
           `待审批：${approvalSummary(approvals[0])}${waiting > 1 ? ` 等 ${waiting} 项` : ""}`,
@@ -567,7 +726,7 @@ export default function ActivityTrace({
       </div>
     );
   }
-  const outcomeLabel = {
+  const outcomeLabel: string | undefined = {
     completed: uiText("回复已完成", "Reply completed"),
     failed: uiText("回复失败", "Reply failed"),
     cancelled: uiText("回复已停止", "Reply stopped"),

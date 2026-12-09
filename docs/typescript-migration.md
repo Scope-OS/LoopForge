@@ -216,3 +216,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/src/GenerationDiagnostics.jsx` | `chatbot/src/GenerationDiagnostics.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 16 Wave 4 UI component (completes Wave 4) |
 | `chatbot/src/TurnNavigator.jsx` | `chatbot/src/TurnNavigator.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 16 Wave 4 UI component (completes Wave 4) |
 | `chatbot/src/ui.jsx` | `chatbot/src/ui.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 16 Wave 4 shared UI primitives (completes Wave 4) |
+| `chatbot/src/SubagentSession.jsx` | `chatbot/src/SubagentSession.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 17 Wave 5 trace & panel UI component |
+| `chatbot/src/ChangesPanel.jsx` | `chatbot/src/ChangesPanel.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 17 Wave 5 workspace changes panel |
+| `chatbot/src/MessageHistory.jsx` | `chatbot/src/MessageHistory.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 17 Wave 5 message history & turn scroller |
+| `chatbot/src/ActivityTrace.jsx` | `chatbot/src/ActivityTrace.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 17 Wave 5 activity timeline component |

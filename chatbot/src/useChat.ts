@@ -128,7 +128,7 @@ export interface ChatMessage extends ApiMessageLike {
   role: string;
   content: unknown;
   generationId?: string;
-  activityRef?: unknown;
+  activityRef?: string | null;
   activity?: ActivityEventData[];
   unfinished?: string | null;
   failure?: { message?: string; summary?: string } | null;
