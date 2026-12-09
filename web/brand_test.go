@@ -33,7 +33,7 @@ func TestUserFacingFrontendSaysLoopForge(t *testing.T) {
 				return filepath.SkipDir
 			}
 			switch filepath.Ext(path) {
-			case ".js", ".jsx", ".html", ".json", ".txt":
+			case ".js", ".jsx", ".ts", ".tsx", ".html", ".json", ".txt":
 				files = append(files, path)
 			}
 			return nil
@@ -43,7 +43,7 @@ func TestUserFacingFrontendSaysLoopForge(t *testing.T) {
 		}
 	}
 	for _, file := range files {
-		if strings.HasSuffix(file, "_test.js") || strings.HasSuffix(file, ".test.js") || strings.HasSuffix(file, ".test.jsx") {
+		if strings.HasSuffix(file, "_test.js") || strings.HasSuffix(file, ".test.js") || strings.HasSuffix(file, ".test.jsx") || strings.HasSuffix(file, ".test.ts") || strings.HasSuffix(file, ".test.tsx") {
 			continue
 		}
 		data, err := os.ReadFile(file)

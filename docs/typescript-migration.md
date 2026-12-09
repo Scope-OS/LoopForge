@@ -1,0 +1,150 @@
+# TypeScript Migration Guide (LoopForge Fork)
+
+This document tracks the gradual JavaScript-to-TypeScript migration in this fork (`Scope-OS/LoopForge`) while keeping upstream updates from `Tencent/LoopForge` manageable.
+
+---
+
+## 1. Upstream Relationship & Baseline
+
+| Item | Verified Value |
+|---|---|
+| Fork `origin` remote | `git@github.com:Scope-OS/LoopForge.git` |
+| `upstream` remote | `https://github.com/Tencent/LoopForge.git` |
+| Upstream branch | `main` (`upstream/main`) |
+| Migration branch | `chore/chatbot-ts-migration` |
+| Verified upstream baseline | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` |
+
+---
+
+## 2. Current JavaScript / TypeScript Setup
+
+- **Active target (Sub-project 1):** `chatbot/src/` (83 first-party React 19 / Vite 6 / Vitest 4 modules, built into `web/native-chat/` and embedded by Go via `web/embed.go`).
+- **Already TypeScript:** `local/tools/tcmcp/web/` (`vite.config.ts`, `src/*.ts`, `src/vite-env.d.ts`).
+- **Mixed JS/TS support in `chatbot/`:**
+  - `chatbot/package.json` adds `typescript`, `@types/react`, `@types/react-dom`, and `"typecheck": "tsc --noEmit"`.
+  - `chatbot/tsconfig.json` uses `"strict": true`, `"allowJs": true`, `"checkJs": false`, `"noEmit": true`, `"moduleResolution": "bundler"`, `"jsx": "react-jsx"`, `"isolatedModules": true`, `"include": ["src"]`.
+  - `chatbot/src/vite-env.d.ts` loads `vite/client` types (`?inline` CSS, `.png`, `.svg`).
+  - Vite 6 and Vitest 4 continue to handle transpilation and bundle output (`web/native-chat/`). `tsc` never emits JS files into `chatbot/src/`.
+  - `chatbot/vitest.config.js` includes `tests/**/*.test.{mjs,js,jsx,ts,tsx}` and measures coverage across `src/**/*.{js,jsx,ts,tsx}` (excluding `src/**/*.d.ts`), preserving the 81% line-coverage threshold.
+  - `scripts/build-chatbot.sh` runs `npm --prefix chatbot run typecheck` alongside `test` and `build`.
+  - Cross-language guards in `web/hui_controls_test.go`, `web/brand_test.go`, and `chatbot/tests/harness-select.test.mjs` scan `.ts` and `.tsx` in `chatbot/src/`.
+
+### Boundary Conventions
+
+- **Keep `.js`/`.jsx` relative import specifiers:** Under `"moduleResolution": "bundler"`, TypeScript, Vite, and Vitest resolve `./foo.js` → `./foo.ts` (and `./Foo.jsx` → `./Foo.tsx`). Keeping existing suffixes avoids touching unconverted JS callers and tests, minimizing upstream merge conflicts.
+- **Single implementation per module:** Convert in-place (`git mv <name>.js <name>.ts` or `.jsx` → `.tsx`). Never maintain parallel `.js` and `.ts` files for the same module.
+- **Preserve runtime behavior:** Keep existing defaults, runtime coercion/nullability guards (unconverted JS callers may still pass partial or untyped values), side effects, and serialization formats unchanged.
+- **No blanket `any` / `@ts-ignore` / `@ts-nocheck`:** Use strict interfaces, `unknown`, and narrowing; keep any unavoidable assertion narrow and documented.
+
+---
+
+## 3. Migration Order & Rationale (`chatbot/src/`)
+
+Modules convert bottom-up in five waves ordered by dependency depth, git churn, and raw-filename test coupling:
+
+1. **Wave 1 — Pure leaf utilities (0 local JS imports, lowest churn):**
+   - **Batch 1:** `execution-target.js`, `local-id.js`, `title-reveal.js`, `artifact-autoreveal.js`.
+   - **Remaining Wave 1:** `image-load.js`, `menu-placement.js`, `composer-preferences.js`, `harness-select-model.js`, `effort.js`, `mentions.js`, `display-copy.js`, `element-context.js`, `agent-browser-links.js`, `session-history.js`, `local-conversation-fixtures.js`, `node-conversation.js`, `code-block.js`, `knowledge-citations.js`, and `theme.js` (update `web/theme_sync_test.go` in the same batch).
+2. **Wave 2 — Domain & state helpers:** `platform.js`, `engines.js`, `credentials.js`, `session-status.js`, `session-unread.js`, `session-sections.js`, `message-info.js`, `message-queue.js`, `operations.js`, `presentation.js`, `runs.js`, `changes.js`, `activity.js`, `sop-designer.js`, `api.js`, `turn-navigator.js`.
+3. **Wave 3 — Custom React hooks:** `usePanelPresence.js`, `useArtifactPanelLayout.js`, `useNativeApprovals.js`, `useExecutionMachines.js`, `useWorkspaceChanges.js`, `useLocalConversations.js`, `useChat.js`.
+4. **Wave 4 — Leaf UI components (`.jsx` → `.tsx`):** `HomeLogo.jsx`, `HarnessIcon.jsx`, `ModelProviderIcon.jsx`, `WorkspaceIDE.jsx`, `SlidingTabs.jsx`, `SessionContextMenu.jsx`, `ConversationStatusIcon.jsx` (with `chatbot/tests/conversation-header-layout.test.mjs`), `HarnessSelect.jsx`, `ModelPicker.jsx`, `ExecutionMachinePicker.jsx`, `PermissionPicker.jsx`, `SandboxPicker.jsx`, `MentionPicker.jsx`, `MessageInfo.jsx`, `QueuedMessages.jsx`, `RunAlerts.jsx`, `Participants.jsx`, `IssueContext.jsx`, `KnowledgeSources.jsx`, `GenerationDiagnostics.jsx`, `TurnNavigator.jsx`, `ReferenceInput.jsx`, `NativeApprovalPanel.jsx`, `cli-install.jsx`, `ui.jsx`, `HomeWelcome.jsx`.
+5. **Wave 5 — Composite panels & Vite entry points (last):** `RichContent.jsx`, `ActivityTrace.jsx`, `SubagentSession.jsx`, `MessageHistory.jsx`, `ArtifactPanel.jsx`, `ChangesPanel.jsx`, `AgentBrowser.jsx`, `SidePanel.jsx` (with `webtest/tests/i18n-english-surface.test.mjs`), `SidebarPreview.jsx`, `QuickAccessWizard.jsx` (with `web/gongfeng_oauth_notify_test.go`), `SopRunPanel.jsx`, `SopDesigner.jsx`, `App.jsx` (with `web/theme_sync_test.go`, `chatbot/tests/conversation-header-layout.test.mjs`, `chatbot/tests/message-order.test.mjs`), and entry points `main.jsx` & `prompt-editor-entry.jsx` (updating `chatbot/index.html` and `chatbot/vite.config.js` only in that final batch).
+
+---
+
+## 4. Development, Type-Checking, Testing & Build Commands
+
+```bash
+# Development server (unchanged)
+npm --prefix chatbot run dev
+
+# Type-check converted TypeScript (strict)
+npm --prefix chatbot run typecheck
+
+# Unit & component tests (CI uses Node 22; on Node >= 25 set NODE_OPTIONS="--no-experimental-webstorage")
+npm --prefix chatbot test
+npm --prefix chatbot run coverage
+
+# Production frontend bundle (outputs to web/native-chat/)
+npm --prefix chatbot run build
+
+# Full chatbot CI gate (ci + typecheck + test + build)
+bash scripts/build-chatbot.sh
+
+# Go embedding & cross-language frontend invariant tests (requires web/native-chat/ built)
+go test ./web/... -count=1
+
+# Duplicate-module check (must report zero .js/.ts or .jsx/.tsx collisions in chatbot/src/)
+python3 -c '
+import glob, os
+bases = {}
+for p in glob.glob("chatbot/src/*"):
+    if p.endswith(".d.ts"): continue
+    stem, ext = os.path.splitext(p)
+    if ext in {".js", ".jsx", ".ts", ".tsx"}:
+        bases.setdefault(stem, []).append(ext)
+dups = {k: v for k, v in bases.items() if len(v) > 1}
+assert not dups, f"Duplicate modules: {dups}"
+print("OK: no duplicate JS/TS modules in chatbot/src")
+'
+```
+
+---
+
+## 5. Documented JS Exceptions & Deferred Subsystems
+
+### Configuration & Test Exceptions (`chatbot/`)
+- `chatbot/vite.config.js`, `chatbot/vitest.config.js`, `chatbot/tests/setup.js`: remain `.js` for minimal tooling footprint.
+- `chatbot/tests/*.test.{mjs,js,jsx}` (67 test files): remain JS/JSX while `chatbot/src/` migrates; only raw-filename `readFileSync` paths are updated when the referenced source file converts.
+
+### Deferred First-Party Subsystems (Out of Scope for Sub-project 1)
+- `web/` (60 `web/app/*.js`, root `web/*.js`, `web/previewui/theme.js`, `web/extensions/agentflow-workspace/extension.js`, `web/*_test.js`): classic global-scope `<script>` SPA with no build step, embedded via `web/embed.go`, checked with `node --check` and concatenated/sliced as raw source strings in Go tests (`web/app_bundle_test.go`, `web/syntax_test.go`), and executed via `vm.Script` in `webtest/lib/load-app.mjs`.
+- `webtest/` (103 `tests/*.test.mjs`, `lib/load-app.mjs`, `scripts/*.mjs`): `node --test` + `c8` (85% line-coverage gate).
+- `e2e/` (61 `*.mjs` files): `node --test` + Playwright live acceptance suite.
+- `internal/runtime/*.mjs` (4 files) and `internal/preview/*.js` (3 files): directly embedded into Go binaries via `//go:embed`.
+- `local/` (`local/bin/loopforge.mjs` npm CLI bin, `local/dsh-plugin/index.js`, `cls_uploader.mjs` copies).
+
+### Excluded Third-Party, Vendored & Generated JavaScript
+- `web/monaco/`, `web/vscode-web/`, `web/vendor/echarts/`
+- Vendored `brainstorming/scripts/` under `local/.{claude,codebuddy,codex,cursor}/skills/`
+- Generated `web/native-chat/` build artifacts.
+
+---
+
+## 6. Upstream Sync Procedure
+
+Follow these steps whenever pulling updates from `upstream/main` (`https://github.com/Tencent/LoopForge.git`):
+
+1. **Fetch upstream and inspect incoming commit range** relative to the recorded baseline:
+   ```bash
+   git fetch upstream main
+   git log --oneline --stat <recorded-baseline>..upstream/main
+   ```
+2. **Create a temporary sync branch** from the fork's working branch:
+   ```bash
+   git checkout -b sync/upstream-$(date +%Y%m%d)
+   ```
+3. **Merge `upstream/main`** using the repository's history-preserving policy (`git merge --no-ff upstream/main` or `git merge upstream/main`).
+4. **Identify incoming changes** affecting:
+   - Unconverted JavaScript (`chatbot/src/*.{js,jsx}`, `web/`, `webtest/`, `e2e/`, `internal/`, `local/`).
+   - JavaScript files already converted to TypeScript (check every path in the mapping table below, as Git rename detection is not guaranteed).
+   - Shared interfaces and callers (`web/app/*.js`, Go HTTP/SSE payloads, `window` messages).
+   - Package manifests, build configuration, tests, and runtime entry points (`chatbot/package.json`, `scripts/build-chatbot.sh`, `chatbot/index.html`).
+5. **Apply upstream changes to converted TypeScript files** while preserving strict types and intended upstream runtime behavior.
+6. **Review converted files even when Git reports a clean merge** to verify no upstream logic change was missed or silently dropped.
+7. **Check for reintroduced upstream `.js`/`.jsx` files**, duplicate `.js`+`.ts` / `.jsx`+`.tsx` modules, or stale imports (run the duplicate-module check above).
+8. **Run all affected compatibility checks** before considering the sync complete:
+   - `npm --prefix chatbot run typecheck`
+   - `npm --prefix chatbot run coverage`
+   - `bash scripts/build-chatbot.sh`
+   - `go test ./web/... -count=1`
+   - Plus `go test ./...` / `npm --prefix webtest run coverage` if non-`chatbot` files changed.
+9. **Update `Last Upstream Commit Reviewed`** in the mapping table below (and record any deferred changes) only after verification passes.
+
+---
+
+## 7. Converted File Mapping
+
+| Upstream JS Path | Fork TS Path | Last Upstream Commit Reviewed | Notes |
+|---|---|---|---|
+| *(Batch 1 pending)* | | | |

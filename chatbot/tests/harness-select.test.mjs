@@ -91,7 +91,7 @@ test("the workbench has no native select, and its checkboxes use the shared Harn
 });
 
 test("no native confirm / prompt / alert dialogs in the workbench source", () => {
-  const files = readdirSync(new URL("../src/", import.meta.url)).filter((name) => /\.(jsx?|mjs)$/.test(name));
+  const files = readdirSync(new URL("../src/", import.meta.url)).filter((name) => !name.endsWith(".d.ts") && /\.([jt]sx?|mjs)$/.test(name));
   for (const name of files) {
     assert.doesNotMatch(src(name), /(^|[^.\w])(window\.)?(confirm|prompt|alert)\(/m, `${name} calls a native dialog`);
   }

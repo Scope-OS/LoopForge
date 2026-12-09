@@ -74,7 +74,7 @@ func TestNoNativeDialogs(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if ext := filepath.Ext(path); !d.IsDir() && (ext == ".js" || ext == ".jsx" || ext == ".mjs") {
+		if ext := filepath.Ext(path); !d.IsDir() && (ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".ts" || ext == ".tsx") {
 			files = append(files, path)
 		}
 		return nil
