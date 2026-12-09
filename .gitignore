@@ -17,6 +17,10 @@ node_modules/
 # Built by scripts/build-chatbot.sh and embedded by Go.
 web/native-chat/
 # Built from web/ts/ by scripts/build-web.sh and embedded by Go.
+/web/boot-theme.js
+/web/boot.js
+/web/gongfeng-oauth-done.js
+/web/knowledge-oauth-done.js
 __pycache__/
 *.pyc
 .venv/

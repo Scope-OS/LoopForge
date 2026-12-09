@@ -253,3 +253,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 
 | Upstream JS Path | Fork TS Source Path | Emitted Ignored Path | Last Upstream Commit Reviewed | Notes |
 |---|---|---|---|---|
+| `web/boot-theme.js` | `web/ts/boot-theme.ts` | `/web/boot-theme.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 early head theme script |
+| `web/boot.js` | `web/ts/boot.ts` | `/web/boot.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 early i18n/lang bootstrap script |
+| `web/gongfeng-oauth-done.js` | `web/ts/gongfeng-oauth-done.ts` | `/web/gongfeng-oauth-done.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 OAuth popup completion script; updated `web/gongfeng_oauth_notify_test.go` spacing |
+| `web/knowledge-oauth-done.js` | `web/ts/knowledge-oauth-done.ts` | `/web/knowledge-oauth-done.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 knowledge OAuth popup completion script |
