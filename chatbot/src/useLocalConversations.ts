@@ -67,7 +67,7 @@ export interface LocalSendOptions {
   references?: ReferenceItem[];
   messagesOverride?: LocalSessionMessage[] | null;
   approvalMode?: string;
-  approvalUserId?: string;
+  approvalUserId?: string | number;
   approvalProjectId?: string;
   onSessionCreated?: (session: ChatSession) => void;
   isDraftActive?: () => boolean;

@@ -282,7 +282,7 @@ export interface ChatSendOptions {
   attachments?: ApiAttachmentLike[];
   references?: ReferenceItem[];
   approvalMode?: string;
-  approvalUserId?: string;
+  approvalUserId?: string | number;
   approvalProjectId?: string;
   onSessionCreated?: (session: ChatSession) => void;
   isDraftActive?: () => boolean;

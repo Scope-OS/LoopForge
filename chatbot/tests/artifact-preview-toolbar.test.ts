@@ -9,7 +9,7 @@ const styles = readFileSync(
 );
 const [desktop, mobile] = styles.split("@media (max-width: 767px)");
 
-function rule(selector, source) {
+function rule(selector: string, source: string): string {
   const escaped = selector
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     .replace(/\s+/g, "\\s+");
@@ -24,7 +24,7 @@ const tabs =
   ".artifact-preview .artifact-preview-view-options.sliding-tabs[data-sliding-tabs]";
 const tab = `${tabs} > [data-sliding-tab]`;
 
-function px(body, property) {
+function px(body: string, property: string): number {
   const match = body.match(new RegExp(`(?:^|[;\\s])${property}:\\s*(\\d+)px`));
   assert.ok(match, `missing ${property}`);
   return Number(match[1]);

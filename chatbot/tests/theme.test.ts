@@ -8,19 +8,19 @@ import {
   writeThemePreference,
 } from "../src/theme.js";
 
-function memoryStorage(initial = {}) {
-  const items = new Map(Object.entries(initial));
+function memoryStorage(initial: Record<string, string> = {}) {
+  const items = new Map<string, string>(Object.entries(initial));
   return {
     items,
     writes: 0,
-    getItem(key) {
-      return items.has(key) ? items.get(key) : null;
+    getItem(key: string): string | null {
+      return items.has(key) ? items.get(key) ?? null : null;
     },
-    setItem(key, value) {
+    setItem(key: string, value: string): void {
       this.writes += 1;
       items.set(key, String(value));
     },
-    removeItem(key) {
+    removeItem(key: string): void {
       items.delete(key);
     },
   };
@@ -61,6 +61,12 @@ test("missing or invalid values default to light", () => {
 test("storage failures default to light", () => {
   const broken = {
     getItem() {
+      throw new Error("denied");
+    },
+    setItem() {
+      throw new Error("denied");
+    },
+    removeItem() {
       throw new Error("denied");
     },
   };

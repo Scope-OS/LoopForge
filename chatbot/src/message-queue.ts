@@ -11,7 +11,7 @@ export interface QueuedMessageInput<
   attachments?: TAttachment[];
   references?: TReference[];
   approvalMode?: string;
-  approvalUserId?: string;
+  approvalUserId?: string | number;
   approvalProjectId?: string;
 }
 
@@ -24,7 +24,7 @@ export interface QueuedMessage<
   attachments: TAttachment[];
   references: TReference[];
   approvalMode: string;
-  approvalUserId?: string;
+  approvalUserId?: string | number;
   approvalProjectId?: string;
   queuedAt: string;
 }
@@ -44,13 +44,13 @@ export type QueueMap<
 
 export interface QueuedApprovalInput {
   approvalMode?: string;
-  approvalUserId?: string;
+  approvalUserId?: string | number;
   approvalProjectId?: string;
 }
 
 export interface QueuedApprovalResult {
   approvalMode: string;
-  approvalUserId: string | undefined;
+  approvalUserId: string | number | undefined;
 }
 
 export const QUEUE_STORAGE_KEY = "agentflow.native-chat.queue.v1";
@@ -87,7 +87,7 @@ export function queuedMessage<TAttachment = unknown, TReference = unknown>({
 
 export function queuedApproval(
   { approvalMode, approvalUserId, approvalProjectId }: QueuedApprovalInput,
-  userId?: string,
+  userId?: string | number,
   projectId = "",
 ): QueuedApprovalResult {
   return {

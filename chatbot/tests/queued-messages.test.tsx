@@ -1,10 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import QueuedMessages from "../src/QueuedMessages.jsx";
+import type { QueuedMessage } from "../src/message-queue.js";
 
-const items = [
-  { id: "q1", text: "先看 CI" },
-  { id: "q2", text: "然后整理结论" },
+const items: QueuedMessage[] = [
+  { id: "q1", text: "先看 CI", attachments: [], references: [], approvalMode: "confirm", queuedAt: "" },
+  { id: "q2", text: "然后整理结论", attachments: [], references: [], approvalMode: "confirm", queuedAt: "" },
 ];
 
 describe("QueuedMessages", () => {
@@ -37,12 +38,12 @@ describe("QueuedMessages", () => {
       <QueuedMessages items={[items[1]]} steering={items[0]} busy onSendNow={() => {}} />,
     );
     expect(container.querySelector(".is-steering")?.textContent).toBe("先看 CI正在引导");
-    expect(screen.getByRole("button", { name: "引导" }).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "引导" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("rows keep the steer label while the interrupted turn hands over", () => {
     render(<QueuedMessages items={[items[1]]} steering={items[0]} held onSendNow={() => {}} />);
-    expect(screen.getByRole("button", { name: "引导" }).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "引导" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "发送" })).toBeNull();
   });
 

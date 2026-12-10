@@ -17,7 +17,7 @@ describe("conversation environment selection", () => {
     render(<SandboxPicker chat={{ projectId: "p", projects: [project], sandboxes,
       sandboxProfileId: "", selectSandbox: select }} onCreate={create} />);
     const trigger = screen.getByRole("button", { name: /^运行环境/ });
-    trigger.getBoundingClientRect = () => ({top:500,bottom:528,left:200,right:450,width:250,height:28});
+    trigger.getBoundingClientRect = () => ({x:200,y:500,top:500,bottom:528,left:200,right:450,width:250,height:28,toJSON:()=>({})});
     const user = userEvent.setup();
     await user.click(trigger);
     const menu = screen.getByRole("listbox", { name: "沙箱" });
@@ -43,7 +43,7 @@ describe("conversation environment selection", () => {
   });
 
   test("keeps custom sandbox names while localizing the system Docker sandbox", () => {
-    vi.stubGlobal("lfTranslate", (text) => text === "Docker 隔离沙箱" ? "Docker sandbox" : text);
+    vi.stubGlobal("lfTranslate", (text: string) => text === "Docker 隔离沙箱" ? "Docker sandbox" : text);
     try {
       const rows = [
         { id: "generic-docker", name: "Docker 隔离沙箱", shared: true },
@@ -74,12 +74,14 @@ describe("conversation environment selection", () => {
 
   test("a project participant can change another creator's conversation environment", async () => {
     const select = vi.fn();
-    render(<SandboxPicker chat={{ projectId: "p", projects: [project], sandboxes,
+    const chat = {
+      projectId: "p", projects: [project], sandboxes,
       user: { id: 2 }, session: { userId: 1 }, sandboxProfileId: "", selectSandbox: select,
-    }} />);
+    };
+    render(<SandboxPicker chat={chat} />);
     const trigger = screen.getByRole("button", { name: /^运行环境/ });
     expect(trigger).toBeEnabled();
-    trigger.getBoundingClientRect = () => ({top:500,bottom:528,left:200,right:450,width:250,height:28});
+    trigger.getBoundingClientRect = () => ({x:200,y:500,top:500,bottom:528,left:200,right:450,width:250,height:28,toJSON:()=>({})});
     const user = userEvent.setup();
     await user.click(trigger);
     await user.click(screen.getByRole("option", { name: /^PHP 业务环境/ }));

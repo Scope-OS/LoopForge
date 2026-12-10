@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type ComponentProps } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import ArtifactPanel from "../src/ArtifactPanel.jsx";
@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("side panel IDE tab", () => {
   const chat = { session: { id: "s1", projectId: "p1" }, projectId: "p1", projects: [] };
-  const panel = (props) => (
+  const panel = (props: Partial<ComponentProps<typeof ArtifactPanel>> = {}) => (
     <div className="chat-shell">
       <header className="conversation-header" />
       <main className="conversation-main" />
@@ -38,7 +38,7 @@ describe("side panel IDE tab", () => {
 });
 
 describe("WorkspaceIDE", () => {
-  const post = (data, origin = window.location.origin) =>
+  const post = (data: unknown, origin = window.location.origin) =>
     window.dispatchEvent(new MessageEvent("message", { data, origin }));
 
   test("handles popout and maximize only for its own run", () => {

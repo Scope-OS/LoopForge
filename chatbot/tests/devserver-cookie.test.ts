@@ -8,12 +8,12 @@ import { afterEach, expect, test } from "vitest";
 
 const source = readFileSync(resolve(__dirname, "../../internal/preview/devserver_intercept.js"), "utf8");
 const raw = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
-const browserCookies = () => raw.get.call(document);
+const browserCookies = (): string => String(raw?.get?.call(document) ?? "");
 
-function openPreview(run, port) {
+function openPreview(run: string, port: number): void {
   history.replaceState(null, "", `/devpreview/${run}/${port}/app/`);
-  delete window.__AGENTFLOW_DEV_SERVER__;
-  delete document.cookie;
+  delete (window as { __AGENTFLOW_DEV_SERVER__?: unknown }).__AGENTFLOW_DEV_SERVER__;
+  delete (document as { cookie?: string }).cookie;
   const prefix = `/devpreview/${run}/${port}`;
   // As preview.DevServerCookiePrefix fills it in.
   const cookiePrefix = `af_devpreview_${run}_${port}_`;

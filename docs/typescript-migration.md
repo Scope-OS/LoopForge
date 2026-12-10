@@ -397,3 +397,17 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/tests/project-access.test.mjs` | `chatbot/tests/project-access.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 project chat authorization unit test |
 | `chatbot/tests/effort.test.mjs` | `chatbot/tests/effort.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 model reasoning-effort helper unit test |
 | `chatbot/tests/message-actions-layout.test.mjs` | `chatbot/tests/message-actions-layout.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 CSS toolbar layout check against `src/styles.css` |
+| `chatbot/tests/artifact-autoreveal.test.mjs` | `chatbot/tests/artifact-autoreveal.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 artifact panel auto-reveal unit test |
+| `chatbot/tests/artifact-preview-toolbar.test.mjs` | `chatbot/tests/artifact-preview-toolbar.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 preview/source CSS switch check against `src/artifact-preview.css` |
+| `chatbot/tests/conversation-runs.test.mjs` | `chatbot/tests/conversation-runs.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 conversation run helper unit test |
+| `chatbot/tests/devserver-cookie.test.js` | `chatbot/tests/devserver-cookie.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 devserver cookie isolation test evaluating emitted `internal/preview/devserver_intercept.js` |
+| `chatbot/tests/image-load.test.mjs` | `chatbot/tests/image-load.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 image loading helper unit test |
+| `chatbot/tests/message-queue.test.mjs` | `chatbot/tests/message-queue.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 message queue unit test; widened `approvalUserId`/`userId` to `string \| number` in `src/message-queue.ts`, `src/useChat.ts`, and `src/useLocalConversations.ts` to match Go numeric/string user IDs |
+| `chatbot/tests/module-load.test.jsx` | `chatbot/tests/module-load.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 top-level module smoke test |
+| `chatbot/tests/native-approval-css.test.mjs` | `chatbot/tests/native-approval-css.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 native approval CSS layout rule check |
+| `chatbot/tests/queued-messages.test.jsx` | `chatbot/tests/queued-messages.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 `QueuedMessages` component test |
+| `chatbot/tests/sandbox-picker.test.jsx` | `chatbot/tests/sandbox-picker.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 `SandboxPicker` component & options unit test |
+| `chatbot/tests/theme.test.mjs` | `chatbot/tests/theme.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 theme preference storage & fallback test |
+| `chatbot/tests/title-reveal.test.mjs` | `chatbot/tests/title-reveal.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 title reveal helper unit test |
+| `chatbot/tests/workspace-changes-poll.test.jsx` | `chatbot/tests/workspace-changes-poll.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 `useWorkspaceChanges` polling hook test |
+| `chatbot/tests/workspace-ide.test.jsx` | `chatbot/tests/workspace-ide.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Wave 2 `ArtifactPanel` IDE tab & `WorkspaceIDE` component test |

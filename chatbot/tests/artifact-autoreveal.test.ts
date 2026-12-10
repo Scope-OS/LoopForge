@@ -64,8 +64,11 @@ test("an unmeasured viewport never auto-reveals the drawer", () => {
 });
 
 test("a file the user attached is not a generated artifact worth opening the drawer", () => {
-  assert.equal(isGeneratedArtifact({ kind: "attachment", source: "AI 生成" }), true);
-  assert.equal(isGeneratedArtifact({ kind: "attachment", source: "上传的文件" }), false);
-  assert.equal(isGeneratedArtifact({ kind: "sop", source: "已保存" }), true);
+  const aiAttachment = { kind: "attachment", source: "AI 生成" };
+  const uploadedAttachment = { kind: "attachment", source: "上传的文件" };
+  const savedSop = { kind: "sop", source: "已保存" };
+  assert.equal(isGeneratedArtifact(aiAttachment), true);
+  assert.equal(isGeneratedArtifact(uploadedAttachment), false);
+  assert.equal(isGeneratedArtifact(savedSop), true);
   assert.equal(isGeneratedArtifact(null), false);
 });

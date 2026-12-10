@@ -13,11 +13,15 @@ import {
 } from "../src/message-queue.js";
 
 function memoryStorage() {
-  const data = new Map();
+  const data = new Map<string, string>();
   return {
-    getItem: (k) => (data.has(k) ? data.get(k) : null),
-    setItem: (k, v) => data.set(k, String(v)),
-    removeItem: (k) => data.delete(k),
+    getItem: (k: string) => (data.has(k) ? data.get(k) ?? null : null),
+    setItem: (k: string, v: string) => {
+      data.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      data.delete(k);
+    },
     data,
   };
 }
@@ -41,7 +45,7 @@ describe("message queue", () => {
     expect(nextQueued(queues, "s1")).toBe(a);
     queues = removeQueued(queues, "s1", a.id);
     expect(nextQueued(queues, "s1")).toBe(b);
-    expect(nextQueued(queues, "s2").text).toBe("别的会话");
+    expect(nextQueued(queues, "s2")?.text).toBe("别的会话");
     queues = removeQueued(queues, "s1", b.id);
     expect(queues.s1).toBeUndefined();
     expect(nextQueued(queues, "s1")).toBeNull();
