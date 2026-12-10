@@ -7,7 +7,7 @@ export default mergeConfig(
     test: {
       environment: "jsdom",
       include: ["tests/**/*.test.{mjs,js,jsx,ts,tsx}"],
-      setupFiles: ["tests/setup.js"],
+      setupFiles: ["tests/setup.ts"],
       maxWorkers: 2,
       minWorkers: 1,
       testTimeout: 20000,

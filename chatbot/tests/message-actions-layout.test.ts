@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
-function rule(selector, source = styles) {
+function rule(selector: string, source = styles): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = source.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
   assert.ok(match, `missing rule for ${selector}`);

@@ -366,3 +366,34 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `local/bin/loopforge.mjs` | `local/ts/bin/loopforge.mts` | `local/bin/loopforge.mjs` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 npm CLI Python bootstrap bin (preserves `#!/usr/bin/env node` and `0755`) |
 | `local/dsh-plugin/index.js` | `local/ts/dsh-plugin/index.ts` | `local/dsh-plugin/index.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 DSH plugin `/loopforge` command & `loopforge_status` tool |
 | `local/.{codebuddy,claude,cursor}/skills/agent-observability/scripts/core/cls_uploader.mjs` | `local/ts/observability/cls_uploader.mts` | `local/.{codebuddy,claude,cursor}/skills/agent-observability/scripts/core/cls_uploader.mjs` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 unified CLS SDK log uploader emitted to all 3 Classic host skill bundles |
+
+---
+
+## 10. Sub-project 4: `chatbot/tests/` Migration (`chore/chatbot-tests-ts-migration`)
+
+### Setup & Mixed JS/TS Test Strategy
+- **Type-checking scope:** `chatbot/tsconfig.json` now has `"include": ["src", "tests"]` with `"strict": true`, `"allowJs": true`, `"checkJs": false`, and `"noEmit": true`. Unconverted `*.test.{mjs,js,jsx}` files continue running alongside strictly type-checked `.ts`/`.tsx` test files.
+- **Vitest bootstrap:** `chatbot/vitest.config.js` loads `setupFiles: ["tests/setup.ts"]` (keeping `chatbot/vite.config.js` and `chatbot/vitest.config.js` as `.js` configuration exceptions).
+- **Commands:**
+  - Strict typecheck (covering `chatbot/src` + migrated `chatbot/tests`): `npm --prefix chatbot run typecheck`
+  - Run tests (Node >= 25): `NODE_OPTIONS="--no-experimental-webstorage" npm --prefix chatbot test`
+  - Coverage gate (`81%` lines): `NODE_OPTIONS="--no-experimental-webstorage" npm --prefix chatbot run coverage`
+- **Migration order:**
+  1. **Wave 1 (Setup + smallest leaf/CSS/pure-function tests)** — establish `setup.ts` and validate JSDOM/Node/React boundary typing on small files (`<= 35` lines) first.
+  2. **Wave 2 (Small unit & module-load tests, 40–140 lines)** — `title-reveal`, `module-load`, `artifact-preview-toolbar`, `workspace-*`, `devserver-cookie`, `queued-messages`, `artifact-autoreveal`, `native-approval-css`, `image-load`, `message-queue`, `conversation-runs`, `theme`, pickers, CSS/layout/utility tests.
+  3. **Wave 3 (Medium domain & component tests, 150–350 lines)** — `changes`, `credentials`, `sidebar-actions`, `activity-trace-*`, `execution-machine*`, `native-approval*`, `element-picker`, `generation-diagnostics`, `cli-install`, `conversation-navigation`, `session-sections`, `sop-designer`, `composer-operations`.
+  4. **Wave 4 (Large component & hook integration tests, 380+ lines)** — `code-block`, `activity`, `subagents`, `agent-browser`, `i18n-english`, `reference-input`, `turn-navigator`, `quick-access-wizard`, `knowledge-citations`, `message-queue-hook`, `components`, `app-render`, `hooks`.
+
+### Converted File Mapping (`chatbot/tests/`)
+
+| Upstream JS Path | Fork TS Path | Last Upstream Commit Reviewed | Notes |
+|---|---|---|---|
+| `chatbot/tests/setup.js` | `chatbot/tests/setup.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 Vitest JSDOM setup (`ResizeObserver`, `IntersectionObserver`, `setTimeout`/timer cleanup, `HTMLAnchorElement.click` guard); updated `vitest.config.js` `setupFiles` & `tsconfig.json` `include` |
+| `chatbot/tests/engines.test.mjs` | `chatbot/tests/engines.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 executor inference unit test |
+| `chatbot/tests/message-order.test.mjs` | `chatbot/tests/message-order.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 source-order check against `src/App.tsx` (`@vitest-environment node`) |
+| `chatbot/tests/main.test.jsx` | `chatbot/tests/main.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 entrypoint mount & error-boundary unit test |
+| `chatbot/tests/code-block-css.test.mjs` | `chatbot/tests/code-block-css.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 CSS rule check against `src/styles.css` |
+| `chatbot/tests/local-id.test.mjs` | `chatbot/tests/local-id.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 `localId` UUID & HTTP fallback unit test |
+| `chatbot/tests/project-access.test.mjs` | `chatbot/tests/project-access.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 project chat authorization unit test |
+| `chatbot/tests/effort.test.mjs` | `chatbot/tests/effort.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 model reasoning-effort helper unit test |
+| `chatbot/tests/message-actions-layout.test.mjs` | `chatbot/tests/message-actions-layout.test.ts` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 Wave 1 CSS toolbar layout check against `src/styles.css` |

@@ -5,7 +5,7 @@ import { afterEach } from "vitest";
 if (typeof window !== "undefined") {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
-    value: (query) => ({
+    value: (query: string) => ({
       matches: false,
       media: query,
       onchange: null,
@@ -24,30 +24,37 @@ if (typeof window !== "undefined") {
     disconnect() {}
   };
   globalThis.IntersectionObserver ??= class {
+    readonly root: Element | Document | null = null;
+    readonly rootMargin = "";
+    readonly scrollMargin = "";
+    readonly thresholds: readonly number[] = [];
     observe() {}
     unobserve() {}
     disconnect() {}
+    takeRecords(): IntersectionObserverEntry[] {
+      return [];
+    }
   };
-  globalThis.requestAnimationFrame ??= (callback) =>
-    setTimeout(() => callback(performance.now()), 0);
+  globalThis.requestAnimationFrame ??= (callback: FrameRequestCallback): number =>
+    window.setTimeout(() => callback(performance.now()), 0);
   globalThis.cancelAnimationFrame ??= clearTimeout;
   // Vitest 4 exposes Node's native Blob URL store, which returns a
   // non-deterministic blob:nodedata URL. Tests assert a stable object URL.
   URL.createObjectURL = () => "blob:test";
   URL.revokeObjectURL = () => {};
-  Element.prototype.animate ??= () => ({
+  Element.prototype.animate ??= (() => ({
     cancel() {},
     finish() {},
     addEventListener() {},
-  });
+  })) as unknown as Element["animate"];
 }
 
-const activeTimers = new Set();
+const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
 const nativeClearTimeout = globalThis.clearTimeout.bind(globalThis);
 if (typeof window !== "undefined") {
-  globalThis.setTimeout = window.setTimeout = (fn, ms, ...args) => {
-    const id = nativeSetTimeout((...a) => {
+  globalThis.setTimeout = window.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const id = nativeSetTimeout((...a: unknown[]) => {
       activeTimers.delete(id);
       if (typeof document !== "undefined" && typeof Element !== "undefined") {
         fn(...a);
@@ -55,22 +62,22 @@ if (typeof window !== "undefined") {
     }, ms, ...args);
     activeTimers.add(id);
     return id;
-  };
-  globalThis.clearTimeout = window.clearTimeout = (id) => {
-    activeTimers.delete(id);
+  }) as unknown as typeof globalThis.setTimeout;
+  globalThis.clearTimeout = window.clearTimeout = ((id: ReturnType<typeof setTimeout> | number | undefined) => {
+    if (id !== undefined) activeTimers.delete(id as ReturnType<typeof setTimeout>);
     return nativeClearTimeout(id);
-  };
+  }) as typeof globalThis.clearTimeout;
   const nativeAnchorClick = HTMLAnchorElement.prototype.click;
-  HTMLAnchorElement.prototype.click = function (...args) {
+  HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
     if (!this.isConnected || !this.getAttribute("href")?.startsWith("#")) {
       return;
     }
-    return nativeAnchorClick.apply(this, args);
+    return nativeAnchorClick.call(this);
   };
   document.addEventListener(
     "click",
-    (event) => {
-      const anchor = event.target?.closest?.("a[href]");
+    (event: MouseEvent) => {
+      const anchor = (event.target as Element | null)?.closest?.("a[href]");
       if (anchor && !anchor.getAttribute("href")?.startsWith("#")) {
         event.preventDefault();
       }

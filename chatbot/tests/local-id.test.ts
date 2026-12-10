@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "vitest";
 import { localId } from "../src/local-id.js";
 
 afterEach(() => {
-  delete globalThis.crypto.randomUUID;
+  delete (globalThis.crypto as { randomUUID?: unknown }).randomUUID;
 });
 
 test("uses crypto.randomUUID when the page is a secure context", () => {
