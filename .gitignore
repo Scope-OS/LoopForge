@@ -95,6 +95,9 @@ web/native-chat/
 /web/app/workbench.js
 /web/app/runs.js
 /web/extensions/agentflow-workspace/extension.js
+/internal/preview/backend_intercept.js
+/internal/preview/devserver_intercept.js
+/internal/preview/history_shim.js
 __pycache__/
 *.pyc
 .venv/

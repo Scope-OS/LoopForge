@@ -10,30 +10,30 @@
   var family = "/preview/";
   var pending = false;
   var booting = false;
-  function inside(path) {
+  function inside(path: string): boolean {
     return path === root || path.indexOf(root + "/") === 0;
   }
-  function leaks(args) {
+  function leaks(args: IArguments): boolean {
     if (args.length < 3 || args[2] == null) return false;
     try {
       var u = new URL(String(args[2]), document.baseURI);
       return u.origin === loc.origin && !inside(u.pathname);
-    } catch (e) {
+    } catch (_e) {
       return false;
     }
   }
-  function strip() {
+  function strip(): void {
     if (!inside(loc.pathname)) return;
     replace.call(h, h.state, "", (loc.pathname.slice(root.length) || "/") + loc.search + loc.hash);
   }
-  function restore() {
+  function restore(): void {
     pending = false;
     booting = false;
     if (!inside(loc.pathname)) {
       replace.call(h, h.state, "", root + loc.pathname + loc.search + loc.hash);
     }
   }
-  function later() {
+  function later(): void {
     if (pending) return;
     pending = true;
     // A task, not a microtask: browsers run microtasks between event
@@ -42,25 +42,25 @@
   }
   // Same rule as the gateway's stray-navigation redirect: a page on this
   // origin outside every preview path belongs to this preview.
-  function stray(u) {
+  function stray(u: URL): boolean {
     return u.protocol === loc.protocol && u.host === loc.host && !inside(u.pathname) && u.pathname.indexOf(family) !== 0;
   }
   // The redirect needs a Referer under the preview path, which the address
   // lacks while unprefixed and noreferrer links never send.
-  function leave(u, replacing) {
+  function leave(u: URL, replacing: boolean): void {
     restore();
     var to = root + u.pathname + u.search + u.hash;
     if (replacing) loc.replace(to);
     else loc.assign(to);
   }
-  h.pushState = function () {
+  h.pushState = function (this: History): void {
     restore();
-    var out = push.apply(this, arguments);
+    var out = push.apply(this, arguments as unknown as Parameters<typeof push>);
     if (leaks(arguments)) later();
     return out;
   };
-  h.replaceState = function () {
-    var out = replace.apply(this, arguments);
+  h.replaceState = function (this: History): void {
+    var out = replace.apply(this, arguments as unknown as Parameters<typeof replace>);
     if (booting || leaks(arguments)) later();
     return out;
   };
@@ -68,16 +68,19 @@
     strip();
     later();
   }, true);
-  window.addEventListener("click", function (e) {
+  window.addEventListener("click", function (e: MouseEvent) {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    var targetEl = e.target as Element | null;
+    var a = targetEl && targetEl.closest ? targetEl.closest("a[href]") : null;
     if (!a || a.hasAttribute("download")) return;
     var target = a.getAttribute("target");
     if (target && target !== "_self") return;
-    var u;
+    var href = a.getAttribute("href");
+    if (href == null) return;
+    var u: URL;
     try {
-      u = new URL(a.getAttribute("href"), document.baseURI);
-    } catch (err) {
+      u = new URL(href, document.baseURI);
+    } catch (_err) {
       return;
     }
     if (!stray(u)) return;
@@ -86,13 +89,13 @@
   });
   var nav = window.navigation;
   if (nav && typeof nav.addEventListener === "function") {
-    nav.addEventListener("navigate", function (e) {
+    nav.addEventListener("navigate", function (e: PreviewNavigateEvent) {
       var d = e.destination;
       if (!e.cancelable || d.sameDocument || e.formData || e.downloadRequest != null || e.navigationType === "traverse") return;
-      var u;
+      var u: URL;
       try {
         u = new URL(d.url);
-      } catch (err) {
+      } catch (_err) {
         return;
       }
       if (!stray(u)) return;
@@ -107,10 +110,10 @@
     // One that resumes its own history state never writes, but every router
     // listens for popstate right after reading the address; either ends the
     // boot. The timer only bounds bundles whose router never starts.
-    window.addEventListener = function (type) {
+    window.addEventListener = function (this: Window | null, type: string): void {
       if (booting && type === "popstate") later();
-      return listen.apply(this == null ? window : this, arguments);
-    };
+      return listen.apply(this == null ? window : this, arguments as unknown as Parameters<typeof listen>);
+    } as typeof listen;
     listen.call(window, "load", function () {
       setTimeout(function () {
         if (booting) restore();

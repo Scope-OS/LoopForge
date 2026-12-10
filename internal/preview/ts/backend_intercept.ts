@@ -1,25 +1,27 @@
 (function () {
   var base = window.__AGENTFLOW_PREVIEW_BACKEND__;
   if (!base) return;
-  var dest;
+  var dest: URL;
   try {
     dest = new URL(base);
-  } catch (e) {
+  } catch (_e) {
     return;
   }
   if (dest.protocol !== "http:" && dest.protocol !== "https:") return;
   var prefix = __AF_PREFIX__;
-  function isPreviewAsset(u) {
+  function isPreviewAsset(u: URL): boolean {
     if (u.origin !== location.origin) return false;
     if (!prefix) return true;
     return u.pathname === prefix || u.pathname.indexOf(prefix + "/") === 0;
   }
-  function retarget(href) {
+  function retarget(href: string): string;
+  function retarget(href: string | URL): string | URL;
+  function retarget(href: string | URL): string | URL {
     if (href == null || href === "") return href;
-    var u;
+    var u: URL;
     try {
       u = new URL(String(href), location.href);
-    } catch (e) {
+    } catch (_e) {
       return href;
     }
     if (u.protocol !== "http:" && u.protocol !== "https:" && u.protocol !== "ws:" && u.protocol !== "wss:") {
@@ -37,52 +39,64 @@
   }
   var ofetch = window.fetch;
   if (ofetch) {
-    window.fetch = function (input, init) {
+    window.fetch = function (this: Window, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
       try {
         if (typeof Request !== "undefined" && Request.prototype && input instanceof Request) {
           var next = retarget(input.url);
           if (next !== input.url) input = new Request(next, input);
         } else if (input != null) {
-          input = retarget(input);
+          input = retarget(input as string | URL);
         }
-      } catch (e) {}
+      } catch (_e) {}
       return ofetch.call(this, input, init);
     };
   }
   var oxhr = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (m, u) {
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, _m: string, u: string | URL): void {
     if (arguments.length > 1 && u != null) {
       try {
         arguments[1] = retarget(u);
-      } catch (e) {}
+      } catch (_e) {}
     }
-    return oxhr.apply(this, arguments);
-  };
+    return oxhr.apply(this, arguments as unknown as Parameters<typeof oxhr>);
+  } as typeof oxhr;
   if (navigator.sendBeacon) {
     var obeacon = navigator.sendBeacon.bind(navigator);
-    navigator.sendBeacon = function (u, d) {
+    navigator.sendBeacon = function (u: string | URL, d?: BodyInit | null): boolean {
       return obeacon(retarget(u), d);
     };
   }
   if (window.EventSource) {
     var ES = window.EventSource;
-    window.EventSource = function (u, o) {
+    var PatchedES = function (u: string | URL, o?: EventSourceInit): EventSource {
       return new ES(retarget(u), o);
+    } as unknown as {
+      new (url: string | URL, eventSourceInitDict?: EventSourceInit): EventSource;
+      prototype: EventSource;
+      readonly CONNECTING: 0;
+      readonly OPEN: 1;
+      readonly CLOSED: 2;
     };
-    window.EventSource.prototype = ES.prototype;
-    window.EventSource.CONNECTING = ES.CONNECTING;
-    window.EventSource.OPEN = ES.OPEN;
-    window.EventSource.CLOSED = ES.CLOSED;
+    PatchedES.prototype = ES.prototype;
+    Object.defineProperties(PatchedES, {
+      CONNECTING: { value: ES.CONNECTING },
+      OPEN: { value: ES.OPEN },
+      CLOSED: { value: ES.CLOSED },
+    });
+    window.EventSource = PatchedES;
   }
   if (window.WebSocket) {
     var WS = window.WebSocket;
-    window.WebSocket = function (u, p) {
+    var PatchedWS = function (u: string | URL, p?: string | string[]): WebSocket {
       return p === undefined ? new WS(retarget(u)) : new WS(retarget(u), p);
-    };
-    window.WebSocket.prototype = WS.prototype;
-    window.WebSocket.CONNECTING = WS.CONNECTING;
-    window.WebSocket.OPEN = WS.OPEN;
-    window.WebSocket.CLOSING = WS.CLOSING;
-    window.WebSocket.CLOSED = WS.CLOSED;
+    } as unknown as typeof WebSocket;
+    PatchedWS.prototype = WS.prototype;
+    Object.defineProperties(PatchedWS, {
+      CONNECTING: { value: WS.CONNECTING },
+      OPEN: { value: WS.OPEN },
+      CLOSING: { value: WS.CLOSING },
+      CLOSED: { value: WS.CLOSED },
+    });
+    window.WebSocket = PatchedWS;
   }
 })();
