@@ -22,3 +22,4 @@ fi
 
 "$tsc_bin" -p "$repo_root/web/tsconfig.json"
 "$tsc_bin" -p "$repo_root/web/tsconfig.extension.json"
+bash "$repo_root/scripts/build-runtime-js.sh"

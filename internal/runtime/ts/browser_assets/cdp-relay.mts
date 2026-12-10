@@ -1,16 +1,20 @@
 // Bridges the browser-level CDP websocket to newline-delimited JSON on stdio,
 // so the control plane reaches Chromium through `docker exec` without ports.
+interface CdpVersionInfo {
+  webSocketDebuggerUrl: string;
+}
+
 const base = `http://127.0.0.1:${process.env.AGENTFLOW_BROWSER_CDP_PORT || 9222}`;
 const waitOnly = process.argv.includes('--wait');
 
-async function version(deadline) {
+async function version(deadline: number): Promise<CdpVersionInfo> {
   for (;;) {
     try {
       const res = await fetch(base + '/json/version');
-      if (res.ok) return await res.json();
+      if (res.ok) return (await res.json()) as CdpVersionInfo;
     } catch {}
     if (Date.now() > deadline) throw new Error('chromium devtools endpoint not ready');
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise<void>((resolve) => setTimeout(resolve, 200));
   }
 }
 
@@ -18,7 +22,7 @@ const info = await version(Date.now() + (waitOnly ? 60000 : 15000));
 if (waitOnly) process.exit(0);
 
 const ws = new WebSocket(info.webSocketDebuggerUrl);
-const queue = [];
+const queue: string[] = [];
 let open = false;
 let buffer = '';
 ws.onopen = () => {
@@ -30,9 +34,9 @@ ws.onmessage = (event) => process.stdout.write(String(event.data).replace(/\n/g,
 ws.onclose = () => process.exit(0);
 ws.onerror = () => process.exit(1);
 process.stdin.setEncoding('utf8');
-process.stdin.on('data', (chunk) => {
+process.stdin.on('data', (chunk: string) => {
   buffer += chunk;
-  let index;
+  let index: number;
   while ((index = buffer.indexOf('\n')) >= 0) {
     const line = buffer.slice(0, index);
     buffer = buffer.slice(index + 1);

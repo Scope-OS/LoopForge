@@ -98,6 +98,10 @@ web/native-chat/
 /internal/preview/backend_intercept.js
 /internal/preview/devserver_intercept.js
 /internal/preview/history_shim.js
+/internal/runtime/dsh_project_credentials.mjs
+/internal/runtime/dsh_reasoning.mjs
+/internal/runtime/dsh_subagent_tool_policy.mjs
+/internal/runtime/browser_assets/cdp-relay.mjs
 __pycache__/
 *.pyc
 .venv/
