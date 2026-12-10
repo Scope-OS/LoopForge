@@ -2,14 +2,58 @@ import { createRequire } from 'node:module';
 
 const MAX_FIELD_LENGTH = 32 * 1024;
 
-function truncate(value) {
+interface ClsLogRecord {
+  ts?: number | string;
+  [key: string]: unknown;
+}
+
+interface ClsPayload {
+  endpoint?: string;
+  topicId?: string;
+  secretId?: string;
+  secretKey?: string;
+  secretToken?: string;
+  serviceName?: string;
+  records?: ClsLogRecord[];
+}
+
+interface ClsLogItemInstance {
+  pushBack(content: unknown): void;
+  setTime(seconds: number): void;
+}
+
+interface ClsLogGroupInstance {
+  setFilename(name: string): void;
+  addLogs(item: ClsLogItemInstance): void;
+}
+
+interface ClsClientInstance {
+  PutLogs(request: unknown): Promise<unknown>;
+}
+
+interface ClsSdkModule {
+  AsyncClient: new (opts: {
+    endpoint: string;
+    secretId: string;
+    secretKey: string;
+    secretToken: string;
+    sourceIp: string;
+    retry_times: number;
+  }) => ClsClientInstance;
+  LogItem: new () => ClsLogItemInstance;
+  Content: new (key: string, value: string) => unknown;
+  LogGroup: new () => ClsLogGroupInstance;
+  PutLogsRequest: new (topicId: string, logGroup: ClsLogGroupInstance) => unknown;
+}
+
+function truncate(value: string): string {
   if (value.length <= MAX_FIELD_LENGTH) {
     return value;
   }
   return `${value.slice(0, MAX_FIELD_LENGTH)}...[truncated]`;
 }
 
-function stringifyValue(value) {
+function stringifyValue(value: unknown): string {
   if (value === null || value === undefined) {
     return '';
   }
@@ -26,7 +70,7 @@ function stringifyValue(value) {
   }
 }
 
-function timestampSeconds(record) {
+function timestampSeconds(record: ClsLogRecord | null | undefined): number {
   const raw = Number(record?.ts);
   if (!Number.isFinite(raw) || raw <= 0) {
     return Math.floor(Date.now() / 1000);
@@ -34,15 +78,15 @@ function timestampSeconds(record) {
   return raw > 1_000_000_000_000 ? Math.floor(raw / 1000) : Math.floor(raw);
 }
 
-async function readStdin() {
-  const chunks = [];
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) {
-    chunks.push(chunk);
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
   }
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function main() {
+async function main(): Promise<void> {
   const sdkPath = process.argv[2];
   if (!sdkPath) {
     process.exitCode = 2;
@@ -51,10 +95,10 @@ async function main() {
   }
 
   const require = createRequire(import.meta.url);
-  const { AsyncClient, LogItem, Content, LogGroup, PutLogsRequest } = require(sdkPath);
+  const { AsyncClient, LogItem, Content, LogGroup, PutLogsRequest } = require(sdkPath) as ClsSdkModule;
 
   const raw = await readStdin();
-  const payload = JSON.parse(raw || '{}');
+  const payload = JSON.parse(raw || '{}') as ClsPayload;
   const records = Array.isArray(payload.records) ? payload.records : [];
   if (!payload.endpoint || !payload.topicId || !payload.secretId || !payload.secretKey || records.length === 0) {
     process.exitCode = 0;
@@ -75,7 +119,7 @@ async function main() {
 
   for (const record of records) {
     const item = new LogItem();
-    const merged = {
+    const merged: Record<string, unknown> = {
       service_name: payload.serviceName || 'agent-observability',
       ...record,
     };
@@ -90,7 +134,8 @@ async function main() {
   await client.PutLogs(request);
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
   process.exitCode = 1;
-  process.stderr.write(`${error?.message || String(error)}\n`);
+  const message = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`${message}\n`);
 });

@@ -88,6 +88,7 @@ jobs:
 
       - name: Validate release contents
         run: |
+          bash ../scripts/build-local-js.sh
           python3 scripts/build-classic-hosts.py --check
           bash scripts/validate.sh
           bash scripts/test-observability.sh

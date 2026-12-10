@@ -93,23 +93,19 @@ print("OK: no duplicate JS/TS modules in chatbot/src")
 
 ## 5. Documented JS Exceptions & Intentional Non-TS Subsystems
 
-Both first-party production web frontends are **100% migrated** (`chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8). The remaining tracked `.js`/`.jsx`/`.mjs`/`.cjs` files intentionally stay JavaScript to keep build tooling minimal, preserve zero-Node Go testing, and minimize upstream merge friction:
+**100% of first-party production JavaScript across the repository is migrated** (`chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8; `internal/preview/`, `internal/runtime/`, and `local/` runtime scripts: 12 upstream scripts / 10 TypeScript sources in Section 9). The remaining tracked `.js`/`.jsx`/`.mjs`/`.cjs` files intentionally stay JavaScript to keep test/config tooling minimal and avoid modifying vendored upstream skills:
 
-### Configuration & Test Suites (269 files + 2 configs)
+### Configuration & Test Suites (272 files + 2 configs)
 - `chatbot/vite.config.js`, `chatbot/vitest.config.js`, `chatbot/tests/setup.js`: remain `.js` for minimal tooling footprint.
 - `chatbot/tests/*.test.{mjs,js,jsx}` (67 files): Vitest suites importing migrated `chatbot/src/*.ts`/`.tsx` via Vite/Vitest resolution.
 - `web/*_test.js` (33 files) and `web/hui_fake_dom.js`: standalone Node test helpers invoked directly by Go `exec.Command("node", ...)`.
-- `webtest/` (106 files: 103 `tests/*.test.mjs`, `lib/load-app.mjs`, 2 scripts under `webtest/scripts/`): `node --test` + `c8` suite (85% line-coverage gate over compiled `web/` scripts).
+- `webtest/` (109 files: 106 `tests/*.test.mjs`, `lib/load-app.mjs`, 2 scripts under `webtest/scripts/`): `node --test` + `c8` suite (85% line-coverage gate over compiled `web/` scripts).
 - `e2e/` (61 `*.mjs` files): Playwright + `node --test` live acceptance suite.
-
-### Small Go-Embedded & Direct-Node Runtime Scripts (20 files)
-- `internal/preview/` (`backend_intercept.js`, `devserver_intercept.js`, `history_shim.js` — 3 files) and `internal/runtime/` (`dsh_project_credentials.mjs`, `dsh_reasoning.mjs`, `dsh_subagent_tool_policy.mjs`, `browser_assets/cdp-relay.mjs` — 4 files): embedded directly into Go packages via `//go:embed` with no compilation step so `go test ./internal/...` does not require Node/TypeScript.
-- `local/` (`local/bin/loopforge.mjs`, `local/dsh-plugin/index.js`, and 11 skill helper/uploader scripts under `local/.{claude,codebuddy,codex,cursor}/skills/`): executed directly by `node` as CLI/plugin/skill entry points without a build step.
 
 ### Excluded Third-Party, Vendored & Generated JavaScript
 - `web/monaco/`, `web/vscode-web/`, `web/vendor/echarts/`
-- Vendored `brainstorming/scripts/` under `local/.{claude,codebuddy,codex,cursor}/skills/`
-- Generated `web/native-chat/` bundles and gitignored `web/` scripts emitted from `web/ts/`.
+- Vendored `brainstorming/scripts/{helper.js,server.cjs}` (8 files across `local/.{agents,claude,codebuddy,codex,cursor}/skills/`)
+- Generated `web/native-chat/` bundles and gitignored compiled outputs under `web/`, `internal/preview/`, `internal/runtime/`, and `local/`.
 
 ---
 
@@ -128,20 +124,22 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
    ```
 3. **Merge `upstream/main`** using the repository's history-preserving policy (`git merge --no-ff upstream/main` or `git merge upstream/main`).
 4. **Identify incoming changes** affecting:
-   - Unconverted JavaScript (`internal/`, `local/`, and test suites under `web/*_test.js`, `chatbot/tests/`, `webtest/`, `e2e/`).
-   - JavaScript files already converted to TypeScript (check every path in the Section 7 `chatbot/src/` and Section 8 `web/` mapping tables, as Git rename detection is not guaranteed).
-   - Shared interfaces and callers (Go HTTP/SSE payloads, `window` messages, `web/ts/types/*.d.ts`, `web/ts/extensions/types/vscode.d.ts`).
-   - Package manifests, build configuration, tests, and runtime entry points (`chatbot/package.json`, `web/tsconfig*.json`, `scripts/build-web.sh`, `scripts/build-chatbot.sh`, `Dockerfile`, `chatbot/index.html`).
+   - Unconverted JavaScript (vendored `brainstorming/scripts/` and test suites under `web/*_test.js`, `chatbot/tests/`, `webtest/`, `e2e/`).
+   - JavaScript files already converted to TypeScript (check every path in the Section 7 `chatbot/src/`, Section 8 `web/`, and Section 9 `internal/`/`local/` mapping tables, as Git rename detection is not guaranteed).
+   - Shared interfaces and callers (Go HTTP/SSE payloads, `window` messages, `web/ts/types/*.d.ts`, `web/ts/extensions/types/vscode.d.ts`, `internal/preview/ts/globals.d.ts`).
+   - Package manifests, build configuration, tests, and runtime entry points (`chatbot/package.json`, `web/tsconfig*.json`, `internal/*/tsconfig.json`, `local/tsconfig.json`, `scripts/build-web.sh`, `scripts/build-runtime-js.sh`, `scripts/build-local-js.sh`, `scripts/build-chatbot.sh`, `Dockerfile`, `chatbot/index.html`).
 5. **Apply upstream changes to converted TypeScript files** while preserving strict types and intended upstream runtime behavior.
 6. **Review converted files even when Git reports a clean merge** to verify no upstream logic change was missed or silently dropped.
-7. **Check for reintroduced upstream `.js`/`.jsx` files**, duplicate `.js`+`.ts` / `.jsx`+`.tsx` modules (`scripts/build-web.sh` enforces this for `web/ts/` vs `web/`), or stale imports (run the duplicate-module check above for `chatbot/src/`).
+7. **Check for reintroduced upstream `.js`/`.jsx`/`.mjs` files**, duplicate `.js`+`.ts` / `.jsx`+`.tsx` / `.mjs`+`.mts` modules (`scripts/build-web.sh`, `scripts/build-runtime-js.sh`, and `scripts/build-local-js.sh` enforce this for their directories), or stale imports (run the duplicate-module check above for `chatbot/src/`).
 8. **Run all affected compatibility checks** before considering the sync complete:
-   - `bash scripts/build-web.sh`
+   - `bash scripts/build-web.sh` (also runs `scripts/build-runtime-js.sh`)
+   - `bash scripts/build-local-js.sh`
    - `npm --prefix webtest run coverage`
    - `npm --prefix chatbot run typecheck`
    - `npm --prefix chatbot run coverage`
    - `bash scripts/build-chatbot.sh`
-   - `go test ./web/... -count=1 && go vet ./...`
+   - `go test ./web/... ./internal/preview/... -count=1 && go vet ./...`
+   - `(cd local && python3 scripts/build-classic-hosts.py --check && bash scripts/test-observability.sh && bash scripts/smoke-npm.sh)`
    - Plus full `go test ./...` if Go files or Go-embedded assets changed.
 9. **Update `Last Upstream Commit Reviewed`** in the mapping tables below (and record any deferred changes) only after verification passes.
 
@@ -341,3 +339,30 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 - **Docker multi-stage build guard:** Added `LOOPFORGE_SKIP_WEB_BUILD=1` support in `scripts/build-binaries.sh` and set it in the Go `build` stage of `Dockerfile` so `build-binaries.sh --platform` reuses `/out/web-js/` without requiring Node/npm in the Go builder image.
 - **Promise-returning `.onclick` handlers in `web/ts/app/runs.ts`:** Replaced `{ void ...; }` wrappers on async `.onclick` handlers (including `[data-apply-eval]` and `[data-copy-artifact]`) with direct arrow returns so awaiting `el.onclick()` awaits the underlying Promise cleanly.
 - **`webtest` regex updates (`tsc` whitespace) & 85% coverage gate:** Updated regex whitespace in `webtest/tests/i18n-english-surface.test.mjs` and `webtest/tests/i18n-pages.test.mjs`, and added `webtest/tests/assistant-settings.test.mjs`, `webtest/tests/issue-attachments.test.mjs`, and `webtest/tests/knowledge-page.test.mjs` so `npm --prefix webtest run coverage` passes the unchanged 85% threshold (`85.58%` lines).
+
+---
+
+## 9. Sub-project 3: `internal/preview/`, `internal/runtime/`, and `local/` Runtime Scripts (`chore/runtime-ts-migration`)
+
+### Setup & Emit Architecture
+- **Go-embedded preview scripts (`internal/preview/`):** Browser IIFE sources moved to `internal/preview/ts/*.ts` with `internal/preview/ts/globals.d.ts` and `internal/preview/tsconfig.json` (`"target": "ES2020"`, `"module": "preserve"`, `"moduleDetection": "legacy"`, `"strict": true`), emitting gitignored `.js` files into `internal/preview/` for `//go:embed`.
+- **Go-embedded container/DSH scripts (`internal/runtime/`):** Node ESM sources moved to `internal/runtime/ts/*.mts` and `internal/runtime/ts/browser_assets/cdp-relay.mts` with `internal/runtime/tsconfig.json` (`"target": "ES2022"`, `"module": "ESNext"`, `"strict": true`, `@types/node`), emitting gitignored `.mjs` files into `internal/runtime/`.
+- **`local/` CLI, DSH plugin, and observability uploader (`local/`):** 5 upstream scripts (with the 3 identical `cls_uploader.mjs` copies unified into one canonical source `local/ts/observability/cls_uploader.mts`) live under `local/ts/` and compile via `local/tsconfig.json` into gitignored runtime targets via `scripts/build-local-js.sh` (without shipping `.ts` sources in npm/tarball releases).
+- **Commands & wiring:**
+  - `bash scripts/build-runtime-js.sh` compiles `internal/preview/` and `internal/runtime/` (invoked automatically by `scripts/build-web.sh` and `scripts/build-binaries.sh --helpers`, and pre-built into `Dockerfile` `chatbot` stage so Go `build` needs no Node/npm).
+  - `bash scripts/build-local-js.sh` compiles `local/ts/` to `local/bin/loopforge.mjs` (executable with `#!/usr/bin/env node`), `local/dsh-plugin/index.js`, and the 3 host `cls_uploader.mjs` bundles (invoked automatically by `local/scripts/{validate,test-observability,smoke-npm,smoke-install,build-release-archive,e2e}.sh` and `.github/workflows/release-local.yml`).
+
+### Converted File Mapping (`internal/` & `local/`)
+
+| Upstream JS/MJS Path | Fork TS Source Path | Emitted Ignored Path(s) | Last Upstream Commit Reviewed | Notes |
+|---|---|---|---|---|
+| `internal/preview/backend_intercept.js` | `internal/preview/ts/backend_intercept.ts` | `/internal/preview/backend_intercept.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 preview fetch/XHR/EventSource/WebSocket/sendBeacon retarget IIFE |
+| `internal/preview/devserver_intercept.js` | `internal/preview/ts/devserver_intercept.ts` | `/internal/preview/devserver_intercept.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 dev-server prefix/HMR/cookie/resource rewrite IIFE (preserves `var cookiePrefix`) |
+| `internal/preview/history_shim.js` | `internal/preview/ts/history_shim.ts` | `/internal/preview/history_shim.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 1 History API / navigation prefix shim IIFE |
+| `internal/runtime/dsh_project_credentials.mjs` | `internal/runtime/ts/dsh_project_credentials.mts` | `/internal/runtime/dsh_project_credentials.mjs` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 DSH shell env plugin embedded via `//go:embed` |
+| `internal/runtime/dsh_reasoning.mjs` | `internal/runtime/ts/dsh_reasoning.mts` | `/internal/runtime/dsh_reasoning.mjs` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 DSH reasoning delta stream plugin embedded via `//go:embed` |
+| `internal/runtime/dsh_subagent_tool_policy.mjs` | `internal/runtime/ts/dsh_subagent_tool_policy.mts` | `/internal/runtime/dsh_subagent_tool_policy.mjs` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 DSH subagent tool guard plugin embedded via `//go:embed` |
+| `internal/runtime/browser_assets/cdp-relay.mjs` | `internal/runtime/ts/browser_assets/cdp-relay.mts` | `/internal/runtime/browser_assets/cdp-relay.mjs` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 2 Chromium CDP stdio-to-WebSocket relay embedded via `//go:embed` |
+| `local/bin/loopforge.mjs` | `local/ts/bin/loopforge.mts` | `local/bin/loopforge.mjs` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 npm CLI Python bootstrap bin (preserves `#!/usr/bin/env node` and `0755`) |
+| `local/dsh-plugin/index.js` | `local/ts/dsh-plugin/index.ts` | `local/dsh-plugin/index.js` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 DSH plugin `/loopforge` command & `loopforge_status` tool |
+| `local/.{codebuddy,claude,cursor}/skills/agent-observability/scripts/core/cls_uploader.mjs` | `local/ts/observability/cls_uploader.mts` | `local/.{codebuddy,claude,cursor}/skills/agent-observability/scripts/core/cls_uploader.mjs` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 3 unified CLS SDK log uploader emitted to all 3 Classic host skill bundles |

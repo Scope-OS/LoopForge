@@ -30,5 +30,13 @@ node_modules/
 tools/tcmcp/.venv/
 tools/tcmcp/web/dist/
 
+# Generated from TypeScript sources under local/ts/ via scripts/build-local-js.sh.
+/.ts-out/
+/bin/loopforge.mjs
+/dsh-plugin/index.js
+/.codebuddy/skills/agent-observability/scripts/core/cls_uploader.mjs
+/.claude/skills/agent-observability/scripts/core/cls_uploader.mjs
+/.cursor/skills/agent-observability/scripts/core/cls_uploader.mjs
+
 # Generated from the canonical notices at the repository root during packaging.
 /THIRD_PARTY_NOTICES.md

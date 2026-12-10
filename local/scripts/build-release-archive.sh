@@ -2,6 +2,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -f "$ROOT_DIR/../scripts/build-local-js.sh" ]]; then
+  bash "$ROOT_DIR/../scripts/build-local-js.sh"
+fi
 OUTPUT_DIR="${1:-$ROOT_DIR/dist/release}"
 ASSET_NAME="loopforge-workflow.tar.gz"
 TMP_DIR="$(mktemp -d)"

@@ -11,7 +11,92 @@ const SAFE_SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u
 const APPROVAL_STAGES = new Set(['REQUIREMENT', 'DESIGN', 'REVIEW', 'TEST'])
 const MAX_RESULT_FILES = 40
 
-function cwdOf(owner) {
+interface WorkingDirectoryService {
+  get?(session: DshSession): string | undefined
+}
+
+interface DshServiceContainer {
+  workingDirectory?: WorkingDirectoryService
+  get?(key: 'workingDirectory'): WorkingDirectoryService | undefined
+}
+
+interface DshSession {
+  header?: {
+    cwd?: string
+  }
+}
+
+interface DshAgent {
+  session?: DshSession
+  ctx?: DshServiceContainer
+}
+
+interface DshOwner {
+  agent?: DshAgent
+  ctx?: DshServiceContainer
+}
+
+interface DshInvocation extends DshOwner {
+  rawInput: string
+  signal?: AbortSignal
+}
+
+interface WorkflowStageState {
+  status?: string
+}
+
+interface WorkflowStateData {
+  task_slug: string
+  status?: string
+  size_class?: string
+  stages?: Record<string, WorkflowStageState | undefined>
+  awaiting_approval?: string
+  next_stage?: string
+}
+
+interface WorkflowStateRecord {
+  path: string
+  state: WorkflowStateData
+}
+
+interface CommandResult {
+  kind: 'success' | 'error'
+  text: string
+}
+
+interface StatusToolOutput {
+  found: boolean
+  status?: string
+  task_slug?: string
+  awaiting_approval?: string
+  state_path?: string
+}
+
+interface DshContext {
+  commands: {
+    register(def: {
+      name: string
+      description: string
+      input: { hint: string }
+      handler: (invocation: DshInvocation) => Promise<CommandResult>
+    }): void
+  }
+  tools: {
+    get?(name: string, agent: DshAgent | undefined): unknown
+    register(def: {
+      name: string
+      description: string
+      parameters: Record<string, unknown>
+      output: {
+        schema: Record<string, unknown>
+        render: (_args: unknown, value: StatusToolOutput) => Array<{ type: 'text'; text: string }>
+      }
+      execute: (args: { slug?: string } | undefined, exec: DshOwner) => Promise<StatusToolOutput>
+    }): void
+  }
+}
+
+function cwdOf(owner: DshOwner | undefined): string {
   const agent = owner?.agent
   const session = agent?.session
   const service = agent?.ctx?.workingDirectory
@@ -23,10 +108,10 @@ function cwdOf(owner) {
     : session?.header?.cwd
     ?? process.env.DSH_PROJECT_ROOT
     ?? process.cwd()
-  return resolve(candidate)
+  return resolve(candidate ?? process.cwd())
 }
 
-function run(argv, cwd, signal) {
+function run(argv: string[], cwd: string, signal?: AbortSignal): Promise<string> {
   return new Promise((resolvePromise, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof Error ? signal.reason : new Error('LoopForge command aborted'))
@@ -36,19 +121,19 @@ function run(argv, cwd, signal) {
     const child = spawn(argv[0], argv.slice(1), { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
-    child.stdout.on('data', chunk => { stdout += chunk })
-    child.stderr.on('data', chunk => { stderr += chunk })
-    const abort = () => {
+    child.stdout.on('data', (chunk: string | Buffer) => { stdout += chunk })
+    child.stderr.on('data', (chunk: string | Buffer) => { stderr += chunk })
+    const abort = (): void => {
       if (!child.killed) child.kill('SIGTERM')
     }
     signal?.addEventListener('abort', abort, { once: true })
-    child.on('error', error => {
+    child.on('error', (error: Error) => {
       if (settled) return
       settled = true
       signal?.removeEventListener('abort', abort)
       reject(error)
     })
-    child.on('close', code => {
+    child.on('close', (code: number | null) => {
       if (settled) return
       settled = true
       signal?.removeEventListener('abort', abort)
@@ -60,7 +145,7 @@ function run(argv, cwd, signal) {
   })
 }
 
-function scriptPath(cwd) {
+function scriptPath(cwd: string): string {
   const path = join(cwd, SKILL_ROOT, WORKFLOW)
   if (!existsSync(path)) {
     throw new Error('LoopForge Skill is not installed in this project; run `loopforge skills install dsh` first.')
@@ -68,10 +153,10 @@ function scriptPath(cwd) {
   return path
 }
 
-function stateFiles(cwd) {
+function stateFiles(cwd: string): string[] {
   const root = join(cwd, 'artifacts')
   if (!existsSync(root)) return []
-  const files = []
+  const files: string[] = []
   for (const entry of readdirSync(root)) {
     const path = join(root, entry, 'workflow-state.json')
     if (existsSync(path) && statSync(path).isFile()) files.push(path)
@@ -79,17 +164,17 @@ function stateFiles(cwd) {
   return files.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
 }
 
-function readState(cwd, slug) {
+function readState(cwd: string, slug?: string): WorkflowStateRecord | undefined {
   if (slug !== undefined && !SAFE_SLUG.test(slug)) {
     throw new Error('Task slug must contain only letters, digits, hyphens, and underscores.')
   }
   const paths = stateFiles(cwd)
   const path = slug ? join(cwd, 'artifacts', slug, 'workflow-state.json') : paths[0]
   if (!path || !existsSync(path)) return undefined
-  return { path, state: JSON.parse(readFileSync(path, 'utf8')) }
+  return { path, state: JSON.parse(readFileSync(path, 'utf8')) as WorkflowStateData }
 }
 
-function renderState(record) {
+function renderState(record: WorkflowStateRecord | undefined): string {
   if (!record) return 'No LoopForge task found in this project.'
   const { state, path } = record
   const completed = Object.entries(state.stages ?? {})
@@ -106,11 +191,11 @@ function renderState(record) {
   ].filter(Boolean).join('\n')
 }
 
-function resultFiles(cwd, slug) {
+function resultFiles(cwd: string, slug: string): string[] {
   const root = join(cwd, 'artifacts', slug)
   if (!existsSync(root)) return []
-  const files = []
-  const visit = directory => {
+  const files: string[] = []
+  const visit = (directory: string): void => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name)
       if (entry.isDirectory()) visit(path)
@@ -121,13 +206,13 @@ function resultFiles(cwd, slug) {
   return files.sort().slice(0, MAX_RESULT_FILES)
 }
 
-function parseInput(rawInput) {
+function parseInput(rawInput: string): { command: string; value: string } {
   const input = rawInput.trim()
   const match = /^(start|status|approve|result|help)(?:\s+([\s\S]*))?$/u.exec(input)
   return match ? { command: match[1], value: match[2]?.trim() ?? '' } : { command: 'help', value: '' }
 }
 
-async function handle(invocation, ctx) {
+async function handle(invocation: DshInvocation, ctx: DshContext): Promise<CommandResult> {
   const cwd = cwdOf(invocation)
   const { command, value } = parseInput(invocation.rawInput)
   if (command === 'help') {
@@ -181,7 +266,7 @@ async function handle(invocation, ctx) {
   return { kind: 'success', text: `LoopForge task initialized: ${slug}\nRequest: ${value}\nState: ${statePath}\n${output}\nExecution: ${execution}. Follow the devflow Skill to resume the workflow.` }
 }
 
-export function apply(ctx) {
+export function apply(ctx: DshContext): void {
   ctx.commands.register({
     name: 'loopforge',
     description: 'Start, inspect, and approve LoopForge Local workflows',

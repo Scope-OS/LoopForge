@@ -4,9 +4,14 @@ import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
 
+interface PythonCandidate {
+  command: string
+  prefix: string[]
+}
+
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const minimumPython = [3, 8]
-const candidates = process.platform === "win32"
+const minimumPython: readonly [number, number] = [3, 8]
+const candidates: PythonCandidate[] = process.platform === "win32"
   ? [
       { command: "py", prefix: ["-3"] },
       { command: "python", prefix: [] },
@@ -17,7 +22,7 @@ const candidates = process.platform === "win32"
       { command: "python", prefix: [] },
     ]
 
-function detectPython() {
+function detectPython(): PythonCandidate | null {
   for (const candidate of candidates) {
     const result = spawnSync(
       candidate.command,
@@ -28,7 +33,7 @@ function detectPython() {
     const versionText = `${result.stdout ?? ""}\n${result.stderr ?? ""}`
     const match = versionText.match(/Python\s+(\d+)\.(\d+)/)
     if (!match) continue
-    const version = [Number(match[1]), Number(match[2])]
+    const version: readonly [number, number] = [Number(match[1]), Number(match[2])]
     if (
       version[0] > minimumPython[0]
       || (version[0] === minimumPython[0] && version[1] >= minimumPython[1])

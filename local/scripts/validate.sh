@@ -51,6 +51,9 @@ while IFS= read -r -d '' file; do bash -n "$file"; done \
   < <(find "$ROOT_DIR" -type f -name '*.sh' "${FIND_PRUNE[@]}" -print0)
 
 echo "[3/6] Checking JavaScript and Python syntax"
+if [[ -f "$ROOT_DIR/../scripts/build-local-js.sh" ]]; then
+  bash "$ROOT_DIR/../scripts/build-local-js.sh"
+fi
 while IFS= read -r -d '' file; do node --check "$file" >/dev/null; done \
   < <(find "$ROOT_DIR" -type f \( -name '*.js' -o -name '*.cjs' -o -name '*.mjs' \) "${FIND_PRUNE[@]}" -print0)
 
