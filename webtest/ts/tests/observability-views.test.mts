@@ -14,7 +14,7 @@ test('observability tabs only expose usage and delivery views', async (t) => {
   assert.equal(app.evaluate(`state.obsTab`), 'overview');
   assert.equal(app.evaluate(`obsNormalizeTab('delivery')`), 'delivery');
   assert.equal(app.evaluate(`obsNormalizeTab('anything-else')`), 'overview');
-  assert.deepEqual([...app.document.querySelectorAll('[data-obs-tab]')].map(b => b.dataset.obsTab), ['overview', 'delivery']);
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('[data-obs-tab]')].map(b => b.dataset.obsTab), ['overview', 'delivery']);
   assert.equal(app.evaluate(`obsDetailScope()`), 'overview');
   assert.equal(app.evaluate(`typeof refreshSkillhubEfficiency`), 'undefined');
 });
@@ -22,7 +22,21 @@ test('observability tabs only expose usage and delivery views', async (t) => {
 test('observability period, scope, query, user, and filtering helpers preserve their business semantics', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`(() => {
+  const result = app.evaluate<{
+    prev: Array<string | undefined>;
+    month: string;
+    week: string;
+    day: string;
+    nextMonth: string;
+    nextWeek: string;
+    nextDay: string;
+    query: string;
+    names: string[];
+    metric: [number, string];
+    pct: number;
+    source: string;
+    category: string;
+  }>(`(() => {
     state.analytics={trend:[
       {date:'2026-07',tokens:10},{date:'2026-08',tokens:20},
       {date:'2026-09',tokens:30},{date:'2026-10',tokens:40}
@@ -65,7 +79,7 @@ test('period-scoped analytics and external source dialog expose trace metrics an
   const app = await loadApp();
   t.after(app.close);
   app.router.get('/api/insights/v1/sources?projectId=project-1', [{ id: 'src-1', name: 'Review CI', tokenPrefix: 'af_x', expiresAt: '2027-01-01T00:00:00Z' }]);
-  app.router.post('/api/insights/v1/sources', call => ({ ...call.body, id: 'src-2', token: 'secret-token' }));
+  app.router.post('/api/insights/v1/sources', call => ({ ...(call.body as Record<string, unknown>), id: 'src-2', token: 'secret-token' }));
   app.router.get(/^\/api\/analytics\?/, { summary: {}, trend: [], runTraces: [] });
   app.evaluate(`
     state.currentUser={id:1,isGuest:false,isPlatformAdmin:true};
@@ -84,15 +98,15 @@ test('period-scoped analytics and external source dialog expose trace metrics an
       ]
     };
   `);
-  const scoped = app.evaluate(`obsScopedView()`);
+  const scoped = app.evaluate<{ total: number; succeeded: number; failed: number; tokens: number; cost: number; demo: { toolSuccessRate: number } }>(`obsScopedView()`);
   assert.equal(scoped.total, 2);
   assert.equal(scoped.succeeded, 1);
   assert.equal(scoped.failed, 1);
   assert.equal(scoped.tokens, 300);
   assert.equal(scoped.cost, 3);
   assert.equal(scoped.demo.toolSuccessRate, 500 / 7);
-  assert.match(app.evaluate(`obsTrendChart(state.analytics.trend,'tokens')`), /obs-trend-svg|300/);
-  assert.match(app.evaluate(`obsPeriodPicker()`), /type="month"|上一段|下一段/);
+  assert.match(app.evaluate<string>(`obsTrendChart(state.analytics.trend,'tokens')`), /obs-trend-svg|300/);
+  assert.match(app.evaluate<string>(`obsPeriodPicker()`), /type="month"|上一段|下一段/);
   assert.equal(app.evaluate(`obsCacheStats(obsScopedView()).rate`), 100 / 3);
   assert.equal(app.evaluate(`obsRunMatchesUser({executionContext:{responsibleUserId:1}},1)`), true);
   app.evaluate(`
@@ -109,40 +123,41 @@ test('period-scoped analytics and external source dialog expose trace metrics an
 
   await app.evaluate(`openObsSources()`);
   await settle(3);
-  const dialog = app.document.querySelector('.obs-source-dialog');
+  const dialog = app.document.querySelector('.obs-source-dialog')!;
   assert.match(dialog.textContent, /Review CI|af_x|外部数据源/);
-  dialog.querySelector('[data-add]').click();
-  const row = dialog.querySelector('[data-mapping]');
-  row.querySelector('input').value = 'github:alice';
-  chooseOption(row.querySelector('select'), '1');
-  const form = dialog.querySelector('[data-create]');
-  form.elements.name.value = 'GitHub Actions';
-  form.elements.days.value = '30';
+  dialog.querySelector<HTMLElement>('[data-add]')!.click();
+  const row = dialog.querySelector('[data-mapping]')!;
+  row.querySelector<HTMLInputElement>('input')!.value = 'github:alice';
+  chooseOption(row.querySelector<HTMLSelectElement>('select')!, '1');
+  const form = dialog.querySelector<HTMLFormElement>('[data-create]')!;
+  (form.elements.namedItem('name') as HTMLInputElement).value = 'GitHub Actions';
+  (form.elements.namedItem('days') as HTMLInputElement).value = '30';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(4);
-  const call = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/insights/v1/sources');
-  assert.equal(call.body.name, 'GitHub Actions');
-  assert.equal(call.body.expiresInDays, 30);
-  assert.equal(call.body.userMappings['github:alice'], 1);
-  assert.equal(dialog.querySelector('[data-token]').value, 'secret-token');
+  const call = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/insights/v1/sources')!;
+  const callBody = call.body as { name: string; expiresInDays: number; userMappings: Record<string, number> };
+  assert.equal(callBody.name, 'GitHub Actions');
+  assert.equal(callBody.expiresInDays, 30);
+  assert.equal(callBody.userMappings['github:alice'], 1);
+  assert.equal(dialog.querySelector<HTMLInputElement>('[data-token]')!.value, 'secret-token');
 
   const deletes = () => app.router.calls.filter(c => c.method === 'DELETE');
-  dialog.querySelector('[data-revoke="src-1"]').click();
-  const confirmRow = dialog.querySelector('.obs-source-confirm');
+  dialog.querySelector<HTMLElement>('[data-revoke="src-1"]')!.click();
+  const confirmRow = dialog.querySelector('.obs-source-confirm')!;
   assert.ok(confirmRow, 'revoke asks for a second confirmation');
   assert.match(confirmRow.textContent, /Review CI/);
   assert.match(confirmRow.textContent, /无法上报/);
   assert.equal(app.document.activeElement, dialog.querySelector('[data-revoke-keep]'), 'focus starts on 保留, not the destructive button');
   assert.equal(deletes().length, 0, 'nothing is revoked before confirming');
-  dialog.querySelector('[data-revoke-keep]').click();
+  dialog.querySelector<HTMLElement>('[data-revoke-keep]')!.click();
   assert.equal(dialog.querySelector('.obs-source-confirm'), null);
   assert.equal(deletes().length, 0, 'keeping the source sends no DELETE');
 
-  dialog.querySelector('[data-revoke="src-1"]').click();
-  dialog.querySelector('[data-revoke-confirm="src-1"]').click();
+  dialog.querySelector<HTMLElement>('[data-revoke="src-1"]')!.click();
+  dialog.querySelector<HTMLElement>('[data-revoke-confirm="src-1"]')!.click();
   await settle(3);
   assert.deepEqual(deletes().map(c => c.path), ['/api/insights/v1/sources/src-1']);
-  assert.equal(dialog.querySelector('[data-token]').value, 'secret-token', 'revoking another source keeps the new token visible');
+  assert.equal(dialog.querySelector<HTMLInputElement>('[data-token]')!.value, 'secret-token', 'revoking another source keeps the new token visible');
 
 });
 
@@ -151,19 +166,19 @@ test('revoking the source that was just created clears its one-time token', asyn
   t.after(app.close);
   app.router.get('/api/insights/v1/sources?projectId=project-1', [{ id: 'src-2', name: 'GitHub Actions', tokenPrefix: 'af_y', expiresAt: '2027-01-01T00:00:00Z' }]);
   // The server answers { source, token } (internal/httpapi/insights.go).
-  app.router.post('/api/insights/v1/sources', call => ({ status: 201, body: { source: { ...call.body, id: 'src-2' }, token: 'secret-token' } }));
+  app.router.post('/api/insights/v1/sources', call => ({ status: 201, body: { source: { ...(call.body as Record<string, unknown>), id: 'src-2' }, token: 'secret-token' } }));
   app.evaluate(`state.currentUser={id:1,isGuest:false,isPlatformAdmin:true};state.data.users=[{id:1,loginName:'alice'}];`);
   await app.evaluate(`openObsSources()`);
   await settle(3);
-  const dialog = app.document.querySelector('.obs-source-dialog');
-  const form = dialog.querySelector('[data-create]');
-  form.elements.name.value = 'GitHub Actions';
+  const dialog = app.document.querySelector('.obs-source-dialog')!;
+  const form = dialog.querySelector<HTMLFormElement>('[data-create]')!;
+  (form.elements.namedItem('name') as HTMLInputElement).value = 'GitHub Actions';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(4);
-  assert.equal(dialog.querySelector('[data-token]').value, 'secret-token');
-  dialog.querySelector('[data-revoke="src-2"]').click();
-  dialog.querySelector('[data-revoke-confirm="src-2"]').click();
+  assert.equal(dialog.querySelector<HTMLInputElement>('[data-token]')!.value, 'secret-token');
+  dialog.querySelector<HTMLElement>('[data-revoke="src-2"]')!.click();
+  dialog.querySelector<HTMLElement>('[data-revoke-confirm="src-2"]')!.click();
   await settle(3);
-  assert.equal(dialog.querySelector('[data-token]').value, '');
-  assert.ok(dialog.querySelector('[data-created]').hidden, 'the copy entry for a revoked token is gone');
+  assert.equal(dialog.querySelector<HTMLInputElement>('[data-token]')!.value, '');
+  assert.ok(dialog.querySelector<HTMLElement>('[data-created]')!.hidden, 'the copy entry for a revoked token is gone');
 });

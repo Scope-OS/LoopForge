@@ -1,14 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp } from '../lib/load-app.mjs';
+import { loadApp, type LoadedApp } from '../lib/load-app.mjs';
+
+interface AIWorkflowNode {
+  id: string;
+  name?: string;
+  script?: string;
+  position: { x: number; y: number };
+}
+
+interface PostedBridgeMessage {
+  type?: string;
+  ok?: boolean;
+  requestId?: string;
+  workflowId?: string;
+  canvas?: { nodes: AIWorkflowNode[] };
+}
 
 // Values from the page's realm compare by content, not by prototype.
-const plain = (value) => JSON.parse(JSON.stringify(value));
+function plain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
 
 test('orchestrator normalizes graphs and parses streamed drafts and operations', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`(()=>{
+  const result = app.evaluate<{
+    graph: { nodes: AIWorkflowNode[]; edges: unknown[] };
+    escaped: string;
+    parsed: { name: string; nodes: AIWorkflowNode[] };
+    ops: { nodes: AIWorkflowNode[]; edges: unknown[] };
+    merged: { nodes: AIWorkflowNode[]; edges: unknown[] };
+  }>(`(()=>{
     const graph=normalizeAIWorkflow({nodes:[{id:'a',name:'Plan'},{id:'b',type:'approval',position:{x:9,y:8}}],
       edges:[{source:'a',target:'b'},{source:'missing',target:'b'},{source:'a',target:'a'}]});
     const escaped=aiDecodePartialString('hello\\\\nworld"',0);
@@ -35,11 +58,11 @@ test('orchestrator normalizes graphs and parses streamed drafts and operations',
   assert.equal(result.merged.edges.length, 1);
 });
 
-function bridge(app) {
-  const frame = app.document.querySelector('#aiOrchestratorFrame');
-  const posted = [];
-  frame.contentWindow.postMessage = (data) => posted.push(plain(data));
-  const send = (data) => app.evaluate(`handleAIOrchestratorMessage({data:${JSON.stringify(data)},source:$('#aiOrchestratorFrame').contentWindow,origin:location.origin})`);
+function bridge(app: LoadedApp) {
+  const frame = app.document.querySelector<HTMLIFrameElement>('#aiOrchestratorFrame')!;
+  const posted: PostedBridgeMessage[] = [];
+  (frame.contentWindow as unknown as { postMessage: (data: unknown) => void }).postMessage = (data) => posted.push(plain(data) as PostedBridgeMessage);
+  const send = (data: Record<string, unknown>) => app.evaluate(`handleAIOrchestratorMessage({data:${JSON.stringify(data)},source:$('#aiOrchestratorFrame').contentWindow,origin:location.origin})`);
   return { frame, posted, send };
 }
 
@@ -47,20 +70,20 @@ test('starting a turn includes canvas edits made while refreshing roles', async 
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`switchView('flow');renderAll();refreshWorkflowAgents=()=>new Promise(resolve=>{window.finishRoleRefresh=resolve})`);
-  app.document.querySelector('#openAIOrchestrator')?.click();
+  app.document.querySelector<HTMLElement>('#openAIOrchestrator')?.click();
   const { posted, send } = bridge(app);
   const begun = send({ type: 'agentflow-sop-designer-begin', requestId: 'refreshing' });
   app.evaluate(`state.workflow.nodes.push({id:'manual-node',name:'My change',type:'approval',position:{x:100,y:100}});window.finishRoleRefresh()`);
   await begun;
-  assert.equal(posted.at(-1).ok, true);
-  assert.ok(posted.at(-1).canvas.nodes.some(node => node.id === 'manual-node'));
+  assert.equal(posted.at(-1)!.ok, true);
+  assert.ok(posted.at(-1)!.canvas!.nodes.some(node => node.id === 'manual-node'));
 });
 
 test('the panel embeds the designer chat and builds the streamed draft on an empty canvas', async (t) => {
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`switchView('flow');state.workflow={...state.workflow,nodes:[],edges:[]};state.workflowDirty=false;renderAll()`);
-  app.document.querySelector('#openAIOrchestrator')?.click();
+  app.document.querySelector<HTMLElement>('#openAIOrchestrator')?.click();
   const { frame, posted, send } = bridge(app);
   const workflowId = app.evaluate('state.workflow.id');
   assert.match(frame.src, new RegExp(`/chatbot/\\?surface=sop-designer&projectId=[^&]+&workflowId=${workflowId}$`));
@@ -73,15 +96,15 @@ test('the panel embeds the designer chat and builds the streamed draft on an emp
   assert.equal(posted.length, 0);
 
   await send({ type: 'agentflow-sop-designer-begin', requestId: 'r1' });
-  const begun = posted.find((m) => m.type === 'agentflow-sop-designer-begun');
+  const begun = posted.find((m) => m.type === 'agentflow-sop-designer-begun')!;
   assert.equal(begun.requestId, 'r1');
   assert.equal(begun.ok, true);
   assert.equal(begun.workflowId, workflowId);
-  assert.deepEqual(begun.canvas.nodes, []);
+  assert.deepEqual(begun.canvas!.nodes, []);
   assert.equal(app.evaluate('aiBuild.mode'), 'create');
 
   await send({ type: 'agentflow-sop-designer-begin', requestId: 'r2' });
-  assert.equal(posted.at(-1).ok, false, 'a second turn waits for the running build');
+  assert.equal(posted.at(-1)!.ok, false, 'a second turn waits for the running build');
 
   const body = { id: workflowId, name: 'Streamed', nodes: [{ id: 'one', name: 'Only step', type: 'approval' }, { id: 'two', name: 'Ship', type: 'approval' }], edges: [{ source: 'one', target: 'two', when: 'success' }] };
   await send({ type: 'agentflow-sop-designer-draft', buffer: JSON.stringify({ message: '好', drafts: [{ tool: 'workflows_save', body: { name: 'Streamed', nodes: [body.nodes[0]] } }] }) });
@@ -96,16 +119,16 @@ test('an edit keeps the canvas, applies the expanded draft, and a failed turn re
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`switchView('flow');renderAll()`);
-  app.document.querySelector('#openAIOrchestrator')?.click();
+  app.document.querySelector<HTMLElement>('#openAIOrchestrator')?.click();
   const { posted, send } = bridge(app);
-  const original = app.evaluate('structuredClone(state.workflow)');
+  const original = app.evaluate<{ nodes: AIWorkflowNode[]; edges: unknown[] }>('structuredClone(state.workflow)');
   assert.ok(original.nodes.length > 0);
 
   await send({ type: 'agentflow-sop-designer-begin', requestId: 'e1' });
-  assert.equal(posted.at(-1).ok, true);
-  assert.equal(posted.at(-1).canvas.nodes.length, original.nodes.length, 'the full canvas goes to the server');
+  assert.equal(posted.at(-1)!.ok, true);
+  assert.equal(posted.at(-1)!.canvas!.nodes.length, original.nodes.length, 'the full canvas goes to the server');
   assert.equal(app.evaluate('aiBuild.mode'), 'edit');
-  const last = original.nodes.at(-1).id;
+  const last = original.nodes.at(-1)!.id;
   await send({ type: 'agentflow-sop-designer-draft', buffer: `{"drafts":[{"tool":"workflows_save","body":{"operations":[{"op":"add_node","node":{"id":"final","name":"Final approval","type":"approval"}}` });
   assert.ok(app.evaluate(`state.workflow.nodes.some(n=>n.id==='final')`), 'an added node appears while the edit streams');
   const body = { ...original, nodes: [...original.nodes, { id: 'final', name: 'Final approval', type: 'approval' }], edges: [...original.edges, { id: 'edge-final', source: last, target: 'final', when: 'success' }] };
@@ -114,26 +137,26 @@ test('an edit keeps the canvas, applies the expanded draft, and a failed turn re
   assert.equal(app.evaluate(`state.workflow.nodes.find(n=>n.id===${JSON.stringify(original.nodes[0].id)}).position.x`), original.nodes[0].position.x);
   assert.ok(app.evaluate(`Number.isFinite(state.workflow.nodes.find(n=>n.id==='final').position.x)`));
 
-  const edited = app.evaluate('structuredClone(state.workflow)');
+  const edited = app.evaluate<{ nodes: AIWorkflowNode[] }>('structuredClone(state.workflow)');
   await send({ type: 'agentflow-sop-designer-begin', requestId: 'e2' });
   await send({ type: 'agentflow-sop-designer-draft', buffer: `{"drafts":[{"tool":"workflows_save","body":{"operations":[{"op":"add_node","node":{"id":"tmp","name":"Temp"}}` });
   await send({ type: 'agentflow-sop-designer-end', error: '模型超时' });
   assert.deepEqual(plain(app.evaluate('state.workflow.nodes.map(n=>n.id)')), plain(edited.nodes.map((n) => n.id)));
-  assert.equal(app.document.querySelector('#aiBuildStatus').textContent, '模型超时');
+  assert.equal(app.document.querySelector('#aiBuildStatus')!.textContent, '模型超时');
 
   // 新对话 in the panel header tells the chat to start over.
-  app.document.querySelector('#aiOrchestratorReset').click();
-  assert.equal(posted.at(-1).type, 'agentflow-sop-designer-new');
+  app.document.querySelector<HTMLElement>('#aiOrchestratorReset')!.click();
+  assert.equal(posted.at(-1)!.type, 'agentflow-sop-designer-new');
 });
 
 test('the chat learns when the canvas switches to another LOOP', async (t) => {
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`switchView('flow');renderAll()`);
-  app.document.querySelector('#openAIOrchestrator')?.click();
+  app.document.querySelector<HTMLElement>('#openAIOrchestrator')?.click();
   const { posted } = bridge(app);
   app.evaluate(`state.workflow={...state.workflow,id:'other-sop'};renderCanvas()`);
-  const context = posted.filter((m) => m.type === 'agentflow-sop-designer-context').at(-1);
+  const context = posted.filter((m) => m.type === 'agentflow-sop-designer-context').at(-1)!;
   assert.equal(context.workflowId, 'other-sop');
   const count = posted.length;
   app.evaluate('renderCanvas()');
@@ -152,10 +175,10 @@ test('orchestration refreshes project roles and restores the canvas for an unava
   `);
   const workflowName = app.evaluate('state.workflow.name');
   app.router.get('/api/agents?projectId=project-1', [{id:'new-role', name:'New role', projectId:'project-1'}]);
-  app.document.querySelector('#openAIOrchestrator')?.click();
+  app.document.querySelector<HTMLElement>('#openAIOrchestrator')?.click();
   const { posted, send } = bridge(app);
   await send({ type: 'agentflow-sop-designer-begin', requestId: 'roles' });
-  assert.equal(posted.at(-1).ok, true);
+  assert.equal(posted.at(-1)!.ok, true);
   assert.equal(app.evaluate("!!workflowAgent('new-role')"), true);
   assert.equal(app.evaluate("!!workflowAgent('private')"), false);
   await send({ type: 'agentflow-sop-designer-reply', draft: { tool: 'workflows_save', body: {
@@ -164,7 +187,7 @@ test('orchestration refreshes project roles and restores the canvas for an unava
   assert.equal(app.evaluate('state.workflow.name'), workflowName);
   assert.equal(app.evaluate('state.workflow.nodes.length'), 0);
   assert.equal(app.evaluate('state.workflowDirty'), false);
-  assert.match(app.document.querySelector('#aiBuildStatus').textContent, /Review（private）/);
+  assert.match(app.document.querySelector('#aiBuildStatus')!.textContent, /Review（private）/);
 });
 
 test('AI orchestrator never falls back to removed local sandbox and preserves autoSelectSandbox', async (t) => {
@@ -172,7 +195,7 @@ test('AI orchestrator never falls back to removed local sandbox and preserves au
   t.after(app.close);
 
   // Empty catalog falls back to generic-docker, never the removed 'local'.
-  const emptyShell = plain(app.evaluate(`(()=>{
+  const emptyShell = plain(app.evaluate<{ sandboxProfileId: string; autoSelectSandbox?: boolean }>(`(()=>{
     state.data.sandboxes = [];
     state.workflow = null;
     return shellForAIWorkflow({ id: 'ai-fresh', name: 'Fresh AI LOOP' });
@@ -181,7 +204,7 @@ test('AI orchestrator never falls back to removed local sandbox and preserves au
   assert.equal(!!emptyShell.autoSelectSandbox, false);
 
   // Project sandbox is preferred when available.
-  const projectShell = plain(app.evaluate(`(()=>{
+  const projectShell = plain(app.evaluate<{ sandboxProfileId: string }>(`(()=>{
     state.data.sandboxes = [
       { id: 'generic-docker', name: 'Docker', shared: true, driver: 'docker' },
       { id: 'proj-native', name: 'Project Native', projectId: 'project-1', driver: 'native' }
@@ -198,7 +221,7 @@ test('AI orchestrator never falls back to removed local sandbox and preserves au
     state.workflowDirty = false;
     renderAll();
   `);
-  app.document.querySelector('#openAIOrchestrator')?.click();
+  app.document.querySelector<HTMLElement>('#openAIOrchestrator')?.click();
   const { send } = bridge(app);
   await send({ type: 'agentflow-sop-designer-begin', requestId: 'auto-1' });
   assert.equal(app.evaluate('state.workflow.autoSelectSandbox'), true);
@@ -212,7 +235,7 @@ test('AI orchestrator never falls back to removed local sandbox and preserves au
   assert.equal(app.evaluate('state.workflow.sandboxProfileId'), '');
 
   // mergeAIEdit preserves base sandboxProfileId when incoming omits it.
-  const mergedFixed = plain(app.evaluate(`mergeAIEdit(
+  const mergedFixed = plain(app.evaluate<{ sandboxProfileId: string; autoSelectSandbox?: boolean }>(`mergeAIEdit(
     { id: 'wf-1', name: 'Old', sandboxProfileId: 'proj-native', nodes: [{ id: 'a', name: 'A', type: 'approval' }], edges: [] },
     { name: 'Edited', nodes: [{ id: 'a', name: 'A', type: 'approval' }], edges: [] }
   )`));
@@ -220,7 +243,7 @@ test('AI orchestrator never falls back to removed local sandbox and preserves au
   assert.equal(!!mergedFixed.autoSelectSandbox, false);
 
   // An explicit sandbox in the AI edit replaces the base's automatic selection.
-  const mergedExplicit = plain(app.evaluate(`mergeAIEdit(
+  const mergedExplicit = plain(app.evaluate<{ sandboxProfileId: string; autoSelectSandbox?: boolean }>(`mergeAIEdit(
     { id: 'wf-2', name: 'Auto', autoSelectSandbox: true, sandboxProfileId: '', nodes: [{ id: 'a', name: 'A', type: 'approval' }], edges: [] },
     { nodes: [{ id: 'a', name: 'A', type: 'approval' }], edges: [], sandboxProfileId: 'proj-native' }
   )`));
@@ -228,7 +251,7 @@ test('AI orchestrator never falls back to removed local sandbox and preserves au
   assert.equal(!!mergedExplicit.autoSelectSandbox, false);
 
   // The shell for a fresh AI LOOP follows an explicit sandbox even when the canvas was automatic.
-  const explicitShell = plain(app.evaluate(`(()=>{
+  const explicitShell = plain(app.evaluate<{ sandboxProfileId: string; autoSelectSandbox?: boolean }>(`(()=>{
     state.workflow = { id: 'ai-explicit', name: 'Auto', autoSelectSandbox: true, sandboxProfileId: '', nodes: [], edges: [] };
     return shellForAIWorkflow({ id: 'ai-explicit', name: 'Explicit', sandboxProfileId: 'proj-native' });
   })()`));

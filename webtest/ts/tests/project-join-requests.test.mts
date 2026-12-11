@@ -1,14 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle, chooseOption } from '../lib/load-app.mjs';
+import { loadApp, settle, chooseOption, type LoadedApp } from '../lib/load-app.mjs';
 
-function deferred() {
-  let resolve;
-  const promise = new Promise(done => { resolve = done; });
+interface ProjectRecord {
+  id: string;
+  key?: string;
+  name?: string;
+  description?: string;
+  defaultRepositoryId?: string;
+  members: Array<{ userId: number; role: string }>;
+  membersVersion: string;
+  [key: string]: unknown;
+}
+
+function deferred<T = unknown>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
 
-async function projectApp(t) {
+async function projectApp(t: test.TestContext): Promise<LoadedApp> {
   const app = await loadApp();
   t.after(app.close);
   app.router.get('/api/project-join-requests', []);
@@ -31,17 +42,18 @@ test('a late member read cannot undo a completed project save', async t => {
   const old = app.evaluate('clone(state.data.projects[0])');
   const read = deferred();
   app.router.get('/api/projects/project-1', () => read.promise);
-  app.router.put('/api/projects', call => ({ ...call.body, membersVersion: 'after-save' }));
+  app.router.put('/api/projects', call => ({ ...(call.body as Record<string, unknown>), membersVersion: 'after-save' }));
   const loading = app.evaluate("refreshProjectJoinMembers('project-1')");
-  const form = app.document.querySelector('#projectAdminForm');
-  chooseOption(form.querySelector('[data-m="role"]'), 'viewer');
-  form.elements.description.value = 'saved description';
-  form.elements.description.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  const form = app.document.querySelector<HTMLFormElement>('#projectAdminForm')!;
+  chooseOption(form.querySelector<HTMLSelectElement>('[data-m="role"]')!, 'viewer');
+  const desc = form.elements.namedItem('description') as HTMLTextAreaElement;
+  desc.value = 'saved description';
+  desc.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   await app.evaluate("saveProjectAdmin({preventDefault(){},currentTarget:document.querySelector('#projectAdminForm')})");
   assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/projects'), 'project settings were saved');
   read.resolve(old);
   await loading;
-  const saved = app.evaluate('state.data.projects[0]');
+  const saved = app.evaluate<ProjectRecord>('state.data.projects[0]');
   assert.equal(saved.description, 'saved description');
   assert.equal(saved.members[0].role, 'viewer');
   assert.equal(saved.membersVersion, 'after-save');
@@ -75,27 +87,28 @@ test('a late member read cannot undo a saved default repository', async t => {
   assert.equal(app.evaluate('state.data.projects[0].defaultRepositoryId'), 'repo-new');
 });
 
-function startProjectSave(app, mode) {
+function startProjectSave(app: LoadedApp, mode: string): Promise<unknown> {
   if (mode === 'default repository') {
-    return app.evaluate("saveProjectDefaultRepository(state.data.projects[0],'repo-new')");
+    return app.evaluate<Promise<unknown>>("saveProjectDefaultRepository(state.data.projects[0],'repo-new')");
   }
   if (mode === 'wizard') {
     app.evaluate("openProjectWizard();projectWizard.projectId='project-1';projectWizardEnter('members');projectWizard.draft.members[0].role='viewer'");
-    return app.evaluate('projectWizardSaveProject()');
+    return app.evaluate<Promise<unknown>>('projectWizardSaveProject()');
   }
-  const form = app.document.querySelector('#projectAdminForm');
-  form.elements.description.value = 'saved description';
-  form.elements.description.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  return app.evaluate("saveProjectAdmin({preventDefault(){},currentTarget:document.querySelector('#projectAdminForm')})");
+  const form = app.document.querySelector<HTMLFormElement>('#projectAdminForm')!;
+  const desc = form.elements.namedItem('description') as HTMLTextAreaElement;
+  desc.value = 'saved description';
+  desc.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  return app.evaluate<Promise<unknown>>("saveProjectAdmin({preventDefault(){},currentTarget:document.querySelector('#projectAdminForm')})");
 }
 
 for (const mode of ['settings', 'default repository', 'wizard']) {
   test(`a late ${mode} response cannot undo an approved member refresh`, async t => {
     const app = await projectApp(t);
     const write = deferred();
-    let written, server, reads = 0;
+    let written!: ProjectRecord, server!: ProjectRecord, reads = 0;
     app.router.put('/api/projects', call => {
-      written = { ...call.body, membersVersion: 'saved-before-approval' };
+      written = { ...(call.body as ProjectRecord), membersVersion: 'saved-before-approval' };
       server = structuredClone(written);
       return write.promise;
     });
@@ -111,7 +124,7 @@ for (const mode of ['settings', 'default repository', 'wizard']) {
     assert.equal(app.evaluate('state.data.projects[0].membersVersion'), 'approved');
     write.resolve(written);
     await saving;
-    const current = app.evaluate('state.data.projects[0]');
+    const current = app.evaluate<ProjectRecord>('state.data.projects[0]');
     assert.deepEqual(JSON.parse(JSON.stringify(current)), server);
     assert.equal(reads, 2, 'conflicting save responses trigger an authoritative read');
     assert.equal(current.members.find(m => m.userId === 3)?.role, 'viewer');
@@ -127,7 +140,7 @@ for (const mode of ['settings', 'default repository', 'wizard']) {
   test(`a late ${mode} response cannot restore an archived project`, async t => {
     const app = await projectApp(t);
     const write = deferred();
-    let written;
+    let written: unknown;
     app.router.put('/api/projects', call => { written = call.body; return write.promise; });
     app.router.delete('/api/projects/project-1', { ok: true });
     const saving = startProjectSave(app, mode);
@@ -143,33 +156,34 @@ for (const mode of ['settings', 'default repository', 'wizard']) {
 test('the wizard members step replaces the roster it loaded, not a newer one', async t => {
   const app = await projectApp(t);
   app.evaluate("openProjectWizard();projectWizard.projectId='project-1';projectWizardEnter('members')");
-  const roster = app.evaluate('clone(state.data.projects[0])');
+  const roster = app.evaluate<ProjectRecord>('clone(state.data.projects[0])');
   const approved = { ...roster, members: [...roster.members, { userId: 3, role: 'member' }], membersVersion: 'after-approval' };
   // Another session approves a join request and a project list refresh installs the new roster,
   // while the wizard step still shows the members it loaded.
   app.evaluate(`storeSavedProject(${JSON.stringify(approved)})`);
   app.router.get('/api/projects/project-1', approved);
-  let written = null;
+  let written: ProjectRecord | null = null;
   app.router.put('/api/projects', call => {
-    written = call.body;
-    return call.body.membersVersion === approved.membersVersion
-      ? { ...call.body, membersVersion: 'replaced' }
+    const body = call.body as ProjectRecord;
+    written = body;
+    return body.membersVersion === approved.membersVersion
+      ? { ...body, membersVersion: 'replaced' }
       : { status: 409, body: { error: '项目成员已变化，请刷新项目后重试' } };
   });
   app.evaluate('projectWizard.draft.members=[]');
   await app.evaluate('projectWizardSaveProject()');
-  assert.equal(written.membersVersion, roster.membersVersion, 'the step submits the token of the roster it edited');
+  assert.equal(written!.membersVersion, roster.membersVersion, 'the step submits the token of the roster it edited');
   assert.equal(app.evaluate('state.data.projects[0].members.some(m=>Number(m.userId)===3)'), true, 'the approved member survives');
   assert.equal(app.evaluate('projectWizard.draft.membersVersion'), approved.membersVersion, 'the step reloads the current roster');
   assert.equal(app.evaluate('projectWizard.draft.members.some(m=>Number(m.userId)===3)'), true);
-  assert.match(app.document.querySelector('#projectWizard [role="alert"]').textContent, /项目成员已经变化/);
+  assert.match(app.document.querySelector('#projectWizard [role="alert"]')!.textContent, /项目成员已经变化/);
 });
 
 test('a failed read after a late save reports the page is out of sync', async t => {
   const app = await projectApp(t);
-  const write = deferred(), roster = app.evaluate('clone(state.data.projects[0])');
-  let written, reads = 0;
-  app.router.put('/api/projects', call => { written = { ...call.body, membersVersion: 'saved' }; return write.promise; });
+  const write = deferred(), roster = app.evaluate<ProjectRecord>('clone(state.data.projects[0])');
+  let written: unknown, reads = 0;
+  app.router.put('/api/projects', call => { written = { ...(call.body as Record<string, unknown>), membersVersion: 'saved' }; return write.promise; });
   app.router.get('/api/projects/project-1', () => ++reads === 1
     ? { ...roster, members: [...roster.members, { userId: 3, role: 'member' }], membersVersion: 'approved' }
     : { status: 503, body: { error: '读取项目失败' } });
@@ -181,17 +195,17 @@ test('a failed read after a late save reports the page is out of sync', async t 
   await saving;
   assert.equal(reads, 2, 'the save response is reconciled through an authoritative read');
   assert.notEqual(app.evaluate('state.data.projects[0].description'), 'saved description', 'the cache never adopted the save snapshot');
-  assert.match(app.document.querySelector('#toastContainer').textContent, /没能同步到最新内容/);
+  assert.match(app.document.querySelector('#toastContainer')!.textContent, /没能同步到最新内容/);
   assert.equal(app.evaluate('state.projectDraft.description'), 'saved description', 'the edit is kept for a retry');
   assert.equal(app.evaluate('projectAdminDirty()'), true);
 });
 
 test('a save waits for the refresh that superseded its own read', async t => {
   const app = await projectApp(t);
-  const write = deferred(), read = deferred(), roster = app.evaluate('clone(state.data.projects[0])');
+  const write = deferred(), read = deferred(), roster = app.evaluate<ProjectRecord>('clone(state.data.projects[0])');
   const unavailable = { status: 503, body: { error: '读取项目失败' } };
-  let written, reads = 0;
-  app.router.put('/api/projects', call => { written = { ...call.body, membersVersion: 'saved' }; return write.promise; });
+  let written: unknown, reads = 0;
+  app.router.put('/api/projects', call => { written = { ...(call.body as Record<string, unknown>), membersVersion: 'saved' }; return write.promise; });
   app.router.get('/api/projects/project-1', () => ++reads === 1 ? read.promise : unavailable);
   app.router.post('/api/project-join-requests/71/approve', { id: 71, projectId: 'project-1', userId: 3, role: 'member', status: 'approved' });
   const saving = startProjectSave(app, 'settings');
@@ -209,7 +223,7 @@ test('a save waits for the refresh that superseded its own read', async t => {
   await approving;
   await saving;
   assert.notEqual(app.evaluate('state.data.projects[0].description'), 'saved description', 'no read installed the save snapshot');
-  assert.match(app.document.querySelector('#toastContainer').textContent, /没能同步到最新内容/);
+  assert.match(app.document.querySelector('#toastContainer')!.textContent, /没能同步到最新内容/);
   assert.equal(app.evaluate('state.projectDraft.description'), 'saved description', 'the edit is kept for a retry');
   assert.equal(app.evaluate('projectAdminDirty()'), true);
 });
@@ -217,9 +231,9 @@ test('a save waits for the refresh that superseded its own read', async t => {
 test('out-of-order settings saves retain the latest server snapshot', async t => {
   const app = await projectApp(t);
   const first = deferred();
-  let written, server, writes = 0;
+  let written: unknown, server!: ProjectRecord, writes = 0;
   app.router.put('/api/projects', call => {
-    server = { ...call.body, membersVersion: `save-${++writes}` };
+    server = { ...(call.body as ProjectRecord), membersVersion: `save-${++writes}` };
     if (writes === 1) { written = server; return first.promise; }
     return server;
   });
@@ -229,7 +243,7 @@ test('out-of-order settings saves retain the latest server snapshot', async t =>
   await app.evaluate("saveProjectDefaultRepository(state.data.projects[0],'repo-new')");
   first.resolve(written);
   await saving;
-  const current = app.evaluate('state.data.projects[0]');
+  const current = app.evaluate<ProjectRecord>('state.data.projects[0]');
   assert.equal(current.defaultRepositoryId, 'repo-new');
   assert.equal(current.membersVersion, 'save-2');
 });
@@ -238,10 +252,10 @@ for (const firstRead of ['delayed', 'failed']) {
   test(`a late save reconciles an approval whose first member read is ${firstRead}`, async t => {
     const app = await projectApp(t);
     const write = deferred(), read = deferred();
-    let written, server, reads = 0;
+    let written: unknown, server!: ProjectRecord, reads = 0;
     app.router.put('/api/projects', call => {
-      written = { ...call.body, membersVersion: 'before-approval' };
-      server = structuredClone(written);
+      written = { ...(call.body as ProjectRecord), membersVersion: 'before-approval' };
+      server = structuredClone(written) as ProjectRecord;
       return write.promise;
     });
     app.router.post('/api/project-join-requests/71/approve', () => {
@@ -271,9 +285,9 @@ for (const archived of [false, true]) {
   test(`a delayed create response respects a project ${archived ? 'archived' : 'refreshed'} before it returns`, async t => {
     const app = await projectApp(t);
     const write = deferred();
-    let written;
+    let written!: ProjectRecord;
     app.router.post('/api/projects', call => {
-      written = { ...call.body, membersVersion: 'created' };
+      written = { ...(call.body as ProjectRecord), membersVersion: 'created' };
       return write.promise;
     });
     app.evaluate("state.data.workflows.push({id:'generic-backend-delivery',name:'Generic',generic:true});openProjectWizard();projectWizard.draft.name='Created Race'");
@@ -289,18 +303,20 @@ for (const archived of [false, true]) {
     }
     write.resolve(written);
     await creating;
-    const current = app.evaluate(`state.data.projects.find(p=>p.id===${JSON.stringify(written.id)})`);
+    const current = app.evaluate<ProjectRecord | undefined>(`state.data.projects.find(p=>p.id===${JSON.stringify(written.id)})`);
     if (archived) assert.equal(current, undefined);
-    else assert.equal(current.membersVersion, 'approved');
+    else assert.equal(current!.membersVersion, 'approved');
   });
 }
 
-for (const action of ['approve', 'reject', 'withdraw', 'apply']) {
+const joinActions = ['approve', 'reject', 'withdraw', 'apply'] as const;
+for (const action of joinActions) {
   test(`a stale join list cannot undo a successful ${action}`, async t => {
     const app = await projectApp(t);
     const pending = { id: 71, projectId: 'project-1', userId: 3, role: 'member', status: 'pending' };
-    const updated = { ...pending, status: { approve: 'approved', reject: 'rejected', withdraw: 'withdrawn', apply: 'pending' }[action] };
-    const roster = app.evaluate('clone(state.data.projects[0])');
+    const statusMap: Record<typeof action, string> = { approve: 'approved', reject: 'rejected', withdraw: 'withdrawn', apply: 'pending' };
+    const updated = { ...pending, status: statusMap[action] };
+    const roster = app.evaluate<ProjectRecord>('clone(state.data.projects[0])');
     app.router.get('/api/projects/project-1', { ...roster, members: [...roster.members, { userId: 3, role: 'member' }], membersVersion: 'approved' });
     app.router.post(action === 'apply' ? '/api/projects/project-1/join-requests' : `/api/project-join-requests/71/${action}`, updated);
     app.evaluate(`state.projectJoinRequests=${JSON.stringify(action === 'apply' ? [] : [pending])}`);
@@ -380,7 +396,7 @@ test('an approved join loads the new project repositories, LOOPs and requirement
   assert.deepEqual(app.evaluate('state.data.workflows.map(w=>w.id)'), ['wf-2']);
   assert.deepEqual(app.evaluate('state.data.scheduleJobs.map(j=>j.id)'), ['job-2']);
   assert.deepEqual(app.evaluate('state.data.issues.map(i=>i.id)'), ['issue-2']);
-  assert.ok([...app.document.querySelectorAll('#projectSwitcher option')].some(o => o.value === 'project-2'));
+  assert.ok([...app.document.querySelectorAll<HTMLOptionElement>('#projectSwitcher option')].some(o => o.value === 'project-2'));
 });
 
 test('an old approval for a project the applicant was removed from does not reload the shell', async t => {

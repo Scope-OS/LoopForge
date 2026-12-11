@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
 const base = {
   summary: { totalRuns: 3, succeededRuns: 1, failedRuns: 1, qualityRuns: 2, successRate: 50,
@@ -21,7 +21,7 @@ const deliveries = [
   { issueId: 'legacy-issue', source: 'local', title: 'old row', workflowName: 'Fix', runStatus: 'failed', runCount: 1 },
 ];
 
-function setup(app, analytics) {
+function setup(app: LoadedApp, analytics: Record<string, unknown>): void {
   app.evaluate(`
     state.currentUser={id:7,loginName:'alice',isGuest:false,isPlatformAdmin:true};
     state.data.users=[state.currentUser];
@@ -30,7 +30,7 @@ function setup(app, analytics) {
     state.analytics=${JSON.stringify(analytics)};state.obsAnalyticsFull=true;state.obsDeliveryFilter='all';
   `);
 }
-const firstCells = app => [...app.document.querySelectorAll('#obsBody tr[data-edit-issue]')].map(r => r.querySelector('td').textContent.trim());
+const firstCells = (app: LoadedApp): string[] => [...app.document.querySelectorAll('#obsBody tr[data-edit-issue]')].map(r => r.querySelector('td')!.textContent.trim());
 
 test('delivery detail, CSV and HTML report show platform requirements by project key, not internal ID', async t => {
   const app = await loadApp(); t.after(app.close);
@@ -43,10 +43,10 @@ test('delivery detail, CSV and HTML report show platform requirements by project
   assert.match(cells[2], /1020001$/, 'TAPD keeps the TAPD ID');
   assert.match(cells[3], /legacy-issue$/, 'rows without a number fall back to the internal ID');
   assert.doesNotMatch(cells[0], /issue-1795853187153192960/);
-  const csv = app.evaluate(`obsCsvContent(obsDeliveryTableDef(true).tables)`);
+  const csv = app.evaluate<string>(`obsCsvContent(obsDeliveryTableDef(true).tables)`);
   assert.match(csv, /ATL-3/);
   assert.doesNotMatch(csv, /issue-1795853187153192960/);
-  const report = app.evaluate(`buildObsReportHTML()`);
+  const report = app.evaluate<string>(`buildObsReportHTML()`);
   assert.match(report, /ATL-3/);
   assert.doesNotMatch(report, /issue-1795853187153192960/);
 });
@@ -57,7 +57,7 @@ test('overview cost card keeps the recognised amount when only some runs are unp
   const cost = () => app.document.querySelector('[data-obs-stat="cost"] .num')?.textContent;
   app.evaluate(`state.obsTab='overview';renderObservability()`); await settle(3);
   assert.equal(cost(), '¥2.13（部分未识别）');
-  assert.match(app.evaluate(`buildObsReportHTML()`), /¥2\.13（部分未识别）/, 'card and exported report agree');
+  assert.match(app.evaluate<string>(`buildObsReportHTML()`), /¥2\.13（部分未识别）/, 'card and exported report agree');
   app.evaluate(`state.analytics.summary.totalCostCny=0;renderObservability()`); await settle(3);
   assert.equal(cost(), '未识别', 'nothing recognised is still shown as unknown');
   app.evaluate(`state.analytics.summary.totalCostCny=1.5;state.analytics.summary.costUnknownRuns=0;renderObservability()`); await settle(3);
@@ -66,7 +66,7 @@ test('overview cost card keeps the recognised amount when only some runs are unp
   assert.equal(app.evaluate(`obsDashboardCostText({cost:0,costKnown:false})`), 'Unknown');
   app.evaluate(`state.analytics.summary={};renderObservability()`); await settle(3);
   assert.equal(cost(), '—');
-  assert.match(app.document.querySelector('[data-obs-stat="cost"]').textContent, /No cost samples in this scope/);
+  assert.match(app.document.querySelector('[data-obs-stat="cost"]')!.textContent, /No cost samples in this scope/);
 });
 
 test('cost card formats sub-cent amounts exactly like costLabel and the exported report', async t => {
@@ -75,7 +75,7 @@ test('cost card formats sub-cent amounts exactly like costLabel and the exported
   const cost = () => app.document.querySelector('[data-obs-stat="cost"] .num')?.textContent;
   app.evaluate(`state.obsTab='overview';renderObservability()`); await settle(3);
   assert.equal(cost(), '¥0.00400（部分未识别）', 'a partly priced ¥0.004 must not read as ¥0.00');
-  assert.match(app.evaluate(`buildObsReportHTML()`), /¥0\.00400（部分未识别）/);
+  assert.match(app.evaluate<string>(`buildObsReportHTML()`), /¥0\.00400（部分未识别）/);
   app.evaluate(`state.analytics.summary.costUnknownRuns=0;renderObservability()`); await settle(3);
   assert.equal(cost(), '¥0.00400');
 });
@@ -91,12 +91,12 @@ test('day / week / month views count in-progress runs whose finishedAt is the ze
     { runId: 'r-run', status: 'running', createdAt: '2026-11-28T09:13:08Z', finishedAt: zero, tokens: 4000, costCny: 3.19, costKnown: false },
     { runId: 'r-fail', status: 'failed', createdAt: '2026-11-28T09:12:23Z', finishedAt: '2026-11-28T09:12:26Z', tokens: 0, costCny: 0, costKnown: true },
   ];
-  const trend = g => [{ date: g, runs: 3, tokens: 8000, costCny: 6.37, costUnknownRuns: 2 }];
+  const trend = (g: string) => [{ date: g, runs: 3, tokens: 8000, costCny: 6.37, costUnknownRuns: 2 }];
   setup(app, { ...base, summary: { ...base.summary, totalRuns: 3, totalCostCny: 6.37, costUnknownRuns: 2 }, runTraces, deliveries: [] });
   const cost = () => app.document.querySelector('[data-obs-stat="cost"] .num')?.textContent;
   for (const [grain, key] of [['day', '2026-11-28'], ['week', '2026-W48'], ['month', '2026-11']]) {
     app.evaluate(`state.analytics.trend=${JSON.stringify(trend(key))};state.obsTrendGrain='${grain}';state.obsPeriodKey='${key}';state.obsTab='overview';renderObservability()`); await settle(3);
-    const view = app.evaluate(`(()=>{const v=obsScopedView();return {n:v.traces.length,active:v.active,cost:Math.round(v.cost*100)/100}})()`);
+    const view = app.evaluate<{ n: number; active: number; cost: number }>(`(()=>{const v=obsScopedView();return {n:v.traces.length,active:v.active,cost:Math.round(v.cost*100)/100}})()`);
     assert.deepEqual({ ...view }, { n: 3, active: 2, cost: 6.37 }, `${grain} view keeps the in-progress runs`);
     assert.equal(cost(), '¥6.37（部分未识别）', `${grain} card matches the all-time card`);
   }

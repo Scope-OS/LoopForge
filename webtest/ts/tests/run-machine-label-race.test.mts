@@ -6,10 +6,10 @@ for (const entry of ['showRunDetail', 'selectRun']) {
   test(`${entry} ignores machine metadata after switching runs`, async (t) => {
     const app = await loadApp();
     t.after(app.close);
-    const base = app.evaluate('structuredClone(state.data.runs[0])');
+    const base = app.evaluate<Record<string, unknown>>('structuredClone(state.data.runs[0])');
     const first = { ...base, status: 'succeeded', executionContext: { executionMode: 'runner', executionRunnerId: 'runner-first' } };
     const second = { ...base, id: 'run-2', status: 'succeeded', executionContext: {} };
-    let release;
+    let release!: (value: unknown) => void;
     app.router.get('/api/runs/run-1', first);
     app.router.get('/api/runs/run-2', second);
     app.router.get('/api/runners?mine=1', () => new Promise((resolve) => { release = resolve; }));
@@ -22,6 +22,6 @@ for (const entry of ['showRunDetail', 'selectRun']) {
     await settle(4);
     assert.equal(app.evaluate('state.activeRun.id'), 'run-2');
     assert.equal(app.evaluate('state.runners.length'), 0);
-    assert.doesNotMatch(app.document.querySelector('#runsDetailSection').textContent, /Stale machine/);
+    assert.doesNotMatch(app.document.querySelector('#runsDetailSection')!.textContent, /Stale machine/);
   });
 }

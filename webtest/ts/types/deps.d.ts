@@ -33,6 +33,7 @@ declare module 'jsdom' {
     HTMLCanvasElement: typeof HTMLCanvasElement;
     DOMException: typeof DOMException;
     DOMParser: typeof DOMParser;
+    Option: typeof Option;
     Node: typeof Node;
     isSecureContext: boolean;
     close(): void;

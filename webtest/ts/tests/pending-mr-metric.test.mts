@@ -5,7 +5,7 @@ import { loadApp } from '../lib/load-app.mjs';
 test('project header counts pending MRs instead of artifacts and filters by them', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = await app.evaluate(`(() => {
+  const result = await app.evaluate<{ counts: number[]; metrics: string; filtered: string[] }>(`(() => {
     state.data.projects=[{id:'project-1',key:'AF',name:'AgentFlow'}];
     state.data.repositories=[];
     state.data.issues=[

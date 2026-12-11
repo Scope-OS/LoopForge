@@ -18,15 +18,15 @@ test('revision history diffs and restores workflows and imports MCP JSON', async
     ...app.evaluate(`structuredClone(state.workflow)`), name: 'Previous flow',
   });
   await app.evaluate(`openRevisionHistory('workflow',state.workflow.id,state.workflow.name)`);
-  assert.match(app.document.querySelector('[data-rev="rev-draft"]').textContent, /草稿 · #1/);
-  assert.doesNotMatch(app.document.querySelector('[data-rev="rev-draft"]').textContent, /v4/);
-  assert.match(app.document.querySelector('[data-rev="rev-archived"]').textContent, /已归档 · #1/);
-  assert.doesNotMatch(app.document.querySelector('[data-rev="rev-archived"]').textContent, /草稿|v4/);
-  app.document.querySelector('[data-rev="rev-1"]').click();
-  assert.match(app.document.querySelector('#revisionDiff').textContent, /Previous flow/);
+  assert.match(app.document.querySelector('[data-rev="rev-draft"]')!.textContent, /草稿 · #1/);
+  assert.doesNotMatch(app.document.querySelector('[data-rev="rev-draft"]')!.textContent, /v4/);
+  assert.match(app.document.querySelector('[data-rev="rev-archived"]')!.textContent, /已归档 · #1/);
+  assert.doesNotMatch(app.document.querySelector('[data-rev="rev-archived"]')!.textContent, /草稿|v4/);
+  app.document.querySelector<HTMLElement>('[data-rev="rev-1"]')!.click();
+  assert.match(app.document.querySelector('#revisionDiff')!.textContent, /Previous flow/);
   const restore = app.evaluate(`restoreSelectedRevision()`);
   await settle();
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await restore;
   assert.equal(app.evaluate(`state.workflow.name`), 'Previous flow');
   app.evaluate(`closeRevisionHistory()`);
@@ -42,7 +42,7 @@ test('revision history diffs and restores workflows and imports MCP JSON', async
 test('flow history merges edits and supports undo, redo, clear, and workflow rebinding', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`
+  const result = app.evaluate<{ canUndo: boolean; undone: boolean; empty: number; restored: number; afterClear: boolean; version: unknown }>(`
     (() => {
       state.workflow={id:'history-a',nodes:[],edges:[]};flowHistory.clear();
       flowHistory.record({merge:'typing'});state.workflow.nodes.push({id:'a',position:{x:0,y:0}});
@@ -71,23 +71,29 @@ test('issue bulk selection synchronizes filters, page checkboxes, clear and fail
     state.issueSelection=new Set();state.issueView='table';setIssueSelectionMode(true);
     renderIssues();
   `);
-  const first = app.document.querySelector('[data-issue-select="bulk-1"]');
+  const first = app.document.querySelector<HTMLInputElement>('[data-issue-select="bulk-1"]')!;
   first.checked = true;
   first.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  const all = app.document.querySelector('[data-issue-select-page]');
+  const all = app.document.querySelector<HTMLInputElement>('[data-issue-select-page]')!;
   all.checked = true;
   all.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  assert.ok(app.evaluate(`state.issueSelection.size`) >= 2);
+  assert.ok(app.evaluate<number>(`state.issueSelection.size`) >= 2);
   app.evaluate(`
     state.issueBulkDeleteResult={deleted:1,failures:[{id:'bulk-2',title:'Delete two',message:'conflict'}]};
     renderIssueBulkActions(filteredIssues());
   `);
-  assert.match(app.document.querySelector('#issueBulkActions').textContent, /conflict|未删除/);
-  app.document.querySelector('[data-issue-clear-selection]').click();
+  assert.match(app.document.querySelector('#issueBulkActions')!.textContent, /conflict|未删除/);
+  app.document.querySelector<HTMLElement>('[data-issue-clear-selection]')!.click();
   assert.equal(app.evaluate(`state.issueSelection.size`), 0);
-  app.document.querySelector('[data-issue-cancel-selection]').click();
+  app.document.querySelector<HTMLElement>('[data-issue-cancel-selection]')!.click();
   assert.equal(app.evaluate(`state.issueSelectionMode`), false);
 });
+
+interface NotificationTestWindow {
+  __bindings: unknown[];
+  __notifyHost: HTMLElement;
+  __sopBindings: unknown[];
+}
 
 test('notification editors load bots, add bindings, choose presets, insert variables, preview, and remove', async (t) => {
   const app = await loadApp();
@@ -98,31 +104,32 @@ test('notification editors load bots, add bindings, choose presets, insert varia
   app.router.post('/api/notification-preview', { content: '### Preview\nGenerated successfully' });
   const host = app.document.createElement('div');
   app.document.body.append(host);
-  const bindings = [];
-  app.window.__bindings = bindings;
-  app.window.__notifyHost = host;
+  const bindings: unknown[] = [];
+  const win = app.window as unknown as NotificationTestWindow;
+  win.__bindings = bindings;
+  win.__notifyHost = host;
   app.evaluate(`mountNotificationEditor(__notifyHost,__bindings,{projectId:'project-1',sourceType:'run',kind:'workflow'},()=>{})`);
   await settle(8);
-  host.querySelector('[data-notification-add]').click();
+  host.querySelector<HTMLElement>('[data-notification-add]')!.click();
   await settle(2);
-  host.querySelector('[data-notification-preset="complete"]').click();
+  host.querySelector<HTMLElement>('[data-notification-preset="complete"]')!.click();
   await settle(2);
-  host.querySelector('[data-notification-variable="project"]')?.click();
-  const mode = host.querySelector('[data-notification-mode]');
+  host.querySelector<HTMLElement>('[data-notification-variable="project"]')?.click();
+  const mode = host.querySelector<HTMLSelectElement>('[data-notification-mode]')!;
   mode.value = 'ai';
   mode.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(2);
-  host.querySelector('[data-notification-remove]').click();
+  host.querySelector<HTMLElement>('[data-notification-remove]')!.click();
   assert.equal(bindings.length, 0);
 
   const sopBindings = [{ botId: 'bot-1', events: ['succeeded'], scope: 'run', contentMode: 'ai', template: '' }];
-  app.window.__sopBindings = sopBindings;
+  win.__sopBindings = sopBindings;
   app.evaluate(`mountSOPNotificationEditor(__notifyHost,__sopBindings,{projectId:'project-1'},()=>{})`);
-  const details = host.querySelector('[data-sop-notification-custom]');
+  const details = host.querySelector<HTMLDetailsElement>('[data-sop-notification-custom]')!;
   details.open = true;
   details.dispatchEvent(new app.window.Event('toggle'));
-  host.querySelector('[data-sop-notification-recommended]').click();
-  host.querySelector('[data-sop-notification-field="project"]')?.click();
+  host.querySelector<HTMLElement>('[data-sop-notification-recommended]')!.click();
+  host.querySelector<HTMLElement>('[data-sop-notification-field="project"]')?.click();
   await new Promise((resolve) => setTimeout(resolve, 300));
   await settle(4);
   assert.match(host.textContent, /Generated successfully|完成汇报/);
@@ -138,45 +145,46 @@ test('a WeCom group webhook notification chooses who to remind', async (t) => {
   app.router.post('/api/notification-preview', { content: 'preview' });
   const host = app.document.createElement('div');
   app.document.body.append(host);
-  const bindings = [{ botId: 'bot-1', events: ['succeeded', 'failed'], template: '', scope: 'node', contentMode: 'template' }];
-  app.window.__bindings = bindings;
-  app.window.__notifyHost = host;
+  const bindings: unknown[] = [{ botId: 'bot-1', events: ['succeeded', 'failed'], template: '', scope: 'node', contentMode: 'template' }];
+  const win = app.window as unknown as NotificationTestWindow;
+  win.__bindings = bindings;
+  win.__notifyHost = host;
   app.evaluate(`nodeBotCache.clear();mountNotificationEditor(__notifyHost,__bindings,{projectId:'project-1',sourceType:'schedule_job'},()=>{})`);
   await settle(8);
   assert.equal(host.querySelector('[data-notification-mentions]'), null);
 
-  const bot = host.querySelector('[data-notification-bot]');
+  const bot = host.querySelector<HTMLSelectElement>('[data-notification-bot]')!;
   bot.value = 'bot-wh';
   bot.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
-  const box = host.querySelector('[data-notification-mentions]');
+  const box = host.querySelector('[data-notification-mentions]')!;
   assert.match(box.textContent, /通讯录/);
-  box.querySelector('[data-mention-user-ids]').value = 'lisi\nwangwu、lisi';
-  box.querySelector('[data-mention-mobiles]').value = '13800000000';
-  box.querySelector('[data-mention-user-ids]').dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.deepEqual(JSON.parse(app.evaluate(`JSON.stringify(notificationPayload(__bindings)[0].mentions)`)),
+  box.querySelector<HTMLTextAreaElement>('[data-mention-user-ids]')!.value = 'lisi\nwangwu、lisi';
+  box.querySelector<HTMLTextAreaElement>('[data-mention-mobiles]')!.value = '13800000000';
+  box.querySelector<HTMLTextAreaElement>('[data-mention-user-ids]')!.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  assert.deepEqual(JSON.parse(app.evaluate<string>(`JSON.stringify(notificationPayload(__bindings)[0].mentions)`)),
     { userIds: ['lisi', 'wangwu', 'lisi'], mobiles: ['13800000000'], all: false });
 
-  box.querySelector('[data-mention-user-ids]').value = '';
-  box.querySelector('[data-mention-mobiles]').value = '';
-  box.querySelector('[data-mention-mobiles]').dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  box.querySelector<HTMLTextAreaElement>('[data-mention-user-ids]')!.value = '';
+  box.querySelector<HTMLTextAreaElement>('[data-mention-mobiles]')!.value = '';
+  box.querySelector<HTMLTextAreaElement>('[data-mention-mobiles]')!.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   assert.equal(app.evaluate(`'mentions' in notificationPayload(__bindings)[0]`), false);
 
-  box.querySelector('[data-mention-all]').checked = true;
-  box.querySelector('[data-mention-all]').dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  box.querySelector<HTMLInputElement>('[data-mention-all]')!.checked = true;
+  box.querySelector<HTMLInputElement>('[data-mention-all]')!.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   assert.equal(app.evaluate(`__bindings[0].mentions.all`), true);
-  host.querySelector('[data-notification-bot]').value = 'bot-1';
-  host.querySelector('[data-notification-bot]').dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  host.querySelector<HTMLSelectElement>('[data-notification-bot]')!.value = 'bot-1';
+  host.querySelector<HTMLSelectElement>('[data-notification-bot]')!.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
   assert.equal(app.evaluate(`'mentions' in __bindings[0]`), false);
 
   const sopBindings = [{ botId: 'bot-wh', events: ['succeeded'], scope: 'run', contentMode: 'ai', template: '', mentions: { userIds: ['lisi'], mobiles: [], all: false } }];
-  app.window.__sopBindings = sopBindings;
+  win.__sopBindings = sopBindings;
   app.evaluate(`mountSOPNotificationEditor(__notifyHost,__sopBindings,{projectId:'project-1'},()=>{})`);
-  assert.equal(host.querySelector('[data-mention-user-ids]').value, 'lisi');
-  host.querySelector('[data-mention-user-ids]').value = 'lisi\nzhaoliu';
-  host.querySelector('[data-mention-user-ids]').dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.deepEqual(JSON.parse(app.evaluate(`JSON.stringify(__sopBindings[0].mentions.userIds)`)), ['lisi', 'zhaoliu']);
+  assert.equal(host.querySelector<HTMLTextAreaElement>('[data-mention-user-ids]')!.value, 'lisi');
+  host.querySelector<HTMLTextAreaElement>('[data-mention-user-ids]')!.value = 'lisi\nzhaoliu';
+  host.querySelector<HTMLTextAreaElement>('[data-mention-user-ids]')!.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  assert.deepEqual(JSON.parse(app.evaluate<string>(`JSON.stringify(__sopBindings[0].mentions.userIds)`)), ['lisi', 'zhaoliu']);
 });
 
 test('a step can remind its own members when the LOOP notifies through a WeCom group webhook', async (t) => {
@@ -194,11 +202,11 @@ test('a step can remind its own members when the LOOP notifies through a WeCom g
   await settle(8);
   const pane = () => app.document.querySelector('#properties [data-fold="nodeMentions"]');
   assert.ok(pane(), 'the step shows its own member fields');
-  assert.match(pane().textContent, /沿用 LOOP：zhangsan/);
-  const ids = pane().querySelector('[data-mention-user-ids]');
+  assert.match(pane()!.textContent, /沿用 LOOP：zhangsan/);
+  const ids = pane()!.querySelector<HTMLTextAreaElement>('[data-mention-user-ids]')!;
   ids.value = 'lisi';
   ids.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.deepEqual(JSON.parse(app.evaluate(`JSON.stringify(state.workflow.nodes[0].notificationMentions)`)), { userIds: ['lisi'], mobiles: [], all: false });
+  assert.deepEqual(JSON.parse(app.evaluate<string>(`JSON.stringify(state.workflow.nodes[0].notificationMentions)`)), { userIds: ['lisi'], mobiles: [], all: false });
   assert.equal(app.evaluate(`'notificationMentions' in state.workflow.nodes[1]`), false);
   assert.equal(app.evaluate(`state.workflowDirty`), true);
 
@@ -226,22 +234,22 @@ test('issue bulk delete confirms, deletes each issue, and keeps failures selecte
   app.evaluate(seed);
   await app.evaluate(`deleteSelectedIssues()`);
 
-  const page = app.document.querySelector('[data-issue-select-page]');
+  const page = app.document.querySelector<HTMLInputElement>('[data-issue-select-page]')!;
   page.checked = true;
   page.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   assert.equal(app.evaluate(`state.issueSelection.size`), 2);
 
   const cancelled = app.evaluate(`deleteSelectedIssues()`);
   await settle(2);
-  app.document.querySelector('#confirmCancelBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmCancelBtn')!.click();
   await cancelled;
   assert.equal(app.evaluate(`state.issueSelection.size`), 2);
   assert.equal(app.router.calls.filter((c) => c.method === 'DELETE').length, 0);
 
   const done = app.evaluate(`deleteSelectedIssues()`);
   await settle(2);
-  assert.match(app.document.querySelector('#issueBulkActions').textContent, /等待确认/);
-  app.document.querySelector('#confirmOkBtn').click();
+  assert.match(app.document.querySelector('#issueBulkActions')!.textContent, /等待确认/);
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await done;
   await settle(4);
   assert.deepEqual(app.router.calls.filter((c) => c.method === 'DELETE').map((c) => c.path),

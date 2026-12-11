@@ -12,8 +12,8 @@ for (const scenario of [
     const app = await loadApp();
     t.after(app.close);
     const run = {
-      ...app.evaluate('structuredClone(state.data.runs[0])'), status: 'succeeded',
-      workflowSnapshot: {...app.evaluate('structuredClone(state.data.workflows[0])'), sandboxProfileId:'runner-test-sandbox'},
+      ...app.evaluate<Record<string, unknown>>('structuredClone(state.data.runs[0])'), status: 'succeeded',
+      workflowSnapshot: {...app.evaluate<{ id: string; name: string; [key: string]: unknown }>('structuredClone(state.data.workflows[0])'), sandboxProfileId:'runner-test-sandbox'},
       executionContext: { executionMode: 'runner', executionRunnerId: 'runner-personal', executionPool: scenario.pool },
     };
     const { id, name } = run.workflowSnapshot;
@@ -23,8 +23,8 @@ for (const scenario of [
     app.evaluate(`state.runners=[];state.data.runs=[${JSON.stringify(summary)}];${entry}('run-1')`);
     await settle(8);
     assert.ok(app.router.calls.some((call) => call.path === '/api/runners' && call.search === '?mine=1'));
-    assert.ok(app.evaluate('runExecutionChipHTML(state.activeRun)').includes(scenario.html || scenario.label));
-    assert.equal(app.document.querySelector('#runsDetailSection [data-run-execution-chip]').textContent, `${scenario.label} · 沙箱 runner-test-sandbox`);
+    assert.ok(app.evaluate<string>('runExecutionChipHTML(state.activeRun)').includes(scenario.html || scenario.label));
+    assert.equal(app.document.querySelector('#runsDetailSection [data-run-execution-chip]')!.textContent, `${scenario.label} · 沙箱 runner-test-sandbox`);
     assert.equal(app.router.calls.filter((call) => call.path === '/api/runners/bind-codes').length, 0,
       'viewing a run must not create a binding code');
   });
@@ -34,7 +34,7 @@ for (const scenario of [
 test('non-runner run detail does not fetch machines', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const run = { ...app.evaluate('structuredClone(state.data.runs[0])'), status: 'succeeded', executionContext: {} };
+  const run = { ...app.evaluate<Record<string, unknown>>('structuredClone(state.data.runs[0])'), status: 'succeeded', executionContext: {} };
   app.router.get('/api/runs/run-1', run);
   const before = app.router.calls.filter((call) => call.path === '/api/runners').length;
   app.evaluate(`state.data.runs=[${JSON.stringify(run)}];showRunDetail('run-1')`);

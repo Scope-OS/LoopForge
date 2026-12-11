@@ -11,15 +11,15 @@ test('current-project shortcut reveals read-only permissions and separates direc
     state.data.issues=[];state.data.runs=[{id:'run-direct',executionContext:{projectId:'project-1'}}];
     renderProjectAdmin();
   }`);
-  app.document.querySelector('#currentProjectSettings').click();
-  const head = app.document.querySelector('#projectAdminHead');
+  app.document.querySelector<HTMLElement>('#currentProjectSettings')!.click();
+  const head = app.document.querySelector('#projectAdminHead')!;
   assert.match(head.textContent, /项目配置只读/);
   assert.match(head.textContent, /0 个需求.*1 次 LOOP 运行/);
   assert.match(head.textContent, /平台需求和已同步的 Issue/);
-  assert.equal(head.querySelector('[data-project-metric="issues"]').getAttribute('href'), '?projectId=project-1#/issues');
-  assert.equal(head.querySelector('[data-project-metric="runs"]').getAttribute('href'), '?projectId=project-1#/runs');
-  assert.equal(app.document.querySelector('#projectAdminForm [name="name"]').disabled, true);
-  assert.equal(app.document.querySelector('[data-pa-ident-edit]').hidden, true);
+  assert.equal(head.querySelector('[data-project-metric="issues"]')!.getAttribute('href'), '?projectId=project-1#/issues');
+  assert.equal(head.querySelector('[data-project-metric="runs"]')!.getAttribute('href'), '?projectId=project-1#/runs');
+  assert.equal(app.document.querySelector<HTMLInputElement>('#projectAdminForm [name="name"]')!.disabled, true);
+  assert.equal(app.document.querySelector<HTMLElement>('[data-pa-ident-edit]')!.hidden, true);
   assert.equal(app.evaluate(`projectAdminDirty()`), false);
 });
 
@@ -27,7 +27,14 @@ test('project identity, filtering, payload validation, and project form behavior
   const app = await loadApp();
   t.after(app.close);
   app.router.put('/api/projects', (call) => call.body);
-  const values = app.evaluate(`({
+  const values = app.evaluate<{
+    identity: { id: string; key: string };
+    chinese: { id: string; key: string };
+    route: { id: string; tab: string };
+    hash: string;
+    people: number[];
+    filtered: string[];
+  }>(`({
     identity:generateProjectIdentity('Web Console',[{id:'web-console',key:'WC'}],'seed'),
     chinese:generateProjectIdentity('控制台',[],'a1b2'),
     route:parseProjectAdminRoute('#/projects/project%201/members'),
@@ -51,15 +58,24 @@ test('project identity, filtering, payload validation, and project form behavior
     state.projectAdminDetailId='new';state.projectAdminTab='basic';state.projectDraft=null;
     renderProjectDetail({force:true});
   `);
-  const form = app.document.querySelector('#projectAdminForm');
-  form.elements.name.value = 'Payments API';
-  form.elements.name.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.equal(form.elements.id.value, 'payments-api');
-  assert.equal(form.elements.key.value, 'PA');
-  form.querySelector('[data-pa-color="#10b981"]').click();
+  const form = app.document.querySelector<HTMLFormElement>('#projectAdminForm')!;
+  const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+  field('name').value = 'Payments API';
+  field('name').dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  assert.equal(field('id').value, 'payments-api');
+  assert.equal(field('key').value, 'PA');
+  form.querySelector<HTMLElement>('[data-pa-color="#10b981"]')!.click();
   assert.equal(app.evaluate(`state.projectDraft.color`), '#10b981');
   assert.equal(app.evaluate(`setProjectAdminTab('repos')`), false);
-  const payloadResult = app.evaluate(`
+  const payloadResult = app.evaluate<{
+    payload: { name: string; key: string; members: unknown[] };
+    valid: unknown;
+    duplicate: { message: string };
+    slash: { field: string; message: string };
+    long: { message: string };
+    legacy: unknown;
+    longName: string;
+  }>(`
     (() => {
       state.data.repositories=[{id:'repo-x',projectId:'payments-api'}];
       const payload=buildProjectPayload({id:'payments-api',name:' Payments ',key:'pay',ownerId:1,
@@ -93,16 +109,17 @@ test('project identity, filtering, payload validation, and project form behavior
     state.projectAdminDetailId='project-1';state.projectAdminTab='basic';
     renderProjectDetail({force:true});
   `);
-  const edit = app.document.querySelector('#projectAdminForm');
-  edit.querySelector('[data-pa-ident-edit]').click();
+  const edit = app.document.querySelector<HTMLFormElement>('#projectAdminForm')!;
+  edit.querySelector<HTMLElement>('[data-pa-ident-edit]')!.click();
   assert.equal(app.evaluate(`state.projectIdentCustom`), true);
-  edit.querySelector('[data-pa-ident-collapse]').click();
-  edit.elements.description.value = 'Updated project scope';
-  edit.elements.description.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  edit.querySelector<HTMLElement>('[data-pa-ident-collapse]')!.click();
+  const editDesc = edit.elements.namedItem('description') as HTMLTextAreaElement;
+  editDesc.value = 'Updated project scope';
+  editDesc.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   edit.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  const update = app.router.calls.find(c => c.method === 'PUT' && c.path === '/api/projects');
-  assert.equal(update.body.description, 'Updated project scope');
+  const update = app.router.calls.find(c => c.method === 'PUT' && c.path === '/api/projects')!;
+  assert.equal((update.body as { description: string }).description, 'Updated project scope');
   assert.equal(app.evaluate(`state.data.projects[0].description`), 'Updated project scope');
 });
 
@@ -115,22 +132,23 @@ test('switching the active project retargets the open settings form and its acti
     switchView('projects');
     openProjectAdminDetail('project-1','members');
   `);
-  const form = app.document.querySelector('#projectAdminForm');
+  const form = app.document.querySelector<HTMLFormElement>('#projectAdminForm')!;
   assert.equal(await app.evaluate("selectProject('second')"), true);
   assert.equal(app.window.location.hash, '#/projects/second/members');
   assert.equal(form.dataset.projectFor, 'second');
-  assert.equal(form.querySelector('[data-project-delete]').dataset.projectDelete, 'second');
+  assert.equal(form.querySelector<HTMLElement>('[data-project-delete]')!.dataset.projectDelete, 'second');
 
-  form.elements.description.value = 'Unsaved description';
-  form.elements.description.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  const desc = form.elements.namedItem('description') as HTMLTextAreaElement;
+  desc.value = 'Unsaved description';
+  desc.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   app.evaluate('afConfirm=async()=>false');
   assert.equal(await app.evaluate("selectProject('project-1')"), false);
   assert.equal(app.evaluate('state.projectFilter'), 'second');
-  assert.equal(form.elements.description.value, 'Unsaved description');
+  assert.equal(desc.value, 'Unsaved description');
   app.evaluate('afConfirm=async()=>true');
   assert.equal(await app.evaluate("selectProject('')"), true);
   assert.equal(app.window.location.hash, '#/projects');
-  assert.equal(app.document.querySelector('#projectDetailView').hidden, true);
+  assert.equal(app.document.querySelector<HTMLElement>('#projectDetailView')!.hidden, true);
 });
 
 test('Back after switching the project on the settings page stays consistent', async t => {
@@ -155,7 +173,7 @@ test('Back after switching the project on the settings page stays consistent', a
   const filter = app.evaluate('state.projectFilter');
   assert.equal(filter, 'second', 'the switcher keeps the new project');
   if (detail) assert.equal(detail, 'second', 'an open settings detail always follows the switcher');
-  const route = app.evaluate('parseProjectAdminRoute(location.hash)');
+  const route = app.evaluate<{ id?: string } | null>('parseProjectAdminRoute(location.hash)');
   if (route && route.id) assert.equal(route.id, 'second', 'a projects-route hash always matches the switcher');
   assert.notEqual(detail, 'project-1', 'no stale project-1 detail after Back');
 });
@@ -186,7 +204,7 @@ test('a LOOP link to another project opens that LOOP from the open settings page
 test('repository drawer detects Git SSH URLs and persists a default repository', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  app.router.post('/api/repositories', (call) => ({ ...call.body, id: 'repo-new' }));
+  app.router.post('/api/repositories', (call) => ({ ...(call.body as Record<string, unknown>), id: 'repo-new' }));
   app.router.put('/api/projects', (call) => call.body);
   app.router.delete('/api/repositories', { ok: true });
   app.evaluate(`
@@ -197,33 +215,35 @@ test('repository drawer detects Git SSH URLs and persists a default repository',
     state.data.repositories=[];
     openRepoDrawer('');
   `);
-  const form = app.document.querySelector('#repoDrawerForm');
-  form.elements.repoUrl.value = 'git@gitlab.example.org:platform/payments.git';
-  form.elements.repoUrl.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  const form = app.document.querySelector<HTMLFormElement>('#repoDrawerForm')!;
+  const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+  field('repoUrl').value = 'git@gitlab.example.org:platform/payments.git';
+  field('repoUrl').dispatchEvent(new app.window.Event('input', { bubbles: true }));
   await settle(6);
-  assert.equal(app.document.querySelector('#repoDrawerSSHMissing').hidden, false);
-  assert.match(app.document.querySelector('#repoDrawerSSHMissing').textContent, /可稍后/);
-  assert.equal(app.document.querySelector('#repoDrawerSave').disabled, false, 'a missing key is advisory and does not block saving');
-  assert.equal(app.document.querySelector('#repoDrawerDetect').hidden, false);
-  assert.equal(form.elements.name.value, 'payments');
-  assert.equal(app.document.querySelector('#repoDrawerSSH').hidden, false);
-  form.elements.webUrl.value = 'https://gitlab.example.org/platform/payments';
-  form.elements.defaultBranch.value = 'main';
-  form.elements.integrateBranch.value = 'release';
+  assert.equal(app.document.querySelector<HTMLElement>('#repoDrawerSSHMissing')!.hidden, false);
+  assert.match(app.document.querySelector('#repoDrawerSSHMissing')!.textContent, /可稍后/);
+  assert.equal(app.document.querySelector<HTMLButtonElement>('#repoDrawerSave')!.disabled, false, 'a missing key is advisory and does not block saving');
+  assert.equal(app.document.querySelector<HTMLElement>('#repoDrawerDetect')!.hidden, false);
+  assert.equal(field('name').value, 'payments');
+  assert.equal(app.document.querySelector<HTMLElement>('#repoDrawerSSH')!.hidden, false);
+  field('webUrl').value = 'https://gitlab.example.org/platform/payments';
+  field('defaultBranch').value = 'main';
+  field('integrateBranch').value = 'release';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  const create = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/repositories');
-  assert.equal(create.body.provider, 'ssh');
-  assert.equal(create.body.gongfengProjectId, '');
-  assert.equal(create.body.cloneUrl, 'git@gitlab.example.org:platform/payments.git');
-  assert.equal(create.body.webUrl, 'https://gitlab.example.org/platform/payments');
-  assert.equal(create.body.defaultBranch, 'main');
+  const create = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/repositories')!;
+  const createBody = create.body as { provider: string; gongfengProjectId: string; cloneUrl: string; webUrl: string; defaultBranch: string };
+  assert.equal(createBody.provider, 'ssh');
+  assert.equal(createBody.gongfengProjectId, '');
+  assert.equal(createBody.cloneUrl, 'git@gitlab.example.org:platform/payments.git');
+  assert.equal(createBody.webUrl, 'https://gitlab.example.org/platform/payments');
+  assert.equal(createBody.defaultBranch, 'main');
   assert.equal(app.evaluate(`state.data.repositories[0].id`), 'repo-new');
   assert.equal(app.evaluate(`state.data.projects[0].defaultRepositoryId`), 'repo-new');
-  assert.equal(app.document.querySelector('#repoDrawer').classList.contains('open'), false);
+  assert.equal(app.document.querySelector('#repoDrawer')!.classList.contains('open'), false);
   app.evaluate(`window.__deleteRepo=deleteProjectRepository('repo-new')`);
   await settle(2);
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await app.evaluate(`window.__deleteRepo`);
   assert.equal(app.evaluate(`state.data.repositories.length`), 0);
   assert.ok(app.router.calls.some(c => c.method === 'DELETE' && c.path === '/api/repositories'));
@@ -252,62 +272,63 @@ test('repository drawer saves AI and prefix naming settings', async (t) => {
     state.projectDraftBase=clone(state.projectDraft);
     openRepoDrawer('branch-repo');
   `);
-  const form = app.document.querySelector('#repoDrawerForm');
-  const fields = form.elements;
+  const form = app.document.querySelector<HTMLFormElement>('#repoDrawerForm')!;
+  const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  const selectField = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
   await settle(6);
-  assert.equal(fields.workBranchNamingMode.value, 'ai');
-  assert.equal(fields.workBranchExecutorId.value, 'codebuddy');
-  assert.equal(fields.workBranchModelChoice.value, 'hy4std');
-  assert.equal(fields.workBranchPrompt.value, 'Use the team namespace');
-  assert.equal(form.querySelector('[data-work-branch-prefix]').hidden, true);
-  assert.equal(form.querySelector('[data-work-branch-prompt]').hidden, false);
-  fields.workBranchExecutorId.value = 'codex';
-  fields.workBranchExecutorId.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  assert.equal(fields.workBranchModelChoice.value, '', 'changing CLI requires a fresh model selection');
-  assert.ok(Array.from(fields.workBranchModelChoice.options).some(option => option.value === 'gpt-5.6-sol'));
-  fields.workBranchModelChoice.value = '__custom__';
-  fields.workBranchModelChoice.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  fields.workBranchCustomModel.value = '  team/payment-model  ';
-  fields.workBranchPrompt.value = '  Use TASK- followed by the issue number  ';
+  assert.equal(field('workBranchNamingMode').value, 'ai');
+  assert.equal(field('workBranchExecutorId').value, 'codebuddy');
+  assert.equal(field('workBranchModelChoice').value, 'hy4std');
+  assert.equal(field('workBranchPrompt').value, 'Use the team namespace');
+  assert.equal(form.querySelector<HTMLElement>('[data-work-branch-prefix]')!.hidden, true);
+  assert.equal(form.querySelector<HTMLElement>('[data-work-branch-prompt]')!.hidden, false);
+  field('workBranchExecutorId').value = 'codex';
+  field('workBranchExecutorId').dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  assert.equal(field('workBranchModelChoice').value, '', 'changing CLI requires a fresh model selection');
+  assert.ok(Array.from(selectField('workBranchModelChoice').options).some(option => option.value === 'gpt-5.6-sol'));
+  field('workBranchModelChoice').value = '__custom__';
+  field('workBranchModelChoice').dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  field('workBranchCustomModel').value = '  team/payment-model  ';
+  field('workBranchPrompt').value = '  Use TASK- followed by the issue number  ';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
   const updates = () => app.router.calls.filter(c => c.method === 'PUT' && c.path === '/api/repositories');
-  assert.deepEqual(updates().at(-1).body.workBranchNaming, {
+  assert.deepEqual((updates().at(-1)!.body as { workBranchNaming: unknown }).workBranchNaming, {
     mode: 'ai', executorId: 'codex', model: 'team/payment-model', prompt: 'Use TASK- followed by the issue number',
   });
 
   app.evaluate(`openRepoDrawer('branch-repo')`);
-  assert.equal(fields.workBranchExecutorId.value, 'codex');
-  assert.equal(fields.workBranchCustomModel.value, 'team/payment-model');
-  fields.workBranchNamingMode.value = 'prefix';
-  fields.workBranchNamingMode.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  assert.equal(form.querySelector('[data-work-branch-prefix]').hidden, false);
-  assert.equal(form.querySelector('[data-work-branch-prompt]').hidden, true);
-  assert.deepEqual(Array.from(fields.workBranchPrefix.options, option => [option.value, option.text]), [
+  assert.equal(field('workBranchExecutorId').value, 'codex');
+  assert.equal(field('workBranchCustomModel').value, 'team/payment-model');
+  field('workBranchNamingMode').value = 'prefix';
+  field('workBranchNamingMode').dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  assert.equal(form.querySelector<HTMLElement>('[data-work-branch-prefix]')!.hidden, false);
+  assert.equal(form.querySelector<HTMLElement>('[data-work-branch-prompt]')!.hidden, true);
+  assert.deepEqual(Array.from(selectField('workBranchPrefix').options, option => [option.value, option.text]), [
     ['feature/', 'feature/'], ['custom', '自定义'], ['', '无前缀'],
   ]);
-  assert.equal(fields.workBranchPrefix.value, 'feature/');
-  fields.workBranchPrefix.value = '';
+  assert.equal(field('workBranchPrefix').value, 'feature/');
+  field('workBranchPrefix').value = '';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  assert.deepEqual(updates().at(-1).body.workBranchNaming, { mode: 'prefix', prefix: '' });
+  assert.deepEqual((updates().at(-1)!.body as { workBranchNaming: unknown }).workBranchNaming, { mode: 'prefix', prefix: '' });
 
   app.evaluate(`openRepoDrawer('branch-repo')`);
-  assert.equal(fields.workBranchNamingMode.value, 'prefix');
-  assert.equal(fields.workBranchPrefix.value, '');
+  assert.equal(field('workBranchNamingMode').value, 'prefix');
+  assert.equal(field('workBranchPrefix').value, '');
 
   for (const prefix of ['feat/', 'fix/', 'bugfix/']) {
     app.evaluate(`
       state.data.repositories[0].workBranchNaming={mode:'prefix',prefix:${JSON.stringify(prefix)}};
       openRepoDrawer('branch-repo');
     `);
-    assert.equal(fields.workBranchPrefix.value, 'custom');
-    assert.equal(fields.workBranchCustomPrefix.value, prefix);
-    assert.equal(form.querySelector('[data-work-branch-custom-prefix]').hidden, false);
+    assert.equal(field('workBranchPrefix').value, 'custom');
+    assert.equal(field('workBranchCustomPrefix').value, prefix);
+    assert.equal(form.querySelector<HTMLElement>('[data-work-branch-custom-prefix]')!.hidden, false);
   }
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  assert.deepEqual(updates().at(-1).body.workBranchNaming, { mode: 'prefix', prefix: 'bugfix/' });
+  assert.deepEqual((updates().at(-1)!.body as { workBranchNaming: unknown }).workBranchNaming, { mode: 'prefix', prefix: 'bugfix/' });
 });
 
 test('AI branch naming offers only CLIs configured for the user', async (t) => {
@@ -333,21 +354,22 @@ test('AI branch naming offers only CLIs configured for the user', async (t) => {
     state.projectDraftBase=clone(state.projectDraft);
     openRepoDrawer('branch-repo');
   `);
-  const form = app.document.querySelector('#repoDrawerForm');
-  const fields = form.elements;
-  const options = () => Array.from(fields.workBranchExecutorId.options, option => [option.value, option.text, option.disabled]);
+  const form = app.document.querySelector<HTMLFormElement>('#repoDrawerForm')!;
+  const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
+  const executorSelect = () => form.elements.namedItem('workBranchExecutorId') as HTMLSelectElement;
+  const options = () => Array.from(executorSelect().options, option => [option.value, option.text, option.disabled]);
   const updates = () => app.router.calls.filter(c => c.method === 'PUT' && c.path === '/api/repositories');
-  fields.workBranchNamingMode.value = 'ai';
-  fields.workBranchNamingMode.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  field('workBranchNamingMode').value = 'ai';
+  field('workBranchNamingMode').dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(6);
   assert.deepEqual(options(), [['', '选择 CLI', false], ['codebuddy', 'CodeBuddy', false]],
     'CLIs the user cannot run are not offered, as in the role editor');
 
   // A CLI that is not usable cannot be saved as a new choice.
-  fields.workBranchExecutorId.add(new app.window.Option('Codex', 'codex'));
-  fields.workBranchExecutorId.value = 'codex';
-  fields.workBranchExecutorId.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  fields.workBranchModelChoice.value = 'gpt-5.6-sol';
+  executorSelect().add(new app.window.Option('Codex', 'codex'));
+  field('workBranchExecutorId').value = 'codex';
+  fieldsDispatchChange(app, field('workBranchExecutorId'));
+  field('workBranchModelChoice').value = 'gpt-5.6-sol';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
   assert.equal(updates().length, 0, 'an unconfigured CLI is rejected before saving');
@@ -361,19 +383,23 @@ test('AI branch naming offers only CLIs configured for the user', async (t) => {
   `);
   await settle(6);
   assert.deepEqual(options(), [['', '选择 CLI', false], ['codex', 'Codex（未配置）', true], ['codebuddy', 'CodeBuddy', false]]);
-  assert.equal(fields.workBranchExecutorId.value, 'codex');
-  fields.defaultBranch.value = 'trunk';
+  assert.equal(field('workBranchExecutorId').value, 'codex');
+  field('defaultBranch').value = 'trunk';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
   assert.equal(updates().length, 1);
-  assert.equal(updates().at(-1).body.defaultBranch, 'trunk');
-  assert.deepEqual(updates().at(-1).body.workBranchNaming, { mode: 'ai', executorId: 'codex', model: 'gpt-5.6-sol', prompt: '' });
+  assert.equal((updates().at(-1)!.body as { defaultBranch: string }).defaultBranch, 'trunk');
+  assert.deepEqual((updates().at(-1)!.body as { workBranchNaming: unknown }).workBranchNaming, { mode: 'ai', executorId: 'codex', model: 'gpt-5.6-sol', prompt: '' });
 });
+
+function fieldsDispatchChange(app: { window: { Event: typeof Event } }, el: Element): void {
+  el.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+}
 
 test('AI branch naming says the CLI list is loading instead of not configured', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  let release;
+  let release!: () => void;
   app.router.get('/api/executor-models', () => new Promise(resolve => {
     release = () => resolve({ codebuddy: { configured: true, models: [{ id: 'hy4std', name: 'Hy4' }] } });
   }));
@@ -394,22 +420,23 @@ test('AI branch naming says the CLI list is loading instead of not configured', 
     state.projectDraftBase=clone(state.projectDraft);
     openRepoDrawer('saved-ai');
   `);
-  const fields = app.document.querySelector('#repoDrawerForm').elements;
-  const options = () => Array.from(fields.workBranchExecutorId.options, option => [option.value, option.text, option.disabled]);
+  const form = app.document.querySelector<HTMLFormElement>('#repoDrawerForm')!;
+  const field = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
+  const options = () => Array.from(field('workBranchExecutorId').options, option => [option.value, option.text, option.disabled]);
   await settle(2);
   assert.deepEqual(options(), [['', '选择 CLI', false], ['codebuddy', 'CodeBuddy（检查配置中）', true]],
     'a saved CLI is not reported as unconfigured before the catalog answers');
-  assert.equal(fields.workBranchExecutorId.value, 'codebuddy');
+  assert.equal(field('workBranchExecutorId').value, 'codebuddy');
   release();
   await settle(6);
   assert.deepEqual(options(), [['', '选择 CLI', false], ['codebuddy', 'CodeBuddy', false]]);
-  assert.equal(fields.workBranchExecutorId.value, 'codebuddy');
+  assert.equal(field('workBranchExecutorId').value, 'codebuddy');
 
   // Switching a prefix repository to AI while the catalog reloads shows the
   // checking placeholder rather than "no configured CLI".
   app.evaluate(`closeRepoDrawer({restoreFocus:false});openRepoDrawer('prefix-repo');`);
-  fields.workBranchNamingMode.value = 'ai';
-  fields.workBranchNamingMode.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  field('workBranchNamingMode').value = 'ai';
+  field('workBranchNamingMode').dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(2);
   assert.deepEqual(options(), [['', '检查配置中…', false]]);
   release();
@@ -429,7 +456,13 @@ test('project owner deletes a project from its danger zone and the list moves on
     state.data.projects=[...state.data.projects,{id:'okr-system',name:'OKR系统',ownerId:7,members:[]}];
     state.projectFilter='okr-system';
   `);
-  const values = app.evaluate(`({
+  const values = app.evaluate<{
+    owner: boolean;
+    other: boolean;
+    unsaved: boolean;
+    row: boolean;
+    hidden: string;
+  }>(`({
     owner:canDeleteProject({id:'okr-system',ownerId:7}),
     other:canDeleteProject({id:'x',ownerId:8}),
     unsaved:canDeleteProject(null),
@@ -470,7 +503,7 @@ test('switching the top-bar project moves an open project detail page to that pr
   assert.equal(app.evaluate(`state.projectAdminTab`), 'tapd', 'the open tab is kept');
   assert.equal(app.window.location.hash, '#/projects/project-2/advanced');
   assert.equal(app.evaluate(`parseProjectAdminRoute('#/projects/project-2/tapd').tab`), 'tapd', 'existing bookmarks still select Advanced settings');
-  const deleteButton = app.document.querySelector('#projectAdminForm [data-project-delete]');
+  const deleteButton = app.document.querySelector<HTMLElement>('#projectAdminForm [data-project-delete]');
   assert.equal(deleteButton?.dataset.projectDelete, 'project-2', 'the danger zone targets the new project');
   assert.equal(app.window.history.state?.paDetail, true, '返回 still pops the detail entry instead of pushing another');
 

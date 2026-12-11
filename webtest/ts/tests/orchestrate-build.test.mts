@@ -22,13 +22,13 @@ test('AI canvas builder places nodes, wires edges, relayouts, and completes', as
   assert.equal(ok, true);
   assert.equal(app.evaluate(`state.workflow.nodes.length`), 3);
   assert.equal(app.evaluate(`state.workflow.edges.length`), 2);
-  assert.match(app.document.querySelector('#flowView').textContent, /Plan|Implement|Review/);
+  assert.match(app.document.querySelector('#flowView')!.textContent, /Plan|Implement|Review/);
 });
 
 test('AI edit mode merges existing IDs, adds nodes, and restores failed builds', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = await app.evaluate(`
+  const result = await app.evaluate<{ ok: boolean; noResult: boolean; count: number }>(`
     (async()=>{
       const original=structuredClone(state.workflow);
       const build=await beginAIOrchestration();
@@ -51,12 +51,12 @@ test('AI edit mode merges existing IDs, adds nodes, and restores failed builds',
 test('streaming parser handles partial drafts', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const values = JSON.parse(app.evaluate(`
+  const values = JSON.parse(app.evaluate<string>(`
     JSON.stringify({
       partial: parseStreamingWorkflow('{"name":"Partial","nodes":[{"id":"a","name":"Plan","type":"agent"},{"id":"b","name":"Review"'),
       body: aiDraftBodyText('prefix "body":{"name":"X","nodes":[]} suffix')
     })
-  `));
+  `)) as { partial: { name: string; nodes: Array<{ id: string }> }; body: string };
   assert.equal(values.partial.name, 'Partial');
   assert.deepEqual(values.partial.nodes.map((node) => node.id), ['a'], 'an unfinished node waits for its closing brace');
   assert.match(values.body, /"name":"X"/);
@@ -65,7 +65,14 @@ test('streaming parser handles partial drafts', async (t) => {
 test('AI edit keeps streamed node positions and applies only the final graph', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = await app.evaluate(`
+  const result = await app.evaluate<{
+    completed: boolean;
+    keptPosition: boolean;
+    finalName: string;
+    finalPositioned: boolean;
+    hasFinalEdge: boolean;
+    hasExtra: boolean;
+  }>(`
     (async () => {
       const build = await beginAIOrchestration('add two approvals');
       const streamedNode = {id: 'first-approval', name: 'First approval', type: 'approval'};
