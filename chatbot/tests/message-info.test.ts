@@ -9,7 +9,7 @@ import {
   messageTimeLabel,
 } from "../src/message-info.js";
 
-const row = (info, key) => info.rows.find((r) => r.key === key);
+const row = (info: ReturnType<typeof messageInfo>, key: string) => info.rows.find((r) => r.key === key);
 
 test("new replies show model, elapsed time and token totals", () => {
   const info = messageInfo({
@@ -52,12 +52,12 @@ test("legacy replies fall back to 「未上报」 without token details", () => 
     createdAt: "2026-10-31T03:52:48",
     speakerName: "前端顾问",
   });
-  assert.equal(row(info, "time").value, "2026-10-31 03:52");
-  assert.equal(row(info, "agent").value, "前端顾问");
-  assert.equal(row(info, "tool").value, NOT_REPORTED);
-  assert.equal(row(info, "model").value, NOT_REPORTED);
-  assert.equal(row(info, "model").missing, true);
-  assert.equal(row(info, "elapsed").value, NOT_REPORTED);
+  assert.equal(row(info, "time")?.value, "2026-10-31 03:52");
+  assert.equal(row(info, "agent")?.value, "前端顾问");
+  assert.equal(row(info, "tool")?.value, NOT_REPORTED);
+  assert.equal(row(info, "model")?.value, NOT_REPORTED);
+  assert.equal(row(info, "model")?.missing, true);
+  assert.equal(row(info, "elapsed")?.value, NOT_REPORTED);
   assert.equal(info.total, null);
   assert.equal(info.totalText, NOT_REPORTED);
   assert.deepEqual(info.tokens, []);
@@ -71,9 +71,9 @@ test("short replies and malformed values stay readable", () => {
     speakerName: " ",
     usage: { inputTokens: "12", outputTokens: -3 },
   });
-  assert.equal(row(info, "elapsed").value, "不到1秒");
-  assert.equal(row(info, "model").value, NOT_REPORTED);
-  assert.equal(row(info, "agent").value, "主 Bot");
+  assert.equal(row(info, "elapsed")?.value, "不到1秒");
+  assert.equal(row(info, "model")?.value, NOT_REPORTED);
+  assert.equal(row(info, "agent")?.value, "主 Bot");
   assert.equal(info.total, 12);
   assert.equal(fullTime("not a date"), NOT_REPORTED);
   assert.equal(formatTokens(1234567), "1,234,567");
@@ -98,13 +98,13 @@ test("coding tool follows each reply's CLI, with a session fallback for legacy r
     ["dsh", "DeepSeek Harness"],
     ["zcode", "ZCode"],
   ]) {
-    assert.equal(row(messageInfo({ model: `${engine}:model` }, "codex"), "tool").value, expected);
+    assert.equal(row(messageInfo({ model: `${engine}:model` }, "codex"), "tool")?.value, expected);
   }
   for (const [executor, expected] of [["claude", "Claude Code"], [" CLAUDE ", "Claude Code"], ["Codex", "Codex"]]) {
-    assert.equal(row(messageInfo({ model: "legacy-model" }, executor), "tool").value, expected);
+    assert.equal(row(messageInfo({ model: "legacy-model" }, executor), "tool")?.value, expected);
   }
   assert.equal(
-    row(messageInfo({ model: "claude-opus-4-5", speakerAgentId: "reviewer" }, "codex"), "tool").value,
+    row(messageInfo({ model: "claude-opus-4-5", speakerAgentId: "reviewer" }, "codex"), "tool")?.value,
     NOT_REPORTED,
   );
 });

@@ -213,7 +213,10 @@ export function runProblems(run: RunLike | null | undefined): RunProblem[] {
 
 // approvalWaitReason explains why an approval (人工门禁) node stops the run.
 // Mirrors domain.ApprovalWaitReason in internal/domain/approval_reason.go.
-export function approvalWaitReason(run: RunLike | null | undefined, nodeId: string): string {
+export function approvalWaitReason(
+  run: Pick<RunLike, "workflowSnapshot" | "nodes"> | null | undefined,
+  nodeId: string,
+): string {
   const wf = run?.workflowSnapshot || {};
   const nodes = wf.nodes || [];
   const edges = wf.edges || [];

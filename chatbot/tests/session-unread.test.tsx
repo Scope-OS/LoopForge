@@ -2,7 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../src/api.js", async (original) => ({
-  ...(await original()),
+  ...(await original<typeof import("../src/api.js")>()),
   write: vi.fn(async () => ({ ok: true, recorded: true })),
 }));
 
@@ -10,7 +10,9 @@ import { write } from "../src/api.js";
 import { unreadReply, useReadReplies } from "../src/session-unread.js";
 import { sessionReplyStatus, sidebarReplyStatus } from "../src/session-status.js";
 
-const row = (id, generationId, extra = {}) => ({
+type ReadRepliesProps = Parameters<typeof useReadReplies>[0];
+
+const row = (id: string, generationId: string, extra: Record<string, unknown> = {}) => ({
   id,
   generationId,
   generationStatus: "completed",
@@ -44,12 +46,12 @@ describe("unread replies", () => {
 });
 
 describe("useReadReplies", () => {
-  beforeEach(() => write.mockClear());
+  beforeEach(() => vi.mocked(write).mockClear());
 
   test("opening a conversation reports its unread reply once and clears the dot", async () => {
     const sessions = [row("a", "g1"), row("b", "g2")];
-    const { result, rerender } = renderHook((props) => useReadReplies(props), {
-      initialProps: { enabled: true, sessions, activeId: null },
+    const { result, rerender } = renderHook((props: ReadRepliesProps) => useReadReplies(props), {
+      initialProps: { enabled: true, sessions, activeId: null as string | null },
     });
     expect(write).not.toHaveBeenCalled();
     rerender({ enabled: true, sessions, activeId: "b" });
@@ -64,7 +66,7 @@ describe("useReadReplies", () => {
   test("a reply that completes while its conversation is open is read", async () => {
     const sessions = [row("a", "g1", { unread: false })];
     const running = { id: "g2", sessionId: "a", status: "running" };
-    const { result, rerender } = renderHook((props) => useReadReplies(props), {
+    const { result, rerender } = renderHook((props: ReadRepliesProps) => useReadReplies(props), {
       initialProps: { enabled: true, sessions, activeId: "a", generation: running },
     });
     expect(write).not.toHaveBeenCalled();
@@ -86,10 +88,10 @@ describe("useReadReplies", () => {
   });
 
   test("a report that failed is sent again the next time the conversation is opened", async () => {
-    write.mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(write).mockRejectedValueOnce(new Error("offline"));
     const sessions = [row("a", "g1")];
-    const { rerender } = renderHook((props) => useReadReplies(props), {
-      initialProps: { sessions, activeId: "a" },
+    const { rerender } = renderHook((props: ReadRepliesProps) => useReadReplies(props), {
+      initialProps: { sessions, activeId: "a" as string | null },
     });
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
     await Promise.resolve();

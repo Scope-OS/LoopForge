@@ -54,7 +54,7 @@ test("a manually stopped reply leaves no stop mark in the session list", () => {
 test("the initial browser-local conversations contain finished messages rather than fictitious active generations", () => {
   const rows = createLocalConversations({ id: 7, loginName: "local" }, "model-original");
   assert.ok(rows.length > 1);
-  assert.ok(rows.every((row) => row.generationStatus === "completed" && row.messages.at(-1).role === "assistant"));
+  assert.ok(rows.every((row) => row.generationStatus === "completed" && row.messages.at(-1)?.role === "assistant"));
   assert.ok(rows.every((row) => row.model === "model-original" && row.userId === 7));
 });
 
@@ -65,9 +65,9 @@ test("a run conversation only carries a chip while the LOOP needs a person", () 
     runSessionState({ id: "sop-1", runId: "run-1", shared: true, runStatus: "waiting", runStatusLabel: "待处理" }),
     { state: "waiting", label: "待处理" },
   );
-  assert.equal(runSessionState({ id: "sop-2", runId: "run-2", shared: true, runStatus: "running" }).label, "运行中");
+  assert.equal(runSessionState({ id: "sop-2", runId: "run-2", shared: true, runStatus: "running" })?.label, "运行中");
   assert.equal(
-    runSessionState({ id: "sop-3", runId: "run-3", shared: true, runStatus: "failed", runStatusLabel: "运行失败" }).label,
+    runSessionState({ id: "sop-3", runId: "run-3", shared: true, runStatus: "failed", runStatusLabel: "运行失败" })?.label,
     "运行失败",
   );
 });

@@ -26,7 +26,7 @@ test("real image attachment appears as an authenticated artifact independently o
   assert(!visibleText(message).includes("![hero])"));
 });
 test("system-generated artifact names follow the locale and explicit filenames are preserved", () => {
-  const session = { messages: [{ role: "assistant", content: [
+  const session = { id: "chat-names", messages: [{ role: "assistant", content: [
     "```csv", "amount,155", "```",
     "```csv filename=明细.csv", "amount,135", "```",
   ].join("\n") }] };
@@ -62,12 +62,12 @@ test("image, chart, code and LOOP drafts share one artifact list and remain stab
 });
 test("project binding allows personal history and preserves established project boundaries", () => {
   assert.equal(projectChange(null, "p1"), "draft");
-  assert.equal(projectChange({ projectId: "" }, "p1"), "bind");
-  assert.equal(projectChange({ workspaceRunId: "ws" }, "p1"), "new");
-  assert.equal(projectChange({ ownWorkspaceRunIds: ["ws"] }, "p1"), "new");
-  assert.equal(projectChange({ projectId: "p1" }, "p1"), "same");
-  assert.equal(projectChange({ projectId: "p1" }, "p2"), "new");
-  assert.equal(projectChange({ projectId: "p1" }, ""), "new");
+  assert.equal(projectChange({ id: "s1", projectId: "" }, "p1"), "bind");
+  assert.equal(projectChange({ id: "s1", workspaceRunId: "ws" }, "p1"), "new");
+  assert.equal(projectChange({ id: "s1", ownWorkspaceRunIds: ["ws"] }, "p1"), "new");
+  assert.equal(projectChange({ id: "s1", projectId: "p1" }, "p1"), "same");
+  assert.equal(projectChange({ id: "s1", projectId: "p1" }, "p2"), "new");
+  assert.equal(projectChange({ id: "s1", projectId: "p1" }, ""), "new");
 });
 test("streamed answers and tools are not duplicated by full events", () => {
   const state = mergeEvents({ answer: "", thinking: "", tools: [] }, [
@@ -114,7 +114,7 @@ test("a recent tail names its artifacts by stored message index, like the full t
   }));
   const full = collectArtifacts({ id: "long", messages });
   const tail = collectArtifacts({ id: "long", messagesPartial: true, messagesOffset: 6, messages: messages.slice(6) });
-  const named = (items) => items.map(({ id, name, messageIndex, draftIndex }) => ({ id, name, messageIndex, draftIndex }));
+  const named = (items: ReturnType<typeof collectArtifacts>) => items.map(({ id, name, messageIndex, draftIndex }) => ({ id, name, messageIndex, draftIndex }));
   assert.deepEqual(named(tail), named(full));
   assert.deepEqual(
     full.filter((item) => item.draft).map((item) => [item.id, item.name]),

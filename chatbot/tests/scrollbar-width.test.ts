@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const fallbackQuery = "@supports not selector(::-webkit-scrollbar)";
 
-function block(source, start) {
+function block(source: string, start: number): string {
   let depth = 0;
   for (let i = source.indexOf("{", start); i < source.length; i += 1) {
     if (source[i] === "{") depth += 1;
@@ -15,22 +15,22 @@ function block(source, start) {
   throw new Error(`unterminated block at ${start}`);
 }
 
-function fallbackBlocks() {
-  const blocks = [];
+function fallbackBlocks(): string[] {
+  const blocks: string[] = [];
   for (let at = styles.indexOf(fallbackQuery); at !== -1; at = styles.indexOf(fallbackQuery, at + 1)) {
     blocks.push(block(styles, at));
   }
   return blocks;
 }
 
-function rules(source) {
+function rules(source: string) {
   return [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
     selectors: selector.split(",").map((part) => part.trim()),
     body,
   }));
 }
 
-function sessionListRules(source) {
+function sessionListRules(source: string) {
   return rules(source).filter(({ selectors }) =>
     selectors.some((selector) => selector.startsWith(".session-list") && !selector.includes("::")),
   );
@@ -92,6 +92,7 @@ test("hovering the session list toggles a property on the list itself so Chrome 
   assert.match(thumb.body, /background-color:\s*var\(--session-scrollbar-thumb\)/);
 
   const base = outside.find(({ selectors }) => selectors.length === 1 && selectors[0] === ".session-list");
+  assert.ok(base, "missing .session-list base rule");
   assert.match(base.body, /--session-scrollbar-thumb:\s*transparent/);
 
   const active = outside.find(

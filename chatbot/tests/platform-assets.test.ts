@@ -9,6 +9,7 @@ test("automatic platform writes become artifacts; confirmation receipts merge in
     tool: "agents_save",
   };
   const session = {
+    id: "s1",
     messages: [
       {
         role: "assistant",
@@ -37,9 +38,9 @@ test("automatic platform writes become artifacts; confirmation receipts merge in
   };
   const artifacts = collectArtifacts(session);
   assert.equal(artifacts.length, 2);
-  assert.equal(artifacts.find((a) => a.kind === "role").draft.saved, true);
+  assert.equal(artifacts.find((a) => a.kind === "role")?.draft?.saved, true);
   assert.equal(
-    artifacts.find((a) => a.kind === "sop").asset.status,
+    artifacts.find((a) => a.kind === "sop")?.asset?.status,
     "published",
   );
 });
@@ -58,6 +59,7 @@ test("a merge request submitted in the conversation becomes a sidebar artifact",
   const mr =
     "https://git.example.com/example/agent-flow/merge_requests/631";
   const session = {
+    id: "s1",
     messages: [
       {
         role: "assistant",
@@ -83,6 +85,7 @@ test("a merge request submitted in the conversation becomes a sidebar artifact",
 test("a GitHub pull request submitted in the conversation becomes a sidebar artifact", () => {
   const pr = "https://github.com/example/agent-flow/pull/12";
   const artifacts = collectArtifacts({
+    id: "s1",
     messages: [
       { role: "assistant", content: `PR 已提交：${pr}` },
       { role: "assistant", content: `同一个 PR：${pr}` },
@@ -101,6 +104,7 @@ test("a /-/ merge request link names the repository, not the dash segment", () =
   const plain =
     "https://git.example.com/example/agent-flow/merge_requests/642";
   const artifacts = collectArtifacts({
+    id: "s1",
     messages: [
       { role: "assistant", content: `MR：${dashed}` },
       { role: "assistant", content: `同一个：${plain}` },

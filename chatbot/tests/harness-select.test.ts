@@ -12,7 +12,7 @@ import {
   showsSearch,
 } from "../src/harness-select-model.js";
 
-const src = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
+const src = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 
 test("normalizes option shapes and finds the selected one", () => {
   const options = normalizeOptions([{ value: "light", label: "浅色" }, "dark", { value: 3, label: "三", disabled: true, meta: 2 }]);
@@ -21,8 +21,8 @@ test("normalizes option shapes and finds the selected one", () => {
     { value: "dark", label: "dark", meta: "", disabled: false },
     { value: "3", label: "三", meta: "2", disabled: true },
   ]);
-  assert.equal(selectedOption(options, "dark").label, "dark");
-  assert.equal(selectedOption(options, 3).label, "三");
+  assert.equal(selectedOption(options, "dark")?.label, "dark");
+  assert.equal(selectedOption(options, 3)?.label, "三");
   assert.equal(selectedOption(options, "missing"), null);
 });
 
@@ -30,8 +30,8 @@ test("change events carry target.value like the native select", () => {
   const event = selectChangeEvent("system");
   assert.equal(event.target.value, "system");
   assert.equal(event.currentTarget.value, "system");
-  let seen = null;
-  const handler = (e) => { seen = e.target.value; };
+  let seen: string | null = null;
+  const handler = (e: ReturnType<typeof selectChangeEvent>) => { seen = e.target.value; };
   handler(selectChangeEvent(42));
   assert.equal(seen, "42");
 });
@@ -63,7 +63,7 @@ test("keyboard movement skips disabled options and wraps", () => {
 
 test("panel opens below, flips above near the bottom and stays in the viewport", () => {
   const viewport = { width: 1200, height: 800 };
-  const anchor = (top, left = 100, width = 170) => ({ top, left, width, bottom: top + 34, height: 34, right: left + width });
+  const anchor = (top: number, left = 100, width = 170) => ({ top, left, width, bottom: top + 34, height: 34, right: left + width });
   const below = placeSelectPanel(anchor(100), viewport, 200);
   assert.equal(below.placement, "bottom");
   assert.equal(below.top, 140);

@@ -8,7 +8,7 @@ import {
 } from "../src/menu-placement.js";
 
 const viewport = { top: 0, left: 0, bottom: 800, right: 1200 };
-const anchor = (top, left = 100, height = 28, width = 120) => ({
+const anchor = (top: number, left = 100, height = 28, width = 120) => ({
   top,
   left,
   bottom: top + height,

@@ -21,17 +21,22 @@ test("PPT export creates editable OOXML slides with all Chinese page text", asyn
     /^ppt\/slides\/slide\d+\.xml$/.test(p),
   );
   assert.equal(slides.length, 3);
+  const slide2 = zip.file("ppt/slides/slide2.xml");
+  assert.ok(slide2);
   assert.match(
-    await zip.file("ppt/slides/slide2.xml").async("string"),
+    await slide2.async("string"),
     /精确库存/,
   );
+  const slide3 = zip.file("ppt/slides/slide3.xml");
+  assert.ok(slide3);
   assert.match(
-    await zip.file("ppt/slides/slide3.xml").async("string"),
+    await slide3.async("string"),
     /第一阶段/,
   );
   assert.ok(zip.file("[Content_Types].xml"));
   assert.equal(
     collectArtifacts({
+      id: "pptx-1",
       messages: [
         {
           role: "assistant",
@@ -45,13 +50,14 @@ test("PPT export creates editable OOXML slides with all Chinese page text", asyn
   );
 });
 test("snapshot plus future tokens restores all output, including partial draft text", () => {
-  const state = restoreStream({
+  const snapshot = {
     sequence: 900,
     answer: "旧内容",
     activity: [{ kind: "tool", id: "one", tool: "Read", detail: "README.md" }],
     draftJSON: '{"message":"第一',
     draftMessage: "第一",
-  });
+  };
+  const state = restoreStream(snapshot);
   const merged = mergeEvents(state, [
     { sequence: 901, data: { kind: "draftDelta", detail: '行\\n第二行"}' } },
   ]);

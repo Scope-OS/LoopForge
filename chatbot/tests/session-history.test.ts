@@ -1,13 +1,24 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { emptyRunConversation, groupSessionHistory, idleRunConversation, scheduledSession } from "../src/session-history.js";
+import {
+  emptyRunConversation,
+  groupSessionHistory,
+  idleRunConversation,
+  scheduledSession,
+  type SessionHistoryItem,
+} from "../src/session-history.js";
 
 const projects = [
   { id: "mall", name: "积分商城" },
   { id: "pay", name: "Payments" },
   { id: "mall-copy", name: "积分商城" },
 ];
-const session = (id, projectId, day, extra = {}) => ({
+const session = (
+  id: string,
+  projectId: string,
+  day: number,
+  extra: Partial<SessionHistoryItem> = {},
+): SessionHistoryItem => ({
   id,
   title: id,
   projectId,
@@ -25,12 +36,12 @@ const sessions = [
 ];
 
 test("scheduled sessions are marked by source, with a legacy title fallback", () => {
-  assert.equal(scheduledSession({ source: "scheduled", title: "任意" }), true);
-  assert.equal(scheduledSession({ source: "chat", title: "定时 · 仓库&LOOP分类" }), false);
-  assert.equal(scheduledSession({ source: "sop", title: "任意" }), false);
-  assert.equal(scheduledSession({ title: "定时 · 仓库&LOOP分类" }), true);
-  assert.equal(scheduledSession({ shared: true, title: "定时 · 共享运行" }), false);
-  assert.equal(scheduledSession({ title: "普通对话" }), false);
+  assert.equal(scheduledSession({ id: "s1", source: "scheduled", title: "任意" }), true);
+  assert.equal(scheduledSession({ id: "s2", source: "chat", title: "定时 · 仓库&LOOP分类" }), false);
+  assert.equal(scheduledSession({ id: "s3", source: "sop", title: "任意" }), false);
+  assert.equal(scheduledSession({ id: "s4", title: "定时 · 仓库&LOOP分类" }), true);
+  assert.equal(scheduledSession({ id: "s5", shared: true, title: "定时 · 共享运行" }), false);
+  assert.equal(scheduledSession({ id: "s6", title: "普通对话" }), false);
   assert.equal(scheduledSession(null), false);
 });
 
@@ -105,7 +116,7 @@ test("personal view keeps its own group without treating unknown projects as per
   const groups = groupSessionHistory(sessions, []);
   assert.equal(groups[0].name, "个人对话");
   assert.equal(groups[0].sessions.length, 1);
-  assert.equal(groups.find((group) => group.projectId === "mall").name, "mall");
+  assert.equal(groups.find((group) => group.projectId === "mall")?.name, "mall");
 });
 
 test("only finished runs nobody talked in count as idle", () => {
@@ -130,7 +141,7 @@ test("only finished runs nobody talked in count as idle", () => {
   // Grouping itself no longer splits run conversations out.
   const groups = groupSessionHistory(rows, projects);
   assert.equal(groups[0].sessions.length, rows.length);
-  assert.equal(groups[0].runSessions, undefined);
+  assert.equal((groups[0] as { runSessions?: unknown }).runSessions, undefined);
 });
 
 test("search also matches the LOOP of a run conversation", () => {

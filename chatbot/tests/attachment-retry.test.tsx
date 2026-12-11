@@ -18,7 +18,7 @@ const source = () => screen.getByAltText("shot.png").getAttribute("src");
 
 // Retries wait on real backoff timers; fake timers keep the test independent
 // of machine load (a fixed real-time timeout made it fail on busy CI hosts).
-const waitRetry = (attempt) =>
+const waitRetry = (attempt: number) =>
   act(() => vi.advanceTimersByTime(imageRetryDelay(attempt)));
 
 describe("message image attachments", () => {
@@ -26,7 +26,7 @@ describe("message image attachments", () => {
   afterEach(() => vi.useRealTimers());
 
   test("falls back to the saved thumbnail if the browser-local screenshot cannot be decoded", () => {
-    render(<Attachment attachment={image} sessionId="s1" localPreviewURL="blob:local-shot" />);
+    render(<Attachment attachment={image} sessionId="s1" localPreviewURL="blob:local-shot" onOpen={vi.fn()} />);
     expect(source()).toBe("blob:local-shot");
     fireEvent.error(screen.getByAltText("shot.png"));
     expect(source()).toBe("/api/assistant/attachments/a1?sessionId=s1&view=thumbnail");
@@ -76,7 +76,7 @@ describe("message image attachments", () => {
     );
     expect(container.querySelector(".image-caption")).toBeNull();
     // The file name moves to the hover title.
-    expect(container.querySelector(".message-image").getAttribute("title")).toBe(
+    expect(container.querySelector(".message-image")?.getAttribute("title")).toBe(
       "shot.png\n单击查看大图",
     );
     // A single click opens the image viewer instead of the artifact panel.

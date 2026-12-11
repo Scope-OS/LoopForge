@@ -1,9 +1,9 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { runProblems } from "../src/runs.js";
+import { runProblems, type RunNodeLike } from "../src/runs.js";
 import { CREDENTIAL_GUIDES, credentialHint } from "../src/credentials.js";
 
-const run = (status, nodes) => ({
+const run = (status: string, nodes: Record<string, RunNodeLike>) => ({
   id: "run-1",
   status,
   workflowSnapshot: {
@@ -85,7 +85,7 @@ test("finished runs and healthy nodes raise nothing", () => {
 });
 
 test("engine credential messages map to the owner's setting", () => {
-  for (const [text, field] of [
+  const cases: Array<[string, keyof typeof CREDENTIAL_GUIDES]> = [
     [
       "运行责任人未配置 Git Token，无法拉取仓库。请责任人到「个人配置 → GitHub Git Token」配置",
       "gitToken",
@@ -94,10 +94,11 @@ test("engine credential messages map to the owner's setting", () => {
       "当前责任人未配置 CodeBuddy API Key：请先在个人配置中配置",
       "codeBuddyApiKey",
     ],
-  ]) {
+  ];
+  for (const [text, field] of cases) {
     const hint = credentialHint(text);
     assert.equal(hint?.field, field, text);
-    assert.equal(hint.owner, true, text);
+    assert.equal(hint?.owner, true, text);
     assert.ok(CREDENTIAL_GUIDES[field].url, field);
   }
 });

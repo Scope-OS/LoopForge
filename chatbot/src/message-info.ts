@@ -14,6 +14,7 @@ export interface MessageUsageLike {
   outputTokens?: number | string | null;
   cacheReadTokens?: number | string | null;
   cacheWriteTokens?: number | string | null;
+  totalTokens?: number | string | null;
 }
 
 export interface MessageInfoInput {
