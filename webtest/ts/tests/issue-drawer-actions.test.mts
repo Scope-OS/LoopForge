@@ -5,7 +5,25 @@ import { loadApp, settle } from '../lib/load-app.mjs';
 test('drawer clarification, activity, delivery, and operation helpers render meaningful details', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = structuredClone(app.evaluate(`(() => {
+  const result = structuredClone(app.evaluate<{
+    questionKey: string;
+    cards: string;
+    reply: string;
+    collectedHistory: string;
+    protocol: { summary: string };
+    visible: string;
+    hidden: boolean;
+    recovered: { questions: Array<{ question: string }> };
+    pane: string;
+    overview: string;
+    operations: string;
+    activity: string;
+    artifacts: string;
+    delivery: string;
+    acceptance: string;
+    labels: string[];
+    badTime: string;
+  }>(`(() => {
     const issue={...state.data.issues[0],source:'tapd',status:'backlog',priority:'high',
       externalRef:{externalId:'T-1',externalUrl:'https://tapd.example/T-1'},
       repositoryIds:['repo-1'],baseBranch:'feature/chart',
@@ -73,7 +91,7 @@ test('drawer clarification, activity, delivery, and operation helpers render mea
   assert.equal(result.badTime, '—');
 
   // HTML prototype deliverables render inline preview in artifactsPane & approvals.
-  const protoResult = structuredClone(app.evaluate(`(() => {
+  const protoResult = structuredClone(app.evaluate<{ artifactsHtml: string; approvalHtml: string }>(`(() => {
     const run = {
       ...state.issueDetailData.run,
       workflowSnapshot: { id: 'flow-1', nodes: [{ id: 'design', name: '需求原型设计', type: 'agent' }, { id: 'approve', name: '原型确认', type: 'approval' }], edges: [{ source: 'design', target: 'approve' }] },
@@ -98,7 +116,12 @@ test('drawer clarification, activity, delivery, and operation helpers render mea
 test('acceptance gates follow the LOOP edges, so a node inserted by a LOOP update shows where it runs', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = structuredClone(app.evaluate(`(() => {
+  const result = structuredClone(app.evaluate<{
+    names: string[];
+    cancelled: string;
+    unordered: string[];
+    cyclic: string[];
+  }>(`(() => {
     // LOOP v2 inserted "preview" between "test" and "accept"; the editor appended
     // it to the nodes array, and refresh-sop keeps that array order.
     const wf={id:'flow-1',
@@ -130,7 +153,15 @@ test('acceptance gates follow the LOOP edges, so a node inserted by a LOOP updat
 test('acceptance gate ordering ignores self-loops and edges to deleted nodes, and keeps degenerate LOOPs as stored', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = structuredClone(app.evaluate(`(() => {
+  const result = structuredClone(app.evaluate<{
+    dangling: string[];
+    onlyIgnored: string[];
+    diamond: string[];
+    single: string[];
+    missingID: Array<string | null>;
+    empty: string[];
+    noNodes: string[];
+  }>(`(() => {
     const ids=wf=>nodesInExecutionOrder(wf).map(n=>n.id);
     const nodes=[{id:'c'},{id:'a'},{id:'b'}];
     return {
@@ -162,7 +193,7 @@ test('acceptance gate ordering ignores self-loops and edges to deleted nodes, an
 test('drawer actions write back clarification and resync TAPD with API payloads', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const issue = { ...app.evaluate('structuredClone(state.data.issues[0])'), source: 'tapd',
+  const issue = { ...app.evaluate<Record<string, unknown>>('structuredClone(state.data.issues[0])'), source: 'tapd',
     externalRef: { externalId: 'T-1', externalUrl: 'https://tapd.example/T-1' },
     clarification: { status: 'ready', writeBackStatus: 'pending' } };
   const written = { ...issue, clarification: { status: 'ready', writeBackStatus: 'succeeded' } };
@@ -191,7 +222,7 @@ test('drawer actions write back clarification and resync TAPD with API payloads'
     document.querySelector('.issue-clarify-option')?.click();
     const input=document.querySelector('#issueClarifyInput');if(input)input.value='Safari details';
   `);
-  assert.match(app.evaluate(`collectIssueClarifyReply()`), /Chrome|Safari details/);
+  assert.match(app.evaluate<string>(`collectIssueClarifyReply()`), /Chrome|Safari details/);
   await app.evaluate(`sendIssueClarification('Safari is required')`);
   assert.equal(app.evaluate(`state.issueDetailData.issue.clarification.status`), 'ready');
   await app.evaluate(`attachIssueClarifyStream('issue-1')`);
@@ -201,21 +232,22 @@ test('drawer actions write back clarification and resync TAPD with API payloads'
     appendIssueClarifyThought(box,{kind:'status',text:'Checking repository'});
     appendIssueClarifyThought(box,{kind:'tool',tool:'search',detail:'issues'});
   `);
-  assert.match(app.document.querySelector('#issueClarifyThinking').textContent, /Checking repository/);
+  assert.match(app.document.querySelector('#issueClarifyThinking')!.textContent, /Checking repository/);
   app.evaluate(`stopIssueClarification('issue-1')`);
   await settle(2);
   const calls = app.router.calls.filter(c => c.method === 'POST');
-  assert.equal(calls.find(c => c.path.endsWith('/clarification')).body.retry, true);
-  assert.equal(calls.find(c => c.path.endsWith('/resync-tapd')).path, '/api/issues/issue-1/resync-tapd');
-  assert.equal(calls.find(c => c.path.endsWith('/chat-clarify')).body.message, 'Safari is required');
-  assert.equal(calls.find(c => c.path.endsWith('/chat-clarify')).body.model, undefined);
+  assert.equal((calls.find(c => c.path.endsWith('/clarification'))?.body as { retry?: boolean } | undefined)?.retry, true);
+  assert.equal(calls.find(c => c.path.endsWith('/resync-tapd'))?.path, '/api/issues/issue-1/resync-tapd');
+  assert.equal((calls.find(c => c.path.endsWith('/chat-clarify'))?.body as { message?: string } | undefined)?.message, 'Safari is required');
+  assert.equal((calls.find(c => c.path.endsWith('/chat-clarify'))?.body as { model?: string } | undefined)?.model, undefined);
 });
 
 test('another clarification round waits for the responsible account catalog and sends its selected model', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const catalog = Promise.withResolvers();
-  app.router.get('/api/issues/issue-1/clarify-models', () => catalog.promise);
+  let resolveCatalog!: (value: Record<string, unknown>) => void;
+  const catalogPromise = new Promise<Record<string, unknown>>(resolve => { resolveCatalog = resolve; });
+  app.router.get('/api/issues/issue-1/clarify-models', () => catalogPromise);
   app.router.post('/api/issues/issue-1/chat-clarify', { ready: true });
   app.evaluate(`
     state.issueDetailData={issue:state.data.issues[0],comments:[],run:null,task:null,requirement:null};
@@ -225,7 +257,7 @@ test('another clarification round waits for the responsible account catalog and 
   const posted = () => app.router.calls.find(call => call.method==='POST' && call.path.endsWith('/chat-clarify'));
   await settle(2);
   assert.equal(posted(), undefined);
-  catalog.resolve({engines:[{id:'codex',name:'Codex',personal:true}],models:[{id:'codex:fixture-model',engine:'codex'}]});
+  resolveCatalog({engines:[{id:'codex',name:'Codex',personal:true}],models:[{id:'codex:fixture-model',engine:'codex'}]});
   await settle(6);
-  assert.equal(posted()?.body.model, 'codex:fixture-model');
+  assert.equal((posted()?.body as { model?: string } | undefined)?.model, 'codex:fixture-model');
 });

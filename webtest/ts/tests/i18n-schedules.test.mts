@@ -3,27 +3,36 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
-import { loadApp, settle, WEB_ROOT } from '../lib/load-app.mjs';
+import { JSDOM, type JSDOMWindow } from 'jsdom';
+import { loadApp, settle, WEB_ROOT, type LoadedApp } from '../lib/load-app.mjs';
+
+interface EnglishWindow extends JSDOMWindow {
+  lfTranslate: (zh: string) => string;
+  Option: typeof Option;
+  HuiSelect: {
+    enhance(select: HTMLSelectElement): { trigger: HTMLElement; panel: HTMLElement };
+    closeAll?: () => void;
+  };
+}
 
 const HAN = /[㐀-鿿]/;
 const ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip', 'data-tooltip'];
 
-async function englishPage(extra = []) {
+async function englishPage(extra: string[] = []): Promise<EnglishWindow> {
   const dom = new JSDOM('<html data-lang="en"><body></body></html>', { runScripts: 'outside-only', url: 'http://127.0.0.1/' });
   for (const file of ['i18n-en.js', 'i18n.js', ...extra]) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file }).runInContext(dom.getInternalVMContext());
   }
-  return dom.window;
+  return dom.window as unknown as EnglishWindow;
 }
 
 // Chinese left in product copy; user data (data-i18n-skip, data-i18n-data) may stay Chinese.
-function leftoverChinese(root, { skipHidden = false } = {}) {
-  const left = [];
+function leftoverChinese(root: Element, { skipHidden = false } = {}): string[] {
+  const left: string[] = [];
   const skip = `[data-i18n-data],[data-i18n-skip],code${skipHidden ? ',[hidden]' : ''}`;
   for (const el of [root, ...root.querySelectorAll('*')]) {
     if (el.closest(skip)) continue;
-    for (const node of el.childNodes) if (node.nodeType === 3 && HAN.test(node.nodeValue)) left.push(node.nodeValue.trim());
+    for (const node of el.childNodes) if (node.nodeType === 3 && HAN.test(node.nodeValue ?? '')) left.push((node.nodeValue ?? '').trim());
     // data-i18n-data-attrs names attributes that carry user data (see web/i18n.js).
     const dataAttrs = (el.getAttribute('data-i18n-data-attrs') || '').split(/\s+/);
     for (const name of ATTRS) {
@@ -46,22 +55,22 @@ const EXECUTIONS = [
   { id: 'sjx-1', jobId: 'job-ok', jobName: NAME, jobKind: 'assistant', projectId: 'project-1', traceId: '0123456789abcdef0123456789abcdef', triggerOrigin: 'manual_run', status: 'success', assistantMessage: REPLY, sessionId: 'ses-gone', sessionGone: true, startedAt: '2026-11-27T05:27:21Z', finishedAt: '2026-11-27T05:28:24Z', durationMs: 63000 },
   { id: 'sjx-2', jobId: 'job-failed', jobName: '巡检-Cursor', jobKind: 'assistant', projectId: 'project-1', traceId: 'fedcba9876543210fedcba9876543210', triggerOrigin: 'manual_run', status: 'failed', error: ERROR, sessionId: 'ses-failed', startedAt: '2026-11-27T05:32:17Z', finishedAt: '2026-11-27T05:32:17Z', durationMs: 400 },
 ];
-const routes = (items = EXECUTIONS) => [
+const routes = (items: Array<Record<string, unknown>> = EXECUTIONS) => [
   { method: 'GET', path: '/api/assistant/models', body: { default: 'glm-test', models: [{ id: 'glm-test', name: 'GLM Test', family: 'glm' }], engines: [{ id: 'codebuddy', name: 'CodeBuddy', configured: true }] } },
   { method: 'GET', path: /^\/api\/schedule-job-executions\/dashboard\?/, body: { items, total: items.length, records: items.length, recentFailed: 1, overview: { current: { total: 2, finished: 2, success: 1, failed: 1, running: 0, avgMs: 31700 }, previous: { total: 0 } } } },
 ];
 
-async function englishCopy(t, app, selectors) {
+async function englishCopy(t: test.TestContext, app: LoadedApp, selectors: string[]): Promise<HTMLElement> {
   const en = await englishPage();
   t.after(() => en.close());
   const root = en.document.createElement('div');
-  root.innerHTML = selectors.map((s) => app.document.querySelector(s).outerHTML).join('');
+  root.innerHTML = selectors.map((s) => app.document.querySelector(s)!.outerHTML).join('');
   en.document.body.append(root);
   await new Promise((resolve) => en.setTimeout(resolve, 0));
   return root;
 }
 
-async function scheduleApp(t, executions) {
+async function scheduleApp(t: test.TestContext, executions?: Array<Record<string, unknown>>) {
   const app = await loadApp({ routes: routes(executions) });
   t.after(app.close);
   // The app page runs i18n.js in Chinese; lfT answers in English like a page loaded with data-lang="en".
@@ -78,9 +87,9 @@ test('English AI schedule list keeps job names and AI replies as written and lea
   assert.deepEqual(leftoverChinese(root), []);
   const names = [...root.querySelectorAll('.schedule-job-main b [data-i18n-skip]')].map((el) => el.textContent);
   assert.deepEqual(names.sort(), [NAME, '巡检-Cursor', '巡检-Pi'].sort());
-  const text = root.textContent.replace(/\s+/g, ' ');
+  const text = (root.textContent ?? '').replace(/\s+/g, ' ');
   assert.ok(text.includes(REPLY), 'the AI reply is not fragment-translated');
-  assert.ok(root.querySelector('[data-edit-schedule="job-ok"] small').textContent.endsWith(`, ${REPLY}`), 'the reply keeps its separator');
+  assert.ok(root.querySelector('[data-edit-schedule="job-ok"] small')!.textContent!.endsWith(`, ${REPLY}`), 'the reply keeps its separator');
   assert.ok(text.includes(ERROR), 'the server error is not fragment-translated');
   assert.doesNotMatch(text, /READMESummary|Current project/);
   assert.match(text, /3 tasks/);
@@ -88,16 +97,16 @@ test('English AI schedule list keeps job names and AI replies as written and lea
   assert.match(text, /Hourly · Same conversation · Running/);
   assert.deepEqual([...root.querySelectorAll('.schedule-latest-btn')].map((el) => el.textContent), ['Run history (session cleaned up)', 'View failed conversation ↗', 'View live run ↗']);
   // Accessible names: the product words are English, the job name is kept as written.
-  assert.equal(root.querySelector('[data-toggle-schedule="job-ok"]').getAttribute('aria-label'), `Enable ${NAME}`);
-  assert.equal(root.querySelector('[data-schedule-menu="job-ok"]').getAttribute('aria-label'), `More actions: ${NAME}`);
+  assert.equal(root.querySelector('[data-toggle-schedule="job-ok"]')!.getAttribute('aria-label'), `Enable ${NAME}`);
+  assert.equal(root.querySelector('[data-schedule-menu="job-ok"]')!.getAttribute('aria-label'), `More actions: ${NAME}`);
 });
 
 test('the English LOOP trigger explains the baseline pause and recovery', async (t) => {
   const app = await scheduleApp(t);
   await app.evaluate("openScheduleJobModal('dispatch')");
   const root = await englishCopy(t, app, ['#scheduleModalHint']);
-  assert.match(root.textContent, /dispatch pauses while an alignment agent resolves and merges the conflict/);
-  assert.doesNotMatch(root.textContent, HAN);
+  assert.match(root.textContent ?? '', /dispatch pauses while an alignment agent resolves and merges the conflict/);
+  assert.doesNotMatch(root.textContent ?? '', HAN);
 });
 
 test('English AI schedule editor shows the latest-run bar and run options in English', async (t) => {
@@ -106,14 +115,14 @@ test('English AI schedule editor shows the latest-run bar and run options in Eng
   await settle(6);
   const root = await englishCopy(t, app, ['#scheduleModal']);
   assert.deepEqual(leftoverChinese(root, { skipHidden: true }), []);
-  const bar = root.querySelector('#scheduleLatestExecBar');
-  assert.match(bar.textContent, /Latest run/);
-  assert.equal(bar.querySelector('[data-modal-run-schedule]').textContent, 'Run once now');
-  assert.equal(bar.querySelector('[data-modal-jump-latest]').textContent, 'View failed conversation ↗');
-  assert.equal(bar.querySelector('.schedule-latest-exec-summary').textContent, ERROR, 'the error is shown as written');
-  assert.equal(root.querySelector('#scheduleSaveAndRun').textContent, 'Save and run now');
-  assert.equal(root.querySelector('[type=submit]').textContent, 'Save only');
-  assert.match(root.querySelector('.schedule-open-after-run').textContent, /Open the conversation after running/);
+  const bar = root.querySelector('#scheduleLatestExecBar')!;
+  assert.match(bar.textContent ?? '', /Latest run/);
+  assert.equal(bar.querySelector('[data-modal-run-schedule]')!.textContent, 'Run once now');
+  assert.equal(bar.querySelector('[data-modal-jump-latest]')!.textContent, 'View failed conversation ↗');
+  assert.equal(bar.querySelector('.schedule-latest-exec-summary')!.textContent, ERROR, 'the error is shown as written');
+  assert.equal(root.querySelector('#scheduleSaveAndRun')!.textContent, 'Save and run now');
+  assert.equal(root.querySelector('[type=submit]')!.textContent, 'Save only');
+  assert.match(root.querySelector('.schedule-open-after-run')!.textContent ?? '', /Open the conversation after running/);
 });
 
 test('English AI schedule editor keeps the live-run hint translated while a run is in progress', async (t) => {
@@ -122,13 +131,13 @@ test('English AI schedule editor keeps the live-run hint translated while a run 
   await settle(6);
   const root = await englishCopy(t, app, ['#scheduleLatestExecBar']);
   assert.deepEqual(leftoverChinese(root), []);
-  assert.match(root.textContent, /Running on the server\. Once the conversation is ready, click to watch it live\./);
-  assert.equal(root.querySelector('[data-modal-jump-latest]').textContent, 'View live run ↗');
+  assert.match(root.textContent ?? '', /Running on the server\. Once the conversation is ready, click to watch it live\./);
+  assert.equal(root.querySelector('[data-modal-jump-latest]')!.textContent, 'View live run ↗');
 });
 
 test('English run history keeps job names, AI replies and errors as written', async (t) => {
   const app = await scheduleApp(t);
-  app.document.querySelector('[data-ai-schedule-tab="executions"]').click();
+  app.document.querySelector<HTMLElement>('[data-ai-schedule-tab="executions"]')!.click();
   await settle(8);
   const root = await englishCopy(t, app, ['#scheduleExecList']);
   const names = [...root.querySelectorAll('.sched-exec-name')].map((el) => el.textContent);
@@ -136,21 +145,21 @@ test('English run history keeps job names, AI replies and errors as written', as
   const lines = [...root.querySelectorAll('.sched-exec-main p')].map((el) => el.textContent);
   assert.deepEqual(lines, [REPLY, ERROR]);
   assert.deepEqual([...root.querySelectorAll('.sched-exec-action > span')].map((el) => el.textContent), ['Session cleaned up', 'Open conversation']);
-  assert.equal(root.querySelector('[data-schedule-menu="sjx-1"]').getAttribute('aria-label').startsWith(`More actions: ${NAME} `), true);
+  assert.equal(root.querySelector('[data-schedule-menu="sjx-1"]')!.getAttribute('aria-label')!.startsWith(`More actions: ${NAME} `), true);
   const options = [...app.document.querySelectorAll('#scheduleExecJob option')].slice(1);
   assert.ok(options.length && options.every((o) => o.hasAttribute('data-i18n-skip')), 'job names in the filter are never translated');
 });
 
 test('English run-history filter keeps the chosen job name in the overview scope', async (t) => {
   const app = await scheduleApp(t);
-  app.document.querySelector('[data-ai-schedule-tab="executions"]').click();
+  app.document.querySelector<HTMLElement>('[data-ai-schedule-tab="executions"]')!.click();
   await settle(8);
-  const job = app.document.querySelector('#scheduleExecJob');
+  const job = app.document.querySelector<HTMLSelectElement>('#scheduleExecJob')!;
   job.value = 'job-ok';
   job.dispatchEvent(new app.window.Event('change'));
   await settle(8);
   const root = await englishCopy(t, app, ['#scheduleExecOverviewScope', '#scheduleExecJob']);
-  assert.equal(root.querySelector('#scheduleExecOverviewScope').textContent, `(Last 7 days · ${NAME})`);
+  assert.equal(root.querySelector('#scheduleExecOverviewScope')!.textContent, `(Last 7 days · ${NAME})`);
   const [all, ...names] = [...root.querySelectorAll('option')].map((o) => o.textContent);
   assert.equal(all, 'All tasks');
   assert.deepEqual(names.sort(), ['巡检-Cursor', '巡检-Pi', NAME].sort());
@@ -165,11 +174,11 @@ test('a job name that equals product copy is shown as typed in English', async (
   const root = await englishCopy(t, app, ['#aiSchedulesView .tabs, #aiSchedulesView [role=tablist]', '#aiScheduleProjectPanel']);
   const row = root.querySelector('[data-edit-schedule="job-copy"]');
   assert.ok(row);
-  assert.ok(row.textContent.includes('执行记录'), 'the task name is kept');
-  assert.ok(row.textContent.includes('代码审查'), 'an AI reply that equals product copy is kept');
-  assert.ok(!row.textContent.includes('Run history'), 'the task name is not translated to product copy');
-  assert.equal(root.querySelector('[data-schedule-menu="job-copy"]').getAttribute('aria-label'), 'More actions: 执行记录');
-  assert.equal(root.querySelector('[data-toggle-schedule="job-copy"]').getAttribute('aria-label'), 'Enable 执行记录');
+  assert.ok((row.textContent ?? '').includes('执行记录'), 'the task name is kept');
+  assert.ok((row.textContent ?? '').includes('代码审查'), 'an AI reply that equals product copy is kept');
+  assert.ok(!(row.textContent ?? '').includes('Run history'), 'the task name is not translated to product copy');
+  assert.equal(root.querySelector('[data-schedule-menu="job-copy"]')!.getAttribute('aria-label'), 'More actions: 执行记录');
+  assert.equal(root.querySelector('[data-toggle-schedule="job-copy"]')!.getAttribute('aria-label'), 'Enable 执行记录');
 });
 
 test('English run details label every field in English and keep the reply and run titles as written', async (t) => {
@@ -178,16 +187,16 @@ test('English run details label every field in English and keep the reply and ru
     { ...EXECUTIONS[0], model: 'deepseek-v4.1-flash', usage },
     { id: 'sjx-3', jobId: 'job-loop', jobName: 'LOOP 巡检', jobKind: 'dispatch', projectId: 'project-1', traceId: 'aa'.repeat(16), triggerOrigin: 'schedule', status: 'success', pulled: 3, dispatched: 1, runs: [{ runId: 'run-1', issueTitle: '执行记录' }], startedAt: '2026-11-27T06:00:00Z', finishedAt: '2026-11-27T06:00:05Z', durationMs: 5000 },
   ]);
-  app.document.querySelector('[data-ai-schedule-tab="executions"]').click();
+  app.document.querySelector<HTMLElement>('[data-ai-schedule-tab="executions"]')!.click();
   await settle(8);
   const root = await englishCopy(t, app, ['#scheduleExecList']);
-  const labels = [...root.querySelectorAll('.sched-exec-fields dt, .sched-exec-detail-text > b')].map((el) => el.textContent);
+  const labels = [...root.querySelectorAll('.sched-exec-fields dt, .sched-exec-detail-text > b')].map((el) => el.textContent ?? '');
   assert.deepEqual(labels.filter((text) => HAN.test(text)), []);
   for (const label of ['Start time', 'End time', 'Total tokens', 'Input tokens', 'Output tokens', 'Cache read tokens', 'Cache write tokens', 'AI reply', 'Candidates / started', 'Dispatched runs']) {
     assert.ok(labels.includes(label), `${label} is shown`);
   }
   assert.equal(root.querySelector('.sched-exec-detail pre')?.textContent, REPLY);
-  assert.equal(root.querySelector('.sched-exec-run [data-i18n-skip]').textContent, '执行记录', 'a dispatched requirement title is kept as typed');
+  assert.equal(root.querySelector('.sched-exec-run [data-i18n-skip]')!.textContent, '执行记录', 'a dispatched requirement title is kept as typed');
 });
 
 test('the Harness select panel and trigger keep user-data options as written in English', async (t) => {
@@ -209,7 +218,7 @@ test('the Harness select panel and trigger keep user-data options as written in 
   await tick();
   inline.dispatchEvent(new en.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
   await tick();
-  const labels = (root) => [...root.querySelectorAll('.hui-select-option-label')].map((el) => el.textContent);
+  const labels = (root: Element) => [...root.querySelectorAll('.hui-select-option-label')].map((el) => el.textContent);
   const panel = doc.querySelector('.hui-select-panel');
   assert.ok(panel, 'the inline panel opens on mousedown');
   // Product copy is translated; marked user data is not fragment-translated.
@@ -223,10 +232,10 @@ test('the Harness select panel and trigger keep user-data options as written in 
   trigger.append(...options());
   doc.body.append(trigger);
   const api = en.HuiSelect.enhance(trigger);
-  const value = () => api.trigger.querySelector('.hui-select-value');
+  const value = () => api.trigger.querySelector('.hui-select-value')!;
   await tick();
   assert.equal(value().textContent, 'All tasks');
-  const pick = (index) => { trigger.options[index].selected = true; trigger.dispatchEvent(new en.Event('change')); };
+  const pick = (index: number) => { trigger.options[index].selected = true; trigger.dispatchEvent(new en.Event('change')); };
   pick(2);
   await tick();
   assert.equal(value().textContent, '执行记录');
@@ -339,14 +348,14 @@ test('English publish toast names the Shared task market without mixing language
   const source = { id: 'source-job', projectId: 'project-1', name: '巡检-README摘要', skipDispatch: true, assistantPrompt: '检查需求' };
   app.evaluate(`state.data.scheduleJobs=${JSON.stringify([source])};renderScheduleJobs()`);
   app.router.get('/api/shared-schedule-tasks', []);
-  app.router.post('/api/schedule-jobs/source-job/publish', (call) => ({ id: 'shared-1', sourceProjectId: 'project-1', sourceJobId: 'source-job', ...call.body, version: 1 }));
-  app.document.querySelector('[data-publish-schedule]').click();
+  app.router.post('/api/schedule-jobs/source-job/publish', (call) => ({ id: 'shared-1', sourceProjectId: 'project-1', sourceJobId: 'source-job', ...(call.body as Record<string, unknown>), version: 1 }));
+  app.document.querySelector<HTMLElement>('[data-publish-schedule]')!.click();
   await settle(4);
-  const form = app.document.querySelector('#sharedSchedulePublishForm');
-  form.elements.prompt.value = '检查需求';
+  const form = app.document.querySelector<HTMLFormElement>('#sharedSchedulePublishForm')!;
+  (form.elements as unknown as Record<string, HTMLInputElement>).prompt.value = '检查需求';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(5);
-  const toasts = [...app.evaluate('window.__toasts')];
+  const toasts = [...app.evaluate<string[]>('window.__toasts')];
   assert.deepEqual(toasts, ['Published version 1 to the Shared task market. Other projects can subscribe to it now']);
 });
 
@@ -364,23 +373,23 @@ test('English Shared task market, version dialog and subscription keep shared ta
   const market = await englishCopy(t, app, ['#aiScheduleMarketPanel']);
   const card = market.querySelector('.mcp-market-card');
   assert.ok(card, 'the market card renders');
-  assert.equal(card.querySelector('h3').textContent, '代码审查');
-  assert.equal(card.querySelector('.shared-schedule-market-source').textContent, '执行记录');
-  assert.equal(card.querySelector('p').textContent, '测试');
+  assert.equal(card.querySelector('h3')!.textContent, '代码审查');
+  assert.equal(card.querySelector('.shared-schedule-market-source')!.textContent, '执行记录');
+  assert.equal(card.querySelector('p')!.textContent, '测试');
 
   await app.evaluate("openSharedScheduleVersions('shared-1', false)");
   await settle(4);
   const versions = await englishCopy(t, app, ['#sharedScheduleVersionModal']);
-  const versionText = versions.textContent.replace(/\s+/g, ' ');
+  const versionText = (versions.textContent ?? '').replace(/\s+/g, ' ');
   for (const kept of ['代码审查', '执行记录', '修复']) assert.ok(versionText.includes(kept), `version dialog keeps ${kept}: ${versionText}`);
   assert.doesNotMatch(versionText, /Code review|Run history|\bFix\b/);
   app.evaluate("document.querySelector('#sharedScheduleVersionModal').classList.remove('open')");
 
   await app.evaluate("selectAIScheduleTab('market')");
-  app.document.querySelector('[data-subscribe-shared]').click();
+  app.document.querySelector<HTMLElement>('[data-subscribe-shared]')!.click();
   await settle(5);
   const binding = await englishCopy(t, app, ['#sharedScheduleBinding']);
-  const bindingText = binding.textContent.replace(/\s+/g, ' ');
+  const bindingText = (binding.textContent ?? '').replace(/\s+/g, ' ');
   for (const kept of ['代码审查', '执行记录', '测试']) assert.ok(bindingText.includes(kept), `subscription keeps ${kept}: ${bindingText}`);
   assert.doesNotMatch(bindingText, /Code review|Run history|Testing/);
   assert.match(bindingText, /Source: 执行记录/);
@@ -397,23 +406,23 @@ test('English run-history tab leaves no Chinese in the overview, filters, table,
     { id: 'sjx-4', jobId: 'job-loop', jobName: 'LOOP 巡检', jobKind: 'dispatch', projectId: 'project-1', triggerOrigin: 'timer', status: 'success', pulled: 0, dispatched: 0, startedAt: '2026-11-27T07:00:00Z', finishedAt: '2026-11-27T07:01:05Z', durationMs: 65000 },
     { id: 'sjx-5', jobId: 'job-live', jobName: '巡检-Pi', jobKind: 'assistant', projectId: 'project-1', triggerOrigin: 'timer', status: 'running', startedAt: '2026-11-27T08:00:00Z' },
   ]);
-  app.document.querySelector('[data-ai-schedule-tab="executions"]').click();
+  app.document.querySelector<HTMLElement>('[data-ai-schedule-tab="executions"]')!.click();
   await settle(8);
   // A week with a long average and a previous week to compare against.
   app.evaluate("scheduleExecOverview={current:{total:5,finished:4,success:3,failed:1,running:1,avgMs:3725000,metered:1,tokens:{total:1530}},previous:{total:2,finished:2,success:2,failed:0,avgMs:4000,metered:0}};renderScheduleExecutions()");
   await settle(2);
-  app.document.querySelector('[data-exec-toggle="sjx-1"]').click();
+  app.document.querySelector<HTMLElement>('[data-exec-toggle="sjx-1"]')!.click();
   await settle(2);
   const root = await englishCopy(t, app, ['#aiScheduleExecPanel']);
   // The AI reply and the server error inside the expanded <pre> are data, shown as written.
   assert.deepEqual(leftoverChinese(root).filter((text) => text !== REPLY && text !== ERROR), []);
-  const text = root.textContent.replace(/\s+/g, ' ');
+  const text = (root.textContent ?? '').replace(/\s+/g, ' ');
   for (const copy of ['Run overview', 'Average duration', 'Total tokens', 'Trigger time', 'Copy diagnostics', 'Only this task', 'Edit task', 'Per page', 'Page 1 of 1', 'No run to view']) {
     assert.ok(text.includes(copy), `${copy} is shown: ${text}`);
   }
   assert.match(text, /1h 2m/, 'durations use English units');
   assert.match(text, /Candidates 3 · Started 1/);
-  assert.equal(root.querySelector('[data-copy-trace]').getAttribute('aria-label'), `Copy the trace ID and diagnostics: ${'0123456789abcdef0123456789abcdef'}`);
+  assert.equal(root.querySelector('[data-copy-trace]')!.getAttribute('aria-label'), `Copy the trace ID and diagnostics: ${'0123456789abcdef0123456789abcdef'}`);
   // Job names and requirement titles stay as written.
   assert.ok([...root.querySelectorAll('.sched-exec-name')].map((el) => el.textContent).includes('LOOP 巡检'));
 });
@@ -422,18 +431,18 @@ test('English run summary separates several requirement titles with a comma', as
   const app = await scheduleApp(t, [
     { id: 'sjx-6', jobId: 'job-loop', jobName: 'LOOP 巡检', jobKind: 'dispatch', projectId: 'project-1', traceId: 'bb'.repeat(16), triggerOrigin: 'timer', status: 'success', pulled: 3, dispatched: 2, runs: [{ runId: 'run-1', issueTitle: '执行记录' }, { runId: 'run-2', issueTitle: '修复登录' }], startedAt: '2026-11-27T06:00:00Z', finishedAt: '2026-11-27T06:00:05Z', durationMs: 5000 },
   ]);
-  app.document.querySelector('[data-ai-schedule-tab="executions"]').click();
+  app.document.querySelector<HTMLElement>('[data-ai-schedule-tab="executions"]')!.click();
   await settle(8);
   const root = await englishCopy(t, app, ['#aiScheduleExecPanel']);
-  const line = root.querySelector('.sched-exec-message').textContent.replace(/\s+/g, ' ');
+  const line = (root.querySelector('.sched-exec-message')!.textContent ?? '').replace(/\s+/g, ' ');
   assert.equal(line, 'Candidates 3 · Started 2 · 执行记录, 修复登录');
 });
 
 test('English copied run diagnostics use English field names', async (t) => {
   const app = await scheduleApp(t);
-  app.document.querySelector('[data-ai-schedule-tab="executions"]').click();
+  app.document.querySelector<HTMLElement>('[data-ai-schedule-tab="executions"]')!.click();
   await settle(8);
-  const report = app.evaluate("scheduleTraceDiagnostics('0123456789abcdef0123456789abcdef')");
+  const report = app.evaluate<string>("scheduleTraceDiagnostics('0123456789abcdef0123456789abcdef')");
   const lines = report.split('\n');
   assert.equal(lines[0], 'Scheduled task run diagnostics');
   for (const line of lines.slice(1)) assert.doesNotMatch(line.split(': ')[0], /[㐀-鿿]/, line);
@@ -457,36 +466,36 @@ test('English Shared task market, details, subscription and publish dialogs leav
   await settle(4);
   const market = await englishCopy(t, app, ['#sharedScheduleSearchField', '#aiScheduleMarketPanel']);
   assert.deepEqual(leftoverChinese(market), []);
-  assert.match(market.textContent.replace(/\s+/g, ' '), /1 parameter/);
-  assert.match(market.textContent.replace(/\s+/g, ' '), /1 subscribed in this project/);
+  assert.match((market.textContent ?? '').replace(/\s+/g, ' '), /1 parameter/);
+  assert.match((market.textContent ?? '').replace(/\s+/g, ' '), /1 subscribed in this project/);
 
   await app.evaluate("openSharedScheduleVersions('shared-1', false)");
   await settle(4);
   const details = await englishCopy(t, app, ['#sharedScheduleVersionModal']);
   // The prompt is shown as published, in a <pre> the translator never touches.
-  const asWritten = (text) => text !== shared.prompt;
+  const asWritten = (text: string) => text !== shared.prompt;
   assert.deepEqual(leftoverChinese(details).filter(asWritten), []);
-  assert.match(details.querySelector('small').textContent, /^天数 \(days, integer, required, default 7\)$/);
+  assert.match(details.querySelector('small')!.textContent ?? '', /^天数 \(days, integer, required, default 7\)$/);
 
   app.evaluate("document.querySelector('#sharedScheduleVersionModal').classList.remove('open')");
-  app.document.querySelector('[data-subscribe-shared]').click();
+  app.document.querySelector<HTMLElement>('[data-subscribe-shared]')!.click();
   await settle(5);
   const binding = await englishCopy(t, app, ['#sharedScheduleBinding']);
   assert.deepEqual(leftoverChinese(binding).filter(asWritten), []);
   // The parameter label is what the publisher typed: kept as written, text and accessible name.
-  assert.equal(binding.querySelector('[data-shared-param="days"]').getAttribute('aria-label'), '天数');
-  assert.equal(binding.querySelector('.shared-schedule-values label [data-i18n-skip]').textContent, '天数');
+  assert.equal(binding.querySelector('[data-shared-param="days"]')!.getAttribute('aria-label'), '天数');
+  assert.equal(binding.querySelector('.shared-schedule-values label [data-i18n-skip]')!.textContent, '天数');
   // The label grid has one cell for the name and its required mark: a bare
   // " *" text node would be a grid item of its own and wrap below the name.
-  const requiredLabel = binding.querySelector('.shared-schedule-values label');
-  assert.equal(requiredLabel.firstElementChild.textContent, '天数 *');
-  assert.deepEqual([...requiredLabel.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim()), []);
+  const requiredLabel = binding.querySelector('.shared-schedule-values label')!;
+  assert.equal(requiredLabel.firstElementChild!.textContent, '天数 *');
+  assert.deepEqual([...requiredLabel.childNodes].filter((n) => n.nodeType === 3 && (n.nodeValue ?? '').trim()), []);
   app.evaluate("closeScheduleJobModal()");
 
   await app.evaluate("selectAIScheduleTab('project')");
   app.evaluate("renderScheduleJobs()");
   await settle(2);
-  const upgrade = app.document.querySelector('[data-shared-versions="sub-job"]');
+  const upgrade = app.document.querySelector<HTMLElement>('[data-shared-versions="sub-job"]');
   assert.ok(upgrade, 'the subscription offers the new version');
   upgrade.click();
   await settle(6);
@@ -494,13 +503,13 @@ test('English Shared task market, details, subscription and publish dialogs leav
   assert.deepEqual(leftoverChinese(editor).filter(asWritten), []);
   assert.equal(editor.querySelector('#sharedScheduleVersionEditor')?.getAttribute('aria-label'), 'Subscription version comparison');
   for (const label of editor.querySelectorAll('.shared-schedule-values label')) {
-    assert.deepEqual([...label.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim()), [], 'the required mark stays in the name cell');
+    assert.deepEqual([...label.childNodes].filter((n) => n.nodeType === 3 && (n.nodeValue ?? '').trim()), [], 'the required mark stays in the name cell');
   }
   app.evaluate("closeScheduleJobModal()");
 
-  app.document.querySelector('[data-publish-schedule="source-job"]').click();
+  app.document.querySelector<HTMLElement>('[data-publish-schedule="source-job"]')!.click();
   await settle(4);
-  app.document.querySelector('#sharedScheduleAddParameter, [data-add-shared-parameter]')?.click();
+  app.document.querySelector<HTMLElement>('#sharedScheduleAddParameter, [data-add-shared-parameter]')?.click();
   await settle(1);
   const publish = await englishCopy(t, app, ['#sharedSchedulePublishModal']);
   assert.deepEqual(leftoverChinese(publish), []);
@@ -512,5 +521,5 @@ test('English LOOP dispatch tab leaves no Chinese product copy', async (t) => {
   await settle(4);
   const root = await englishCopy(t, app, ['#aiScheduleTriggerPanel']);
   assert.deepEqual(leftoverChinese(root), []);
-  assert.match(root.textContent, /Click “Set up trigger”/);
+  assert.match(root.textContent ?? '', /Click “Set up trigger”/);
 });

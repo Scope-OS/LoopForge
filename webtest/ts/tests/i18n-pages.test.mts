@@ -3,18 +3,22 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
+import { JSDOM, type JSDOMWindow } from 'jsdom';
 import { WEB_ROOT } from '../lib/load-app.mjs';
+
+interface EnglishWindow extends JSDOMWindow {
+  lfTranslate: (zh: string) => string;
+}
 
 const HAN = /[㐀-鿿「」，。：（）、；！？]/;
 
 // A page in English mode: i18n.js rewrites the Chinese copy with i18n-en.js.
-async function englishPage() {
+async function englishPage(): Promise<EnglishWindow> {
   const dom = new JSDOM('<html data-lang="en"><body></body></html>', { runScripts: 'outside-only', url: 'http://127.0.0.1/' });
   for (const file of ['i18n-en.js', 'i18n.js']) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file }).runInContext(dom.getInternalVMContext());
   }
-  return dom.window;
+  return dom.window as unknown as EnglishWindow;
 }
 
 // The copy these pages render in Chinese; every one must come out in English.
@@ -110,9 +114,9 @@ test('English mode keeps counted phrases inside user-typed names', async (t) => 
   host.innerHTML = '<h3><span title="每 2 次重试的修复 LOOP（3 个模型）">每 2 次重试的修复 LOOP（3 个模型）</span></h3><b class="bot-row-name">值班 3 个任务提醒</b>';
   window.document.body.append(host);
   await new Promise((resolve) => window.setTimeout(resolve, 0));
-  assert.equal(host.querySelector('span').textContent, '每 2 次重试的修复 LOOP（3 个模型）');
-  assert.equal(host.querySelector('span').getAttribute('title'), '每 2 次重试的修复 LOOP（3 个模型）');
-  assert.equal(host.querySelector('b').textContent, '值班 3 个任务提醒');
+  assert.equal(host.querySelector('span')!.textContent, '每 2 次重试的修复 LOOP（3 个模型）');
+  assert.equal(host.querySelector('span')!.getAttribute('title'), '每 2 次重试的修复 LOOP（3 个模型）');
+  assert.equal(host.querySelector('b')!.textContent, '值班 3 个任务提醒');
   // Counts set apart by non-Chinese separators are still UI copy.
   assert.equal(window.lfTranslate('https://open.bigmodel.cn/api/paas/v4 · Chat Completions · 2 个自定义模型'), 'https://open.bigmodel.cn/api/paas/v4 · Chat Completions · 2 custom models');
   assert.equal(window.lfTranslate('LOOP 评测 · 每 5 次').endsWith('Every 5 runs'), true);

@@ -32,7 +32,16 @@ test('issue attachments tray, preview modal (image, html, markdown, text), and U
   ];
 
   // Validate helpers + render tray
-  const meta = app.evaluate(`(() => {
+  const meta = app.evaluate<{
+    ext: string;
+    labelHtml: string;
+    labelMd: string;
+    labelFile: string;
+    previewJson: boolean;
+    url: string;
+    accepted: number;
+    error: string;
+  }>(`(() => {
     const fEmpty = new File([], 'empty.txt');
     const fHtml = new File(['<h1>Hi</h1>'], 'mock.html', { type: 'text/html' });
     const fMd = new File(['# Doc'], 'doc.md', { type: 'text/markdown' });
@@ -63,54 +72,54 @@ test('issue attachments tray, preview modal (image, html, markdown, text), and U
     });
   `);
 
-  const tray = app.document.getElementById('testAttTray');
+  const tray = app.document.getElementById('testAttTray')!;
   assert.equal(tray.querySelectorAll('li').length, 4);
 
   // 1. Preview image and close with Escape
-  await tray.querySelector('[data-preview-att="0"]').onclick();
-  const modal = app.document.getElementById('reqAssetPreviewModal');
+  await tray.querySelector<HTMLElement>('[data-preview-att="0"]')!.click();
+  const modal = app.document.getElementById('reqAssetPreviewModal')!;
   assert.equal(modal.classList.contains('open'), true);
-  assert.match(modal.querySelector('#reqAssetPreviewBody img').src, /\/img\/screen\.png/);
+  assert.match(modal.querySelector<HTMLImageElement>('#reqAssetPreviewBody img')!.src, /\/img\/screen\.png/);
   app.document.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(modal.classList.contains('open'), false);
 
   // 2. Preview HTML prototype: switch viewport, toggle source, copy HTML
-  await tray.querySelector('[data-preview-att="1"]').onclick();
-  const tabletBtn = modal.querySelector('[data-vp="tablet"]');
-  tabletBtn.onclick();
-  assert.match(modal.querySelector('.req-proto-stage').className, /is-tablet/);
-  const htmlModeBtn = [...modal.querySelectorAll('#reqAssetPreviewTools button')].find(b => b.textContent.includes('源码'));
-  await htmlModeBtn.onclick();
-  assert.match(modal.querySelector('.req-asset-code code').textContent, /<button>Go<\/button>/);
-  const copyHtmlBtn = [...modal.querySelectorAll('#reqAssetPreviewTools button')].find(b => b.textContent.includes('复制 HTML'));
-  await copyHtmlBtn.onclick();
+  await tray.querySelector<HTMLElement>('[data-preview-att="1"]')!.click();
+  const tabletBtn = modal.querySelector<HTMLElement>('[data-vp="tablet"]')!;
+  tabletBtn.click();
+  assert.match(modal.querySelector('.req-proto-stage')!.className, /is-tablet/);
+  const htmlModeBtn = [...modal.querySelectorAll<HTMLElement>('#reqAssetPreviewTools button')].find(b => b.textContent!.includes('源码'))!;
+  await htmlModeBtn.click();
+  assert.match(modal.querySelector('.req-asset-code code')!.textContent ?? '', /<button>Go<\/button>/);
+  const copyHtmlBtn = [...modal.querySelectorAll<HTMLElement>('#reqAssetPreviewTools button')].find(b => b.textContent!.includes('复制 HTML'))!;
+  await copyHtmlBtn.click();
   assert.equal(app.evaluate('window.__clipboardWrites.length'), 1);
 
   // 3. Preview Markdown: renders enhanced HTML block, toggles source, copies Markdown
-  await tray.querySelector('[data-preview-att="2"]').onclick();
+  await tray.querySelector<HTMLElement>('[data-preview-att="2"]')!.click();
   await settle();
-  const mdModeBtn = [...modal.querySelectorAll('#reqAssetPreviewTools button')].find(b => b.textContent.includes('源码'));
+  const mdModeBtn = [...modal.querySelectorAll<HTMLElement>('#reqAssetPreviewTools button')].find(b => b.textContent!.includes('源码'))!;
   assert.ok(mdModeBtn);
-  mdModeBtn.onclick();
-  assert.match(modal.querySelector('.req-asset-code code').textContent, /# Spec/);
-  mdModeBtn.onclick();
-  const copyMdBtn = [...modal.querySelectorAll('#reqAssetPreviewTools button')].find(b => b.textContent.includes('复制 Markdown'));
-  await copyMdBtn.onclick();
+  mdModeBtn.click();
+  assert.match(modal.querySelector('.req-asset-code code')!.textContent ?? '', /# Spec/);
+  mdModeBtn.click();
+  const copyMdBtn = [...modal.querySelectorAll<HTMLElement>('#reqAssetPreviewTools button')].find(b => b.textContent!.includes('复制 Markdown'))!;
+  await copyMdBtn.click();
   assert.equal(app.evaluate('window.__clipboardWrites.length'), 2);
 
   // 4. Preview plain text via fetch(textUrl) and test error path
-  await tray.querySelector('[data-preview-att="3"]').onclick();
+  await tray.querySelector<HTMLElement>('[data-preview-att="3"]')!.click();
   await settle();
-  assert.match(modal.querySelector('.req-asset-code code').textContent, /"hello":1/);
+  assert.match(modal.querySelector('.req-asset-code code')!.textContent ?? '', /"hello":1/);
   await app.evaluate(`openReqAssetPreview({ kind: 'file', name: 'missing.txt', textUrl: '/api/att/missing.txt' })`);
   await settle();
-  assert.match(modal.querySelector('.req-asset-error').textContent, /无法读取附件内容/);
-  modal.querySelector('[data-close-asset-preview]').click();
+  assert.match(modal.querySelector('.req-asset-error')!.textContent ?? '', /无法读取附件内容/);
+  modal.querySelector<HTMLElement>('[data-close-asset-preview]')!.click();
 
   // 5. Insert markdown & remove callbacks + clear tray
-  tray.querySelector('[data-insert-md="2"]').onclick();
-  tray.querySelector('[data-remove-att="1"]').onclick();
-  assert.deepEqual(JSON.parse(app.evaluate('JSON.stringify(window.__trayEvents)')), { removed: [1], inserted: ['a3'] });
+  tray.querySelector<HTMLElement>('[data-insert-md="2"]')!.click();
+  tray.querySelector<HTMLElement>('[data-remove-att="1"]')!.click();
+  assert.deepEqual(JSON.parse(app.evaluate<string>('JSON.stringify(window.__trayEvents)')), { removed: [1], inserted: ['a3'] });
   app.evaluate(`renderReqAttachmentTray(document.getElementById('testAttTray'), [])`);
   assert.equal(tray.hidden, true);
 });
@@ -125,26 +134,26 @@ test('HTML prototype composer and Markdown HTML block enhancer handle preview, c
   `);
   await settle();
 
-  const protoModal = app.document.getElementById('reqHtmlProtoModal');
+  const protoModal = app.document.getElementById('reqHtmlProtoModal')!;
   assert.equal(protoModal.classList.contains('open'), true);
 
   // Empty code warns and blocks submit
-  protoModal.querySelector('#reqHtmlProtoConfirm').onclick();
-  assert.match(app.document.body.textContent, /请先输入 HTML 原型代码/);
+  protoModal.querySelector<HTMLElement>('#reqHtmlProtoConfirm')!.click();
+  assert.match(app.document.body.textContent ?? '', /请先输入 HTML 原型代码/);
 
   // Toggle live preview on and off
-  const togglePreview = protoModal.querySelector('#reqHtmlProtoTogglePreview');
-  togglePreview.onclick();
-  assert.equal(protoModal.querySelector('#reqHtmlProtoPreviewWrap').hidden, false);
-  assert.match(protoModal.querySelector('#reqHtmlProtoFrame').src, /\/chatbot\/preview\.html/);
-  togglePreview.onclick();
-  assert.equal(protoModal.querySelector('#reqHtmlProtoPreviewWrap').hidden, true);
+  const togglePreview = protoModal.querySelector<HTMLElement>('#reqHtmlProtoTogglePreview')!;
+  togglePreview.click();
+  assert.equal(protoModal.querySelector<HTMLElement>('#reqHtmlProtoPreviewWrap')!.hidden, false);
+  assert.match(protoModal.querySelector<HTMLIFrameElement>('#reqHtmlProtoFrame')!.src, /\/chatbot\/preview\.html/);
+  togglePreview.click();
+  assert.equal(protoModal.querySelector<HTMLElement>('#reqHtmlProtoPreviewWrap')!.hidden, true);
 
   // Confirm with valid code and extensionless filename adds .html suffix
-  protoModal.querySelector('#reqHtmlProtoName').value = 'checkout/mock';
-  protoModal.querySelector('#reqHtmlProtoCode').value = '<main><button>Pay</button></main>';
-  protoModal.querySelector('#reqHtmlProtoConfirm').onclick();
-  assert.deepEqual(JSON.parse(app.evaluate('JSON.stringify(window.__createdProtos)')), [{ name: 'checkout_mock.html', type: 'text/html;charset=utf-8', size: 33 }]);
+  protoModal.querySelector<HTMLInputElement>('#reqHtmlProtoName')!.value = 'checkout/mock';
+  protoModal.querySelector<HTMLTextAreaElement>('#reqHtmlProtoCode')!.value = '<main><button>Pay</button></main>';
+  protoModal.querySelector<HTMLElement>('#reqHtmlProtoConfirm')!.click();
+  assert.deepEqual(JSON.parse(app.evaluate<string>('JSON.stringify(window.__createdProtos)')), [{ name: 'checkout_mock.html', type: 'text/html;charset=utf-8', size: 33 }]);
 
   // Enhance Markdown HTML blocks with and without headers
   app.evaluate(`
@@ -167,14 +176,14 @@ test('HTML prototype composer and Markdown HTML block enhancer handle preview, c
     enhanceMarkdownHtmlBlocks(container);
   `);
 
-  const blocks = app.document.querySelectorAll('#mdProtoBlocks .md-code-block');
+  const blocks = app.document.querySelectorAll<HTMLElement>('#mdProtoBlocks .md-code-block');
   assert.equal(blocks[0].dataset.htmlEnhanced, '1');
   assert.equal(blocks[2].dataset.htmlEnhanced, undefined);
   // First block auto-opens preview; second stays in source until toggled.
-  const firstToggle = blocks[0].querySelectorAll('.md-html-btn')[0];
-  firstToggle.onclick();
-  assert.equal(blocks[0].querySelector('.md-html-preview-wrap').hidden, true);
-  const expandBtn = blocks[0].querySelectorAll('.md-html-btn')[1];
-  expandBtn.onclick();
-  assert.equal(app.document.getElementById('reqAssetPreviewModal').classList.contains('open'), true);
+  const firstToggle = blocks[0].querySelectorAll<HTMLElement>('.md-html-btn')[0];
+  firstToggle.click();
+  assert.equal(blocks[0].querySelector<HTMLElement>('.md-html-preview-wrap')!.hidden, true);
+  const expandBtn = blocks[0].querySelectorAll<HTMLElement>('.md-html-btn')[1];
+  expandBtn.click();
+  assert.equal(app.document.getElementById('reqAssetPreviewModal')!.classList.contains('open'), true);
 });

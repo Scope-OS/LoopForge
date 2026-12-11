@@ -5,7 +5,32 @@ import { loadApp } from '../lib/load-app.mjs';
 test('issue model derives lanes, health, stages, outcomes, and action markup', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = structuredClone(app.evaluate(`(() => {
+  const result = structuredClone(app.evaluate<{
+    normalized: string[];
+    inferred: string[];
+    bindingOrder: string[];
+    playbooks: Array<{ default?: boolean }>;
+    laneNames: Array<[string, string, string]>;
+    quick: string[];
+    activeStage: { label: string };
+    activeActor: { title: string };
+    activeOutcome: { key: string };
+    failedStage: { label: string };
+    failedOutcome: { title: string };
+    waitingStage: { key: string };
+    cancelledStage: { label: string };
+    cancelledActor: { kind: string };
+    mrList: Array<{ iid: number }>;
+    mrLabel: string;
+    mrButtons: string;
+    block: string;
+    closedOutcome: { title: string };
+    reopen: string;
+    triggerClosed: string;
+    retrigger: boolean;
+    retriggerHTML: string;
+    chips: string[];
+  }>(`(() => {
     state.data.workflows=[
       {id:'wf-product',name:'产品交付',sopLane:'product',nodes:[{id:'p1',name:'定义'}],edges:[]},
       {id:'wf-back',name:'后端交付',tags:['backend'],nodes:[{id:'b1',name:'实现'}],edges:[]},
@@ -91,7 +116,13 @@ test('issue model derives lanes, health, stages, outcomes, and action markup', a
   assert.equal(result.retrigger, true);
   assert.match(result.retriggerHTML, /重新触发/);
   assert.deepEqual(result.chips, ['需要介入','修复','未指定 · +1']);
-  const edge = structuredClone(app.evaluate(`(() => {
+  const edge = structuredClone(app.evaluate<{
+    stages: string[];
+    askedTrigger: string;
+    actionKinds: string[];
+    triggers: string[];
+    externals: [string, boolean, boolean];
+  }>(`(() => {
     const base={id:'edge',projectId:'p1',title:'Edge',source:'local',kind:'requirement',
       status:'backlog',workflowId:'wf-product',clarification:{status:'ready'}};
     state.data.issues=[base];state.data.tasks=[];state.data.runs=[];
@@ -141,14 +172,14 @@ test('issue model derives lanes, health, stages, outcomes, and action markup', a
     const button=document.querySelector('[data-issue-menu]');
     showIssueActionMenu({preventDefault(){},stopPropagation(){},currentTarget:button},'menu-edge');
   `);
-  assert.match(app.document.querySelector('#issueActionPopover').textContent, /编辑需求/);
-  assert.match(app.document.querySelector('#issueActionPopover').textContent, /关闭需求/);
+  assert.match(app.document.querySelector('#issueActionPopover')!.textContent, /编辑需求/);
+  assert.match(app.document.querySelector('#issueActionPopover')!.textContent, /关闭需求/);
 });
 
 test('read-only project members can open requirements and logs without mutation controls', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`(() => {
+  const result = app.evaluate<{ row: string; detail: string; writable: boolean; restored: boolean }>(`(() => {
     state.authRequired = true;
     state.currentUser = { id: 62, loginName: 'viewer' };
     state.data.projects = [{ id: 'handoff', ownerId: 81, members: [{ userId: 62, role: 'viewer' }] }];

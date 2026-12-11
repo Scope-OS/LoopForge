@@ -5,10 +5,22 @@ import { loadApp } from '../lib/load-app.mjs';
 // A requirement worked on only in a conversation workspace has no LOOP nodes:
 // its stage follows the MR it handed in, and 查看 opens the requirement
 // instead of the empty run page.
+interface ConversationViewResult {
+  stage: string;
+  health: string;
+  progress: string;
+  progressCls: string;
+  cardCls: string;
+  failed: boolean;
+  card: string;
+  sop: string;
+  actions: string;
+}
+
 test('conversation requirements follow their MR and open the requirement drawer', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const out = JSON.parse(app.evaluate(`
+  const out = JSON.parse(app.evaluate<string>(`
     const pid=state.projectFilter||state.data.projects[0].id;
     const base={id:'iss-chat',projectId:pid,number:51,kind:'requirement',source:'local',status:'in_progress',title:'对话需求',conversationSessionId:'chat-1',workflowId:state.data.workflows[0].id};
     const ws={id:'ws-chat',kind:'workspace',workflowId:'conversation-workspace',status:'waiting',createdAt:new Date().toISOString(),executionContext:{projectId:pid,issueId:'iss-chat'},repositories:[{name:'web',baseBranch:'master',workBranch:'feature/chat-1'}],workflowSnapshot:{id:'conversation-workspace',name:'对话工作区'}};
@@ -37,7 +49,16 @@ test('conversation requirements follow their MR and open the requirement drawer'
     state.data.runs=[];
     const gone=view({...base,status:'in_review',...mr('opened')});
     JSON.stringify({dev,pending,direct,closedMR,merged,ended,withSOP,gone});
-  `));
+  `)) as {
+    dev: ConversationViewResult;
+    pending: ConversationViewResult;
+    direct: ConversationViewResult;
+    closedMR: ConversationViewResult;
+    merged: ConversationViewResult;
+    ended: ConversationViewResult;
+    withSOP: boolean;
+    gone: ConversationViewResult;
+  };
   assert.equal(out.dev.stage, '对话开发中');
   assert.equal(out.dev.health, 'active');
   assert.equal(out.dev.progress, '开发中');
@@ -70,10 +91,16 @@ test('conversation requirements follow their MR and open the requirement drawer'
   assert.equal(out.gone.sop, '对话工作区');
 });
 
+interface PushCardSummary {
+  badge: string;
+  links: string[];
+  flow: string;
+}
+
 test('conversation requirement drawer shows MR, branches and the conversation', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const out = JSON.parse(app.evaluate(`
+  const out = JSON.parse(app.evaluate<string>(`
     const pid=state.projectFilter||state.data.projects[0].id;
     const issue={id:'iss-chat',projectId:pid,number:51,kind:'requirement',source:'local',status:'in_review',title:'对话需求',conversationSessionId:'chat-1',
       deliveryMrs:[{url:'https://git.example.com/g/web/-/merge_requests/9',iid:9,state:'opened',repository:'web',targetBranch:'master'}],deliveryMrState:'opened'};
@@ -106,7 +133,29 @@ test('conversation requirement drawer shows MR, branches and the conversation', 
       deleted:deleted.textContent,deletedLink:!!deleted.querySelector('a[href*="chatSession"]'),
       fallback:noSnapshot.textContent,fallbackLink:!!noSnapshot.querySelector('a[href*="chatSession"]')
     });
-  `));
+  `)) as {
+    head: string;
+    badge: string;
+    flow: string;
+    cardLinks: string[];
+    artifacts: string;
+    acceptance: string;
+    activity: string;
+    push: string;
+    pushCards: PushCardSummary[];
+    sop: string;
+    link: string;
+    runLinks: number;
+    overview: string;
+    overviewRunLinks: number;
+    overviewChat: boolean;
+    delivery: string;
+    deliveryRunLinks: number;
+    deleted: string;
+    deletedLink: boolean;
+    fallback: string;
+    fallbackLink: boolean;
+  };
   assert.equal(out.head, 'MR 待合入');
   assert.equal(out.badge, 'MR 待合入');
   assert.equal(out.flow, 'feature/chat-1→master');
@@ -153,7 +202,7 @@ test('conversation requirement drawer shows MR, branches and the conversation', 
 test('conversation repo cards link GitHub branches, PRs and diffs', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const out = JSON.parse(app.evaluate(`
+  const out = JSON.parse(app.evaluate<string>(`
     const pid=state.projectFilter||state.data.projects[0].id;
     const issue={id:'iss-gh',projectId:pid,number:52,kind:'requirement',source:'local',status:'in_review',title:'对话需求',conversationSessionId:'chat-2',
       deliveryMrs:[{url:'https://github.com/acme/web/pull/12',iid:12,state:'opened',repository:'web',project:'acme/web',targetBranch:'main'}],deliveryMrState:'opened'};
@@ -171,7 +220,13 @@ test('conversation repo cards link GitHub branches, PRs and diffs', async (t) =>
       buttons:[...card.querySelectorAll('.conv-repo-actions a')].map(a=>a.textContent.trim()),
       unsubmitted:p.querySelector('.conv-repo .hui-badge')?.textContent
     });
-  `));
+  `)) as {
+    badge: string;
+    links: string[];
+    titles: string[];
+    buttons: string[];
+    unsubmitted: string;
+  };
   assert.equal(out.badge, 'PR 待合入');
   assert.deepEqual(out.links, [
     'https://github.com/acme/web',
@@ -190,7 +245,7 @@ test('conversation repo cards link GitHub branches, PRs and diffs', async (t) =>
 test('requirements that never ran describe how they will be handled', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const out = JSON.parse(app.evaluate(`
+  const out = JSON.parse(app.evaluate<string>(`
     const pid=state.projectFilter||state.data.projects[0].id;
     const none={id:'iss-none',projectId:pid,number:61,kind:'requirement',source:'local',status:'backlog',title:'不走 LOOP',sopMode:'none'};
     const bound={...none,id:'iss-sop',number:62,title:'走 LOOP',sopMode:'',workflowId:state.data.workflows[0].id};
@@ -208,7 +263,15 @@ test('requirements that never ran describe how they will be handled', async (t) 
       boundOutcome:issueOutcome(bound),boundTrigger:fact(boundView,'触发方式'),
       ranTrigger:fact(ranView,'触发方式')
     });
-  `));
+  `)) as {
+    noneOutcome: { body: string };
+    noneActor: { sub: string };
+    noneBanner: string;
+    noneTrigger: string;
+    boundOutcome: { body: string };
+    boundTrigger: string;
+    ranTrigger: string;
+  };
   assert.doesNotMatch(out.noneOutcome.body, /按 LOOP 执行/);
   assert.match(out.noneOutcome.body, /不使用 LOOP/);
   assert.doesNotMatch(out.noneActor.sub, /LOOP 节点/);

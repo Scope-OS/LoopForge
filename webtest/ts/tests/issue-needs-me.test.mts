@@ -25,7 +25,7 @@ const FIXTURE = `
 test('需要介入 counts gates waiting for approval and agrees with its filter and list', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const parallel = app.evaluate(`(() => {${FIXTURE}
+  const parallel = app.evaluate<{ stage: string; needMe: boolean; active: boolean; approvals: boolean }>(`(() => {${FIXTURE}
     state.data.workflows[0].nodes.push({id:'n2',name:'并行实现'});
     state.data.issues.push(mk('parallel'));
     state.data.runs.push(run('r-parallel','parallel','waiting',{n1:{status:'failed',error:'boom'},n2:{status:'succeeded'},g1:{status:'waiting_approval'}}));
@@ -37,7 +37,13 @@ test('需要介入 counts gates waiting for approval and agrees with its filter 
   assert.ok(parallel.needMe, 'a failed parallel node does not hide the gate from 需要介入');
   assert.ok(!parallel.active, 'nor is it 正在推进');
 
-  const sets = app.evaluate(`(() => {${FIXTURE}
+  const sets = app.evaluate<{
+    needMe: string[];
+    attention: string[];
+    active: string[];
+    cancelledHealth: string;
+    cancelledOutcome: string;
+  }>(`(() => {${FIXTURE}
     const ids=f=>state.data.issues.filter(i=>issueMatchesRunFilter(i,f)).map(i=>i.id).sort();
     return {needMe:state.data.issues.filter(issueNeedsMe).map(i=>i.id).sort(),attention:ids('attention'),active:ids('active'),
       cancelledHealth:issueRunHealth(state.data.issues[3]),cancelledOutcome:issueOutcome(state.data.issues[3]).key};
@@ -49,18 +55,18 @@ test('需要介入 counts gates waiting for approval and agrees with its filter 
   assert.equal(sets.cancelledOutcome, 'idle');
 
   app.evaluate(`renderDashboard()`);
-  const card = [...app.document.querySelectorAll('#dashStats .stat-card')].find(c => c.textContent.includes('需要介入'));
-  assert.equal(card.querySelector('.value').textContent, '3');
+  const card = [...app.document.querySelectorAll('#dashStats .stat-card')].find(c => c.textContent.includes('需要介入'))!;
+  assert.equal(card.querySelector('.value')!.textContent, '3');
   assert.match(card.textContent, /待审批/);
   assert.equal(app.document.querySelectorAll('#dashAttention [data-issue]').length, 3, 'the list under the card has the same items');
-  assert.equal(app.document.querySelector('#dashAttention [data-issue]').dataset.issue, 'gate', 'approvals come first');
+  assert.equal(app.document.querySelector<HTMLElement>('#dashAttention [data-issue]')!.dataset.issue, 'gate', 'approvals come first');
 
   app.evaluate(`state.issueView='table';setIssueRunFilter('attention',false)`);
   await settle(2);
   // Switching to the issues view reloads the fake API data; put the fixture back.
   app.evaluate(`(() => {${FIXTURE}})();renderIssues()`);
   assert.equal(app.evaluate(`state.issueRunFilter`), 'attention');
-  const shown = app.evaluate(`filteredIssues().map(i=>i.id).sort()`);
+  const shown = app.evaluate<string[]>(`filteredIssues().map(i=>i.id).sort()`);
   assert.deepEqual([...shown], ['confirm', 'failed', 'gate'], 'clicking 需要介入 keeps the gate waiting for approval');
   const metric = app.document.querySelector('#projectContextMetrics [data-issue-filter="attention"] b');
   assert.equal(metric?.textContent, '3', 'the project metric agrees');

@@ -8,7 +8,16 @@ import { loadApp } from '../lib/load-app.mjs';
 test('synced tracker issues keep their tracker key on every surface', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = structuredClone(await app.evaluate(`(() => {
+  const result = structuredClone(await app.evaluate<{
+    labels: string[];
+    searchLocalKey: string[];
+    searchGitHubKey: string[];
+    searchGongfengKey: string[];
+    runRefs: string[];
+    approvalKeys: string[];
+    modalGitHub: string;
+    modalLocal: string;
+  }>(`(() => {
     state.data.projects[0].key = 'SWP';
     const local = {id:'local-1',projectId:'project-1',number:1,title:'title_case 吞掉连续空格',source:'local',status:'todo',priority:'medium'};
     const github = {id:'gh-repo-1',projectId:'project-1',number:1,title:'word_count 全角空格',source:'github',kind:'issue',status:'todo',priority:'medium',
