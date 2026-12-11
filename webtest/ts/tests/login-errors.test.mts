@@ -8,30 +8,40 @@ import { WEB_ROOT, loadApp, settle } from '../lib/load-app.mjs';
 
 // The password endpoints answer a wrong password and the rate limit in English
 // only; the login page shows them in its own language.
-async function loginPage({ lang = 'zh', status, error, code, search = '' }) {
+interface LoginPageOptions {
+  lang?: string;
+  status: number;
+  error?: string;
+  code?: string;
+  search?: string;
+}
+
+type LoginWindow = JSDOM['window'] & { lfSetLang: (lang: string) => void };
+
+async function loginPage({ lang = 'zh', status, error, code, search = '' }: LoginPageOptions): Promise<LoginWindow> {
   const html = (await readFile(path.join(WEB_ROOT, 'login.html'), 'utf8')).replace(/<script[^>]*><\/script>/g, '');
   const dom = new JSDOM(lang === 'en' ? html.replace('<html', '<html data-lang="en"') : html, { runScripts: 'outside-only', url: 'http://127.0.0.1/login.html' + search });
   const { window } = dom;
-  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-  const reply = (code, body) => ({ ok: code < 400, status: code, json: async () => body });
-  window.fetch = async (url) => (String(url).includes('/api/auth/setup') ? reply(200, { signupEnabled: true }) : reply(status, { error, code }));
+  window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  const reply = (replyCode: number, body: unknown) => ({ ok: replyCode < 400, status: replyCode, json: async () => body });
+  window.fetch = (async (url: string | URL | Request) => (String(url).includes('/api/auth/setup') ? reply(200, { signupEnabled: true }) : reply(status, { error, code }))) as unknown as typeof window.fetch;
   for (const file of ['i18n-en.js', 'i18n.js', 'login.js']) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file }).runInContext(dom.getInternalVMContext());
   }
-  return window;
+  return window as LoginWindow;
 }
 
-async function submit(window, { register = false } = {}) {
+async function submit(window: LoginWindow, { register = false } = {}): Promise<string> {
   const { document } = window;
   await new Promise((resolve) => window.setTimeout(resolve, 0));
-  if (register) document.getElementById('switchMode').click();
-  const form = document.getElementById('loginForm');
-  form.elements.login.value = 'alice';
-  form.elements.password.value = 'wrong-password';
-  if (register) form.elements.confirm.value = 'wrong-password';
+  if (register) document.getElementById('switchMode')!.click();
+  const form = document.getElementById('loginForm') as HTMLFormElement;
+  (form.elements.namedItem('login') as HTMLInputElement).value = 'alice';
+  (form.elements.namedItem('password') as HTMLInputElement).value = 'wrong-password';
+  if (register) (form.elements.namedItem('confirm') as HTMLInputElement).value = 'wrong-password';
   form.dispatchEvent(new window.Event('submit', { cancelable: true }));
   for (let i = 0; i < 5; i += 1) await new Promise((resolve) => window.setTimeout(resolve, 0));
-  return document.getElementById('loginError').textContent;
+  return document.getElementById('loginError')!.textContent;
 }
 
 test('a wrong password is reported in the page language', async () => {
@@ -61,39 +71,40 @@ test('other server messages are still shown as returned', async () => {
 test('switching the language keeps the sign-up form and the typed user name', async () => {
   const html = (await readFile(path.join(WEB_ROOT, 'login.html'), 'utf8')).replace(/<script[^>]*><\/script>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://127.0.0.1/login.html' });
-  let { window } = dom;
-  window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
-  window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ signupEnabled: true }) });
+  let window = dom.window as LoginWindow;
+  window.matchMedia = (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  window.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ signupEnabled: true }) })) as unknown as typeof window.fetch;
   for (const file of ['i18n-en.js', 'i18n.js', 'login.js']) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file }).runInContext(dom.getInternalVMContext());
   }
   for (let i = 0; i < 3; i += 1) await new Promise((resolve) => window.setTimeout(resolve, 0));
   const { document } = window;
-  document.getElementById('switchMode').click();
+  document.getElementById('switchMode')!.click();
   assert.equal(window.location.hash, '#register', 'the sign-up state is in the URL');
-  assert.ok(!document.getElementById('confirmField').hidden);
-  document.getElementById('loginForm').elements.login.value = 'testuser_lang';
-  document.getElementById('loginForm').elements.password.value = 'secret-pass';
+  assert.ok(!document.getElementById('confirmField')!.hidden);
+  const firstForm = document.getElementById('loginForm') as HTMLFormElement;
+  (firstForm.elements.namedItem('login') as HTMLInputElement).value = 'testuser_lang';
+  (firstForm.elements.namedItem('password') as HTMLInputElement).value = 'secret-pass';
   // jsdom cannot reload; capture what the page stashes right before it would.
   try { window.lfSetLang('en'); } catch { /* location.reload is not implemented in jsdom. */ }
-  const stored = JSON.parse(window.sessionStorage.getItem('loopforge.login.draft'));
+  const stored = JSON.parse(window.sessionStorage.getItem('loopforge.login.draft')!);
   assert.deepEqual(stored, { mode: 'register', login: 'testuser_lang' });
   assert.ok(!JSON.stringify(stored).includes('secret-pass'), 'passwords are never stored');
 
   // A fresh page (as after the reload) without the hash still reopens sign-up from the stash.
   const next = new JSDOM(html.replace('<html', '<html data-lang="en"'), { runScripts: 'outside-only', url: 'http://127.0.0.1/login.html' });
-  window = next.window;
-  window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
-  window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ signupEnabled: true }) });
+  window = next.window as LoginWindow;
+  window.matchMedia = (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  window.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ signupEnabled: true }) })) as unknown as typeof window.fetch;
   window.sessionStorage.setItem('loopforge.login.draft', JSON.stringify(stored));
   for (const file of ['i18n-en.js', 'i18n.js', 'login.js']) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file }).runInContext(next.getInternalVMContext());
   }
   for (let i = 0; i < 3; i += 1) await new Promise((resolve) => window.setTimeout(resolve, 0));
   const doc = window.document;
-  assert.equal(doc.getElementById('loginForm').elements.login.value, 'testuser_lang');
-  assert.ok(!doc.getElementById('confirmField').hidden, 'still on the sign-up form');
-  assert.equal(doc.getElementById('loginSubmit').textContent, 'Sign up');
+  assert.equal(((doc.getElementById('loginForm') as HTMLFormElement).elements.namedItem('login') as HTMLInputElement).value, 'testuser_lang');
+  assert.ok(!doc.getElementById('confirmField')!.hidden, 'still on the sign-up form');
+  assert.equal(doc.getElementById('loginSubmit')!.textContent, 'Sign up');
   assert.equal(window.location.hash, '#register');
   assert.equal(window.sessionStorage.getItem('loopforge.login.draft'), null, 'the stash is used once');
   window.close();
@@ -111,7 +122,7 @@ test('a disabled account is told so in the page language', async () => {
   window.close();
   window = await loginPage({ status: 200, search: '?reason=disabled' });
   for (let i = 0; i < 5; i += 1) await new Promise((resolve) => window.setTimeout(resolve, 0));
-  assert.equal(window.document.getElementById('loginError').textContent, '账号已停用，请联系平台管理员');
+  assert.equal(window.document.getElementById('loginError')!.textContent, '账号已停用，请联系平台管理员');
   window.close();
 });
 

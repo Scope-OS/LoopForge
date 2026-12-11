@@ -8,7 +8,7 @@ test('stacked charts announce each category and its actual series value', async 
   t.after(app.close);
   const echarts = await readFile(new URL('../../web/vendor/echarts/echarts.min.js', import.meta.url), 'utf8');
   app.evaluate(echarts);
-  const labels = app.evaluate(`(() => {
+  const labels = app.evaluate<string[]>(`(() => {
     echarts.setPlatformAPI({measureText: text => ({width: String(text).length * 7})});
     const points = [{date: '2026-12', sopRuns: 15, approvals: 7, rejections: 2, retries: 0}];
     const options = [
@@ -26,7 +26,8 @@ test('stacked charts announce each category and its actual series value', async 
       return label;
     });
   })()`);
-  for (const [label, category] of [[labels[0], '12月'], [labels[1], 'Alice']]) {
+  const labelPairs: Array<[string, string]> = [[labels[0], '12月'], [labels[1], 'Alice']];
+  for (const [label, category] of labelPairs) {
     assert.doesNotMatch(label, /NaN/);
     const values = Array.from(label.matchAll(new RegExp(category + '的数据是(\\d+)[；。]', 'g')), match => Number(match[1]));
     assert.deepEqual(values, [7, 2, 0]);
@@ -38,7 +39,23 @@ test('stacked charts announce each category and its actual series value', async 
 test('observability chart options expose meaningful series, labels, tooltips, and statistics', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`(() => {
+  const result = app.evaluate<{
+    trendSeries: number[];
+    trendTip: string;
+    costSeries: number[][];
+    costTip: string;
+    costAxis: string;
+    breakdownValues: number[];
+    breakdownTip: string;
+    heatCells: number;
+    heatTip: string;
+    peak: { weekday: number; hour: number; value: number };
+    funnelValues: number[];
+    funnelLabel: string;
+    ownerTip: string;
+    escaped: string;
+    theme: string;
+  }>(`(() => {
     const theme=OBS_THEME_PRESETS.light;
     const opts={theme,reduced:true,fmtTokens:v=>v+' tok',fmtCost:v=>'¥'+Number(v).toFixed(2),label:p=>p.date};
     const points=[
@@ -115,7 +132,7 @@ test('chart lifecycle mounts a concrete chart, routes events, replays, rebuilds,
   `);
   await settle(5);
   assert.equal(app.evaluate(`obsChartCount()`), 1);
-  const log = app.evaluate(`window.__chartLog`);
+  const log = app.evaluate<Array<[string, ...unknown[]]>>(`window.__chartLog`);
   assert.ok(log.some(x => x[0] === 'init' && x[1] === 'svg'));
   assert.ok(log.some(x => x[0] === 'click' && x[1] === 'point'));
   assert.ok(log.some(x => x[0] === 'axis' && x[1] === 2));

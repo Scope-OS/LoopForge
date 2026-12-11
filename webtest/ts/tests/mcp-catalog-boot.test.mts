@@ -21,7 +21,7 @@ test('boot loads the MCP catalog for generic-template role options without visit
   await settle(6);
   assert.ok(app.router.calls.some((call) => call.method === 'GET' && call.path === '/api/mcp-market'), 'boot requests the catalog');
   assert.equal(app.evaluate('state.mcpMarket.length'), 3);
-  const options = app.evaluate('genericTemplateMCPOptions([])');
+  const options = app.evaluate<Array<{ id: string; name: string }>>('genericTemplateMCPOptions([])');
   assert.equal(JSON.stringify(options.map((o) => [o.id, o.name])), JSON.stringify([['github', 'GitHub']]), 'an unbound role can still pick GitHub');
   assert.equal(app.evaluate(`genericMCPChecked('github',['github'])`), true);
   assert.equal(app.evaluate(`genericMCPChecked('mkt-7f3a',['gongfeng'])`), true, 'aliases keep bound IDs checked');
@@ -32,7 +32,7 @@ test('generic-template role options keep GitHub when the catalog request fails',
   t.after(app.close);
   await settle(6);
   assert.equal(app.evaluate('state.mcpMarket.length'), 0);
-  assert.equal(JSON.stringify(app.evaluate('genericTemplateMCPOptions([])').map((o) => o.id)), '["github"]');
+  assert.equal(JSON.stringify(app.evaluate<Array<{ id: string }>>('genericTemplateMCPOptions([])').map((o) => o.id)), '["github"]');
   app.router.get('/api/mcp-market', catalog);
   await app.evaluate('ensureMCPMarketCatalog()');
   assert.equal(app.evaluate('state.mcpMarket.length'), 3, 'a failed load is retried');
@@ -42,7 +42,7 @@ test('LOOP precheck recognises market MCPs whose market ID does not name the ser
   const app = await loadApp({ routes: [{ path: '/api/mcp-market', body: catalog }] });
   t.after(app.close);
   await settle(6);
-  const result = app.evaluate(`(() => {
+  const result = app.evaluate<{ before: { gongfeng: boolean; tapd: boolean }; afterAlias: boolean }>(`(() => {
     state.projectFilter='project-1';
     state.data.mcpServers=[
       {id:'a',scope:'project',projectId:'project-1',name:'Code Review',marketId:'mkt-7f3a'},
@@ -67,12 +67,12 @@ test('MCP page offers uninstalled catalog entries and installs them into the pro
   t.after(app.close);
   app.evaluate(`state.projectFilter='project-1';state.mcpScope='project';switchView('mcp')`);
   await settle(8);
-  const grid = app.document.querySelector('#mcpMarketGrid');
+  const grid = app.document.querySelector('#mcpMarketGrid')!;
   assert.ok(grid.querySelector('.mcp-catalog-suggest'), 'catalog strip is shown');
   assert.equal(app.document.querySelector('[data-mcp-tab]'), null, 'no market tab comes back');
-  grid.querySelector('[data-mcp-install="github"]').click();
+  grid.querySelector<HTMLElement>('[data-mcp-install="github"]')!.click();
   await settle(8);
-  const call = app.router.calls.find((c) => c.method === 'POST' && c.path === '/api/mcp-market/install');
+  const call = app.router.calls.find((c) => c.method === 'POST' && c.path === '/api/mcp-market/install')!;
   assert.equal(JSON.stringify(call.body), JSON.stringify({ marketId: 'github', scope: 'project', projectId: 'project-1' }));
   assert.equal(grid.querySelector('[data-mcp-install="github"]'), null, 'an added entry leaves the strip');
   assert.match(grid.textContent, /GitHub/);

@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp, type RouteDef, type RecordedCall } from '../lib/load-app.mjs';
+
+interface ConnectorPayload {
+  name?: string;
+  type?: string;
+  endpoint?: string;
+  enabled?: boolean;
+  config?: { extra?: Record<string, string>; [key: string]: unknown };
+  secret?: { token?: string };
+  clearSecret?: boolean;
+}
+
+interface KnowledgeWindow {
+  document: Document;
+  Event: typeof Event;
+  editKnowledgeRefs: (projectId: string, refs: unknown[], onSave: (next: unknown) => void) => Promise<void>;
+  openRunModal: (workflowId: string) => void;
+  openRunFromId: (runId: string) => void;
+}
 
 const DEFAULT_TYPES = [
   {
@@ -74,7 +92,7 @@ const DEFAULT_TYPES = [
   },
 ];
 
-async function openKnowledge(t, routes) {
+async function openKnowledge(t: test.TestContext, routes: RouteDef[]): Promise<LoadedApp> {
   const app = await loadApp({ routes });
   t.after(app.close);
   app.evaluate('window.__kbToasts = []; toast = (m, k) => window.__kbToasts.push({ m, k });');
@@ -83,10 +101,12 @@ async function openKnowledge(t, routes) {
   return app;
 }
 
-const callsTo = (app, method, fragment) => app.router.calls
+const callsTo = (app: LoadedApp, method: string, fragment: string): RecordedCall[] => app.router.calls
   .filter((call) => call.method === method && `${call.path}${call.search}`.includes(fragment));
-const lastCall = (app, method, fragment) => callsTo(app, method, fragment).at(-1);
-const normalizeRealm = (v) => structuredClone(v);
+const lastCall = (app: LoadedApp, method: string, fragment: string): RecordedCall | undefined => callsTo(app, method, fragment).at(-1);
+function normalizeRealm<T>(v: T): T {
+  return structuredClone(v);
+}
 
 test('我的知识库页展示空状态与已注册连接器类型卡片', async (t) => {
   const app = await openKnowledge(t, [
@@ -95,7 +115,7 @@ test('我的知识库页展示空状态与已注册连接器类型卡片', async
   ]);
 
   const { document } = app.window;
-  assert.equal(document.querySelector('#knowledgeView .kb-head h1').textContent.trim(), '我的知识库');
+  assert.equal(document.querySelector('#knowledgeView .kb-head h1')!.textContent.trim(), '我的知识库');
   assert.ok(lastCall(app, 'GET', '/api/knowledge/connector-types'));
   assert.ok(lastCall(app, 'GET', '/api/knowledge/connectors'));
 
@@ -125,7 +145,7 @@ test('高扩展动态表单：新增第 3 方插件类型 feishu_wiki 时无需�
       ],
     },
   ];
-  const saved = [];
+  const saved: Array<Record<string, unknown>> = [];
   const app = await openKnowledge(t, [
     { method: 'GET', path: '/api/knowledge/connector-types', body: customTypes },
     { method: 'GET', path: '/api/knowledge/connectors', body: () => saved },
@@ -138,8 +158,8 @@ test('高扩展动态表单：新增第 3 方插件类型 feishu_wiki 时无需�
       method: 'POST',
       path: '/api/knowledge/connectors',
       status: 201,
-      body: (call) => {
-        const body = call.body;
+      body: (call: RecordedCall) => {
+        const body = call.body as ConnectorPayload;
         const created = {
           id: 'conn-feishu-1',
           ownerUserId: 1,
@@ -157,42 +177,44 @@ test('高扩展动态表单：新增第 3 方插件类型 feishu_wiki 时无需�
   ]);
 
   const { document, Event } = app.window;
-  document.querySelector('#kbAddConnectorBtn').click();
+  document.querySelector<HTMLElement>('#kbAddConnectorBtn')!.click();
   await settle(5);
 
-  const typeSelect = document.querySelector('#kbConnType');
+  const typeSelect = document.querySelector<HTMLSelectElement>('#kbConnType')!;
   typeSelect.value = 'feishu_wiki';
   typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
   await settle(2);
 
   assert.ok(document.querySelector('#kbField-space_id'), '动态渲染自定义字段 space_id');
-  document.querySelector('#kbConnName').value = '我的飞书空间';
-  document.querySelector('#kbField-endpoint').value = 'https://feishu.example.com';
-  document.querySelector('#kbField-space_id').value = 'space-9527';
-  document.querySelector('#kbField-token').value = 'secret-feishu-tok';
+  document.querySelector<HTMLInputElement>('#kbConnName')!.value = '我的飞书空间';
+  document.querySelector<HTMLInputElement>('#kbField-endpoint')!.value = 'https://feishu.example.com';
+  document.querySelector<HTMLInputElement>('#kbField-space_id')!.value = 'space-9527';
+  document.querySelector<HTMLInputElement>('#kbField-token')!.value = 'secret-feishu-tok';
 
-  document.querySelector('#kbConnDrawerCheckBtn').click();
+  document.querySelector<HTMLElement>('#kbConnDrawerCheckBtn')!.click();
   await settle(8);
-  const checkCall = lastCall(app, 'POST', '/api/knowledge/connectors/check');
+  const checkCall = lastCall(app, 'POST', '/api/knowledge/connectors/check')!;
+  const checkBody = checkCall.body as ConnectorPayload;
   assert.ok(checkCall);
-  assert.equal(checkCall.body.type, 'feishu_wiki');
-  assert.equal(checkCall.body.config.extra.space_id, 'space-9527');
-  assert.equal(checkCall.body.secret.token, 'secret-feishu-tok');
-  assert.ok(document.querySelector('#kbConnDrawerFeedback').textContent.includes('连接正常'));
+  assert.equal(checkBody.type, 'feishu_wiki');
+  assert.equal(checkBody.config!.extra!.space_id, 'space-9527');
+  assert.equal(checkBody.secret!.token, 'secret-feishu-tok');
+  assert.ok(document.querySelector('#kbConnDrawerFeedback')!.textContent.includes('连接正常'));
 
-  document.querySelector('#kbConnDrawerSaveBtn').click();
+  document.querySelector<HTMLElement>('#kbConnDrawerSaveBtn')!.click();
   await settle(10);
 
-  const createCall = lastCall(app, 'POST', '/api/knowledge/connectors');
+  const createCall = lastCall(app, 'POST', '/api/knowledge/connectors')!;
+  const createBody = createCall.body as ConnectorPayload;
   assert.ok(createCall);
-  assert.equal(createCall.body.type, 'feishu_wiki');
-  assert.equal(createCall.body.endpoint, 'https://feishu.example.com');
-  assert.equal(createCall.body.config.extra.space_id, 'space-9527');
-  assert.equal(createCall.body.secret.token, 'secret-feishu-tok');
+  assert.equal(createBody.type, 'feishu_wiki');
+  assert.equal(createBody.endpoint, 'https://feishu.example.com');
+  assert.equal(createBody.config!.extra!.space_id, 'space-9527');
+  assert.equal(createBody.secret!.token, 'secret-feishu-tok');
 
   assert.ok(document.querySelector('[data-connector-id="conn-feishu-1"]'));
-  assert.ok(document.querySelector('#knowledgeRoot').textContent.includes('我的飞书空间'));
-  assert.ok(document.querySelector('#knowledgeRoot').textContent.includes('space-9527'));
+  assert.ok(document.querySelector('#knowledgeRoot')!.textContent.includes('我的飞书空间'));
+  assert.ok(document.querySelector('#knowledgeRoot')!.textContent.includes('space-9527'));
 });
 
 test('连接器列表、编辑不清空旧密钥、启停、探测、查看子库与删除', async (t) => {
@@ -214,9 +236,9 @@ test('连接器列表、编辑不清空旧密钥、启停、探测、查看子�
     {
       method: 'PUT',
       path: '/api/knowledge/connectors/mcp-1',
-      body: (call) => {
-        const b = call.body;
-        connectors = connectors.map((c) => (c.id === 'mcp-1' ? { ...c, name: b.name ?? c.name, enabled: b.enabled ?? c.enabled, config: b.config ?? c.config } : c));
+      body: (call: RecordedCall) => {
+        const b = call.body as ConnectorPayload;
+        connectors = connectors.map((c) => (c.id === 'mcp-1' ? { ...c, name: b.name ?? c.name, enabled: b.enabled ?? c.enabled, config: (b.config as typeof c.config) ?? c.config } : c));
         return connectors[0];
       },
     },
@@ -241,39 +263,40 @@ test('连接器列表、编辑不清空旧密钥、启停、探测、查看子�
   ]);
 
   const { document } = app.window;
-  assert.ok(document.querySelector('[data-connector-id="mcp-1"]').textContent.includes('密钥已加密保存'));
+  assert.ok(document.querySelector('[data-connector-id="mcp-1"]')!.textContent.includes('密钥已加密保存'));
 
   // 编辑名称时密钥框留空，不得发送空 token 或 clearSecret: true
-  document.querySelector('[data-kb-edit="mcp-1"]').click();
+  document.querySelector<HTMLElement>('[data-kb-edit="mcp-1"]')!.click();
   await settle(4);
-  document.querySelector('#kbConnName').value = '个人研发库 v2';
-  document.querySelector('#kbConnDrawerSaveBtn').click();
+  document.querySelector<HTMLInputElement>('#kbConnName')!.value = '个人研发库 v2';
+  document.querySelector<HTMLElement>('#kbConnDrawerSaveBtn')!.click();
   await settle(8);
 
-  const putEdit = lastCall(app, 'PUT', '/api/knowledge/connectors/mcp-1');
-  assert.equal(putEdit.body.name, '个人研发库 v2');
-  assert.equal(putEdit.body.clearSecret, undefined);
-  assert.equal(putEdit.body.secret, undefined);
+  const putEdit = lastCall(app, 'PUT', '/api/knowledge/connectors/mcp-1')!;
+  const putBody = putEdit.body as ConnectorPayload;
+  assert.equal(putBody.name, '个人研发库 v2');
+  assert.equal(putBody.clearSecret, undefined);
+  assert.equal(putBody.secret, undefined);
 
   // 停用连接器
-  document.querySelector('[data-kb-toggle="mcp-1"]').click();
+  document.querySelector<HTMLElement>('[data-kb-toggle="mcp-1"]')!.click();
   await settle(8);
-  assert.equal(lastCall(app, 'PUT', '/api/knowledge/connectors/mcp-1').body.enabled, false);
+  assert.equal((lastCall(app, 'PUT', '/api/knowledge/connectors/mcp-1')!.body as ConnectorPayload).enabled, false);
 
   // 探测与查看子库
-  document.querySelector('[data-kb-check="mcp-1"]').click();
+  document.querySelector<HTMLElement>('[data-kb-check="mcp-1"]')!.click();
   await settle(8);
-  assert.ok(document.querySelector('[data-connector-id="mcp-1"]').textContent.includes('kb_search'));
+  assert.ok(document.querySelector('[data-connector-id="mcp-1"]')!.textContent.includes('kb_search'));
 
-  document.querySelector('[data-kb-sources="mcp-1"]').click();
+  document.querySelector<HTMLElement>('[data-kb-sources="mcp-1"]')!.click();
   await settle(8);
-  assert.ok(document.querySelector('[data-connector-id="mcp-1"]').textContent.includes('系统架构'));
-  assert.ok(document.querySelector('[data-connector-id="mcp-1"]').textContent.includes('12 篇文档'));
+  assert.ok(document.querySelector('[data-connector-id="mcp-1"]')!.textContent.includes('系统架构'));
+  assert.ok(document.querySelector('[data-connector-id="mcp-1"]')!.textContent.includes('12 篇文档'));
 
   // 两步内联删除
-  document.querySelector('[data-kb-delete="mcp-1"]').click();
+  document.querySelector<HTMLElement>('[data-kb-delete="mcp-1"]')!.click();
   await settle(4);
-  document.querySelector('[data-kb-confirm-delete="mcp-1"]').click();
+  document.querySelector<HTMLElement>('[data-kb-confirm-delete="mcp-1"]')!.click();
   await settle(10);
   assert.ok(lastCall(app, 'DELETE', '/api/knowledge/connectors/mcp-1'));
   assert.equal(document.querySelector('[data-connector-id="mcp-1"]'), null);
@@ -302,37 +325,37 @@ test('editKnowledgeRefs 兼容旧 mcpServerId 并保存 connectorId 与 allowlis
   });
   t.after(app.close);
 
-  const { window } = app;
+  const window = app.window as unknown as KnowledgeWindow;
   const { document, Event } = window;
-  let savedRefs = null;
+  let savedRefs: unknown = null;
   const done = window.editKnowledgeRefs('project-1', [{ mcpServerId: 'conn-wk', mode: 'all' }], (next) => {
     savedRefs = next;
   });
   await settle(12);
 
-  const dialog = document.querySelector('dialog.knowledge-ref-dialog');
+  const dialog = document.querySelector('dialog.knowledge-ref-dialog')!;
   assert.ok(dialog);
-  const serviceCheckbox = dialog.querySelector('.kr-service-head input[type="checkbox"]');
+  const serviceCheckbox = dialog.querySelector<HTMLInputElement>('.kr-service-head input[type="checkbox"]')!;
   assert.equal(serviceCheckbox.checked, true, '兼容历史 mcpServerId 回显勾选状态');
 
-  const modeSelect = dialog.querySelector('select.kr-control');
+  const modeSelect = dialog.querySelector<HTMLSelectElement>('select.kr-control')!;
   modeSelect.value = 'allowlist';
   modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
   await settle(12);
 
-  const rows = [...dialog.querySelectorAll('.kr-source-row input[type="checkbox"]')];
+  const rows = [...dialog.querySelectorAll<HTMLInputElement>('.kr-source-row input[type="checkbox"]')];
   assert.equal(rows.length, 2);
   rows[0].checked = true;
   rows[0].dispatchEvent(new Event('change', { bubbles: true }));
   await settle(4);
 
-  dialog.querySelector('.knowledge-ref-footer .button.primary').click();
+  dialog.querySelector<HTMLElement>('.knowledge-ref-footer .button.primary')!.click();
   await settle(12);
   await done;
 
   assert.deepEqual(normalizeRealm(savedRefs), [{ connectorId: 'conn-wk', mode: 'allowlist', sources: ['kb-a'] }]);
-  const checkCall = lastCall(app, 'POST', '/api/knowledge/reference-check');
-  assert.deepEqual(normalizeRealm(checkCall.body.knowledgeRefs), normalizeRealm(savedRefs));
+  const checkCall = lastCall(app, 'POST', '/api/knowledge/reference-check')!;
+  assert.deepEqual(normalizeRealm((checkCall.body as { knowledgeRefs: unknown }).knowledgeRefs), normalizeRealm(savedRefs));
 });
 
 test('手动发起 SOP 运行弹窗支持覆盖个人知识库并在重开后重置', async (t) => {
@@ -344,46 +367,46 @@ test('手动发起 SOP 运行弹窗支持覆盖个人知识库并在重开后重
         body: [{ id: 'conn-1', name: '个人资料库', type: 'mcp', typeName: '通用知识 MCP', scoped: false }],
       },
       { method: 'POST', path: /^\/api\/knowledge\/reference-check/, body: { ok: true } },
-      { method: 'POST', path: '/api/runs', status: 201, body: (call) => ({ id: 'run-new', status: 'running', executionContext: { knowledgeRefs: call.body.knowledgeRefs } }) },
+      { method: 'POST', path: '/api/runs', status: 201, body: (call: RecordedCall) => ({ id: 'run-new', status: 'running', executionContext: { knowledgeRefs: (call.body as { knowledgeRefs: unknown }).knowledgeRefs } }) },
       { method: 'GET', path: '/api/runs/run-new', body: { id: 'run-new', status: 'succeeded', nodes: {} } },
     ],
   });
   t.after(app.close);
 
-  const { window } = app;
+  const window = app.window as unknown as KnowledgeWindow;
   const { document } = window;
 
   window.openRunModal('flow-1');
   await settle(4);
-  assert.equal(document.querySelector('#runKnowledgeRefsSummary').textContent, '默认按节点或角色配置');
+  assert.equal(document.querySelector('#runKnowledgeRefsSummary')!.textContent, '默认按节点或角色配置');
 
-  document.querySelector('#runKnowledgeRefsBtn').click();
+  document.querySelector<HTMLElement>('#runKnowledgeRefsBtn')!.click();
   await settle(10);
-  const dialog = document.querySelector('dialog.knowledge-ref-dialog');
-  dialog.querySelector('.kr-service-head input[type="checkbox"]').click();
-  dialog.querySelector('.knowledge-ref-footer .button.primary').click();
+  const dialog = document.querySelector('dialog.knowledge-ref-dialog')!;
+  dialog.querySelector<HTMLElement>('.kr-service-head input[type="checkbox"]')!.click();
+  dialog.querySelector<HTMLElement>('.knowledge-ref-footer .button.primary')!.click();
   await settle(10);
 
-  assert.equal(document.querySelector('#runKnowledgeRefsSummary').textContent, '本次覆盖：已选 1 个连接器');
-  assert.equal(document.querySelector('#runKnowledgeRefsResetBtn').hidden, false);
+  assert.equal(document.querySelector('#runKnowledgeRefsSummary')!.textContent, '本次覆盖：已选 1 个连接器');
+  assert.equal(document.querySelector<HTMLElement>('#runKnowledgeRefsResetBtn')!.hidden, false);
 
-  document.querySelector('#runInput').value = '查一下文档';
-  document.querySelector('#confirmRun').click();
+  document.querySelector<HTMLInputElement>('#runInput')!.value = '查一下文档';
+  document.querySelector<HTMLElement>('#confirmRun')!.click();
   await settle(12);
 
-  const runCall = lastCall(app, 'POST', '/api/runs');
-  assert.deepEqual(normalizeRealm(runCall.body.knowledgeRefs), [{ connectorId: 'conn-1', mode: 'all', sources: [] }]);
+  const runCall = lastCall(app, 'POST', '/api/runs')!;
+  assert.deepEqual(normalizeRealm((runCall.body as { knowledgeRefs: unknown }).knowledgeRefs), [{ connectorId: 'conn-1', mode: 'all', sources: [] }]);
 
   // 再次打开弹窗应恢复默认，不带上次覆盖
   window.openRunModal('flow-1');
   await settle(4);
-  assert.equal(document.querySelector('#runKnowledgeRefsSummary').textContent, '默认按节点或角色配置');
-  assert.equal(document.querySelector('#runKnowledgeRefsResetBtn').hidden, true);
+  assert.equal(document.querySelector('#runKnowledgeRefsSummary')!.textContent, '默认按节点或角色配置');
+  assert.equal(document.querySelector<HTMLElement>('#runKnowledgeRefsResetBtn')!.hidden, true);
 });
 
 test('前端隐藏 OAuth 入口，四大主力原生连接器卡片预填对应原生类型与字段并正常保存', async t => {
-  const savedConnectors = [];
-  const savedPayloads = [];
+  const savedConnectors: Array<Record<string, unknown>> = [];
+  const savedPayloads: ConnectorPayload[] = [];
 
   const app = await loadApp({
     routes: [
@@ -397,8 +420,8 @@ test('前端隐藏 OAuth 入口，四大主力原生连接器卡片预填对应�
         method: 'POST',
         path: '/api/knowledge/connectors',
         status: 201,
-        body: call => {
-          const body = call.body;
+        body: (call: RecordedCall) => {
+          const body = call.body as ConnectorPayload;
           savedPayloads.push(body);
           const created = {
             id: `conn-${body.type}-${savedConnectors.length + 1}`,
@@ -430,83 +453,83 @@ test('前端隐藏 OAuth 入口，四大主力原生连接器卡片预填对应�
 
   // 2. 展示四大主力个人知识库原生卡片
   for (const key of ['obsidian', 'notion', 'feishu', 'weknora']) {
-    const card = document.querySelector(`.kb-vendor-card[data-vendor-key="${key}"]`);
+    const card = document.querySelector(`.kb-vendor-card[data-vendor-key="${key}"]`)!;
     assert.ok(card, `应渲染 ${key} 模板卡片`);
     assert.equal(card.getAttribute('data-vendor-state'), 'unconfigured');
   }
 
   // 3. 点击 Obsidian「快速配置」，验证自动选中原生 obsidian 类型并预填端点与本地 TLS 字段
-  document.querySelector('[data-kb-vendor-setup="obsidian"]').click();
+  document.querySelector<HTMLElement>('[data-kb-vendor-setup="obsidian"]')!.click();
   await settle(6);
 
-  const drawer = document.querySelector('#kbConnDrawer');
+  const drawer = document.querySelector('#kbConnDrawer')!;
   assert.equal(drawer.querySelector('#kbOAuthCard'), null, '前端应完全隐藏 OAuth 授权卡片');
-  assert.equal(drawer.querySelector('#kbConnType').value, 'obsidian');
-  assert.equal(drawer.querySelector('#kbField-endpoint').value, 'https://127.0.0.1:27124');
-  assert.equal(drawer.querySelector('#kbField-tlsInsecureSkipVerify').value, 'true');
+  assert.equal(drawer.querySelector<HTMLSelectElement>('#kbConnType')!.value, 'obsidian');
+  assert.equal(drawer.querySelector<HTMLInputElement>('#kbField-endpoint')!.value, 'https://127.0.0.1:27124');
+  assert.equal(drawer.querySelector<HTMLInputElement>('#kbField-tlsInsecureSkipVerify')!.value, 'true');
 
-  drawer.querySelector('#kbField-token').value = 'obs-test-000';
-  drawer.querySelector('#kbConnDrawerSaveBtn').click();
+  drawer.querySelector<HTMLInputElement>('#kbField-token')!.value = 'obs-test-000';
+  drawer.querySelector<HTMLElement>('#kbConnDrawerSaveBtn')!.click();
   await settle(12);
 
-  const obsPayload = savedPayloads.at(-1);
+  const obsPayload = savedPayloads.at(-1)!;
   assert.equal(obsPayload.type, 'obsidian');
   assert.equal(obsPayload.endpoint, 'https://127.0.0.1:27124');
-  assert.equal(obsPayload.config.extra.tlsInsecureSkipVerify, 'true');
-  assert.equal(obsPayload.secret.token, 'obs-test-000');
-  assert.equal(obsPayload.config.extra.oauthMode, undefined);
+  assert.equal(obsPayload.config!.extra!.tlsInsecureSkipVerify, 'true');
+  assert.equal(obsPayload.secret!.token, 'obs-test-000');
+  assert.equal(obsPayload.config!.extra!.oauthMode, undefined);
 
-  const updatedObsCard = document.querySelector('.kb-vendor-card[data-vendor-key="obsidian"]');
+  const updatedObsCard = document.querySelector('.kb-vendor-card[data-vendor-key="obsidian"]')!;
   assert.equal(updatedObsCard.getAttribute('data-vendor-state'), 'configured');
   assert.equal(updatedObsCard.classList.contains('is-authorized'), true);
 
   // 4. 点击飞书「快速配置」，验证自动选中原生 feishu 类型并渲染 appId + App Secret 字段
-  document.querySelector('[data-kb-vendor-setup="feishu"]').click();
+  document.querySelector<HTMLElement>('[data-kb-vendor-setup="feishu"]')!.click();
   await settle(6);
 
-  assert.equal(drawer.querySelector('#kbConnType').value, 'feishu');
-  assert.equal(drawer.querySelector('#kbField-endpoint').value, 'https://open.feishu.cn');
+  assert.equal(drawer.querySelector<HTMLSelectElement>('#kbConnType')!.value, 'feishu');
+  assert.equal(drawer.querySelector<HTMLInputElement>('#kbField-endpoint')!.value, 'https://open.feishu.cn');
   assert.ok(drawer.querySelector('#kbField-appId'), '飞书抽屉应渲染 App ID 输入框');
   assert.ok(drawer.querySelector('#kbField-token'), '飞书抽屉应渲染 App Secret 输入框');
 
-  drawer.querySelector('#kbField-appId').value = 'cli_a5829100';
-  drawer.querySelector('#kbField-token').value = 'feishu-test-000';
-  drawer.querySelector('#kbConnDrawerSaveBtn').click();
+  drawer.querySelector<HTMLInputElement>('#kbField-appId')!.value = 'cli_a5829100';
+  drawer.querySelector<HTMLInputElement>('#kbField-token')!.value = 'feishu-test-000';
+  drawer.querySelector<HTMLElement>('#kbConnDrawerSaveBtn')!.click();
   await settle(12);
 
-  const feishuPayload = savedPayloads.at(-1);
+  const feishuPayload = savedPayloads.at(-1)!;
   assert.equal(feishuPayload.type, 'feishu');
   assert.equal(feishuPayload.endpoint, 'https://open.feishu.cn');
-  assert.equal(feishuPayload.config.extra.appId, 'cli_a5829100');
-  assert.equal(feishuPayload.secret.token, 'feishu-test-000');
+  assert.equal(feishuPayload.config!.extra!.appId, 'cli_a5829100');
+  assert.equal(feishuPayload.secret!.token, 'feishu-test-000');
 
-  const updatedFeishuCard = document.querySelector('.kb-vendor-card[data-vendor-key="feishu"]');
+  const updatedFeishuCard = document.querySelector('.kb-vendor-card[data-vendor-key="feishu"]')!;
   assert.equal(updatedFeishuCard.getAttribute('data-vendor-state'), 'configured');
   assert.equal(document.querySelector('[data-kb-authorize]'), null);
 
   // 5. 点击 WeKnora「快速配置」，验证自动选中原生 weknora 类型并保存成功
-  document.querySelector('[data-kb-vendor-setup="weknora"]').click();
+  document.querySelector<HTMLElement>('[data-kb-vendor-setup="weknora"]')!.click();
   await settle(6);
 
-  assert.equal(drawer.querySelector('#kbConnType').value, 'weknora');
-  assert.equal(drawer.querySelector('#kbField-endpoint').value, 'https://weknora.example.com');
+  assert.equal(drawer.querySelector<HTMLSelectElement>('#kbConnType')!.value, 'weknora');
+  assert.equal(drawer.querySelector<HTMLInputElement>('#kbField-endpoint')!.value, 'https://weknora.example.com');
   assert.ok(drawer.querySelector('#kbField-token'), 'WeKnora 抽屉应渲染 API Key 输入框');
 
-  drawer.querySelector('#kbField-token').value = 'wk-api-key-789';
-  drawer.querySelector('#kbConnDrawerSaveBtn').click();
+  drawer.querySelector<HTMLInputElement>('#kbField-token')!.value = 'wk-api-key-789';
+  drawer.querySelector<HTMLElement>('#kbConnDrawerSaveBtn')!.click();
   await settle(12);
 
-  const wkPayload = savedPayloads.at(-1);
+  const wkPayload = savedPayloads.at(-1)!;
   assert.equal(wkPayload.type, 'weknora');
   assert.equal(wkPayload.endpoint, 'https://weknora.example.com');
-  assert.equal(wkPayload.secret.token, 'wk-api-key-789');
+  assert.equal(wkPayload.secret!.token, 'wk-api-key-789');
 
-  const updatedWkCard = document.querySelector('.kb-vendor-card[data-vendor-key="weknora"]');
+  const updatedWkCard = document.querySelector('.kb-vendor-card[data-vendor-key="weknora"]')!;
   assert.equal(updatedWkCard.getAttribute('data-vendor-state'), 'configured');
 });
 
 test('knowledge center renders connector and document usage counts, caller events, and supports reset', async (t) => {
-  const jumpedRuns = [];
+  const jumpedRuns: string[] = [];
   const { document, window } = await openKnowledge(t, [
     { method: 'GET', path: '/api/knowledge/connector-types', body: DEFAULT_TYPES },
     {
@@ -582,7 +605,7 @@ test('knowledge center renders connector and document usage counts, caller event
     { method: 'DELETE', path: '/api/knowledge/usage', body: { ok: true } },
   ]);
 
-  window.openRunFromId = (runId) => jumpedRuns.push(runId);
+  (window as unknown as KnowledgeWindow).openRunFromId = (runId: string) => jumpedRuns.push(runId);
 
   const badge = document.querySelector('[data-kb-conn-calls="kb_1"]');
   assert.ok(badge, '应展示连接器调用次数徽标');
@@ -596,19 +619,19 @@ test('knowledge center renders connector and document usage counts, caller event
   assert.match(usageSection.textContent, /需求交付 SOP/);
 
   // Switch to caller history tab and verify SOP caller row + jump link.
-  document.querySelector('[data-kb-usage-tab="events"]').click();
+  document.querySelector<HTMLElement>('[data-kb-usage-tab="events"]')!.click();
   await settle(10);
-  const eventsTable = document.querySelector('[data-kb-usage-events-table]');
+  const eventsTable = document.querySelector('[data-kb-usage-events-table]')!;
   assert.ok(eventsTable, '切换到调用明细 Tab 应展示调用流水表');
   assert.match(eventsTable.textContent, /需求交付 SOP/);
   assert.match(eventsTable.textContent, /后端架构师 · 研发实现/);
   assert.match(eventsTable.textContent, /正文读取/);
   assert.match(eventsTable.textContent, /已引用/);
 
-  eventsTable.querySelector('[data-kb-jump-caller]').click();
+  eventsTable.querySelector<HTMLElement>('[data-kb-jump-caller]')!.click();
   assert.deepEqual(jumpedRuns, ['run-42']);
 
-  document.querySelector('[data-kb-reset-usage]').click();
+  document.querySelector<HTMLElement>('[data-kb-reset-usage]')!.click();
   await settle(8);
   assert.equal(document.querySelector('[data-kb-usage-section]'), null);
 });

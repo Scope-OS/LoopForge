@@ -85,18 +85,18 @@ test('compact observability preserves scope filters and detailed report data', a
     state.obsTab='overview';state.obsScope='project';state.obsTrendGrain='all';
     renderObservability();
   `);
-  const report = app.evaluate(`buildObsReportHTML()`);
+  const report = app.evaluate<string>(`buildObsReportHTML()`);
   assert.match(report, /¥1\.25/);
   assert.doesNotMatch(report, /\$1\.25/);
-  const body = app.document.querySelector('#obsBody');
+  const body = app.document.querySelector('#obsBody')!;
   assert.equal(body.querySelectorAll('.obs-kpi').length,9);
   assert.ok(body.querySelector('[data-obs-scope="project"]'));
-  body.querySelector('[data-obs-card="human"] [data-obs-expand]').click();
+  body.querySelector<HTMLElement>('[data-obs-card="human"] [data-obs-expand]')!.click();
   app.document.querySelector('#obsExpand')?.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
   app.evaluate(`obsCollapse();setObsTrendGrain('month');setObsPeriod('2026-10');obsShiftPeriod(-1);obsShiftPeriod(1)`);
   await settle(5);
   assert.match(body.textContent, /Token|成本|credential|运行/);
-  assert.match(app.evaluate(`obsCsvContent(obsDetailCurrent().tables)`), /credential|错误/);
+  assert.match(app.evaluate<string>(`obsCsvContent(obsDetailCurrent().tables)`), /credential|错误/);
   assert.match(report, /Delivery|GPT/);
 });
 
@@ -132,23 +132,23 @@ test('delivery observability renders funnel, owners, filters, and CSV data', asy
     state.obsTab='delivery';state.obsAnalyticsFull=true;state.obsDeliveryFilter='all';
     renderObservability();
   `);
-  const body = app.document.querySelector('#obsBody');
-  const row = body.querySelector('[data-edit-issue="issue-1"]');
+  const body = app.document.querySelector('#obsBody')!;
+  const row = body.querySelector('[data-edit-issue="issue-1"]')!;
   assert.equal(row.querySelectorAll('a[href*="merge_requests/1"]').length, 2);
   assert.match(row.textContent, /team\/frontend !1/);
   assert.match(row.textContent, /team\/backend !1/);
   assert.equal(app.evaluate(`obsDeliveryStages().find(s=>s.key==='mr').value`), 1, 'funnel counts requirements while KPI counts two MRs');
   assert.equal(app.evaluate(`obsDeliveryMatches(state.analytics.deliveries[1],'baseline')`), true, 'filters inspect all MR states');
-  const exported = app.evaluate(`buildObsReportHTML()`);
+  const exported = app.evaluate<string>(`buildObsReportHTML()`);
   assert.match(exported, /team\/frontend !1/);
   assert.match(exported, /team\/backend !1/);
-  body.querySelector('[data-obs-delivery="delivered"]')?.click();
+  body.querySelector<HTMLElement>('[data-obs-delivery="delivered"]')?.click();
   app.evaluate(`obsSetDeliveryFilter('user:1',false);obsSetDeliveryFilter('all',false)`);
-  body.querySelector('[data-obs-funnel="mr"]')?.click();
+  body.querySelector<HTMLElement>('[data-obs-funnel="mr"]')?.click();
   await settle(3);
   assert.match(body.textContent, /交付|Dashboard|负责人/);
-  assert.match(app.evaluate(`obsCsvContent(obsDeliveryTableDef(true).tables)`), /Dashboard|工蜂/);
-  assert.match(app.evaluate(`obsCsvContent(obsDeliveryTableDef(true).tables)`), /team\/backend !1/);
+  assert.match(app.evaluate<string>(`obsCsvContent(obsDeliveryTableDef(true).tables)`), /Dashboard|工蜂/);
+  assert.match(app.evaluate<string>(`obsCsvContent(obsDeliveryTableDef(true).tables)`), /team\/backend !1/);
 });
 
 test('conversation workspaces and costs appear once in the compact overview and remain in delivery details', async (t) => {
@@ -174,43 +174,49 @@ test('conversation workspaces and costs appear once in the compact overview and 
     state.obsTab='overview';state.obsScope='project';state.obsTrendGrain='all';
     renderObservability();
   `);
-  const value = key => app.document.querySelector(`[data-obs-stat="${key}"] .num`).textContent;
+  const value = (key: string) => app.document.querySelector(`[data-obs-stat="${key}"] .num`)!.textContent;
   assert.equal(value('workspaces'),'3');assert.equal(value('tokens'),'7.4k');assert.equal(value('cost'),'¥1.55');
   assert.equal(app.document.querySelectorAll('[data-obs-stat="cost"]').length,1);
-  assert.doesNotMatch(app.document.querySelector('#obsBody').textContent,/不走 LOOP|Loop 自动化|仅含已记录部分/);
+  assert.doesNotMatch(app.document.querySelector('#obsBody')!.textContent,/不走 LOOP|Loop 自动化|仅含已记录部分/);
   // The Token ring adds up to the Token card.
-  const rows = JSON.parse(app.evaluate(`JSON.stringify(obsBreakdownRows('sop','tokens'))`));
+  const rows = JSON.parse(app.evaluate<string>(`JSON.stringify(obsBreakdownRows('sop','tokens'))`)) as Array<{ tokens: number; conversation?: boolean; name: string }>;
   assert.equal(rows.reduce((n, r) => n + r.tokens, 0), 7400);
-  assert.equal(rows.find(r => r.conversation).name, '对话改代码');
-  assert.equal(JSON.parse(app.evaluate(`JSON.stringify(obsBreakdownRows('src','tokens'))`)).some(r => r.conversation), false, 'sources already carry linked conversations');
+  assert.equal(rows.find(r => r.conversation)!.name, '对话改代码');
+  assert.equal((JSON.parse(app.evaluate<string>(`JSON.stringify(obsBreakdownRows('src','tokens'))`)) as Array<{ conversation?: boolean }>).some(r => r.conversation), false, 'sources already carry linked conversations');
   // A small conversation slice is never folded into 其他, even with many LOOPs.
-  const crowded = JSON.parse(app.evaluate(`
+  const crowded = JSON.parse(app.evaluate<string>(`
     (()=>{const saved=state.analytics.workflows;
       state.analytics.workflows=Array.from({length:9},(_,i)=>({key:'w'+i,name:'W'+i,tokens:100000-i,costCny:1}));
       const rows=obsBreakdownRows('sop','tokens');
       state.analytics.workflows=saved;
-      return JSON.stringify(rows)})()`));
+      return JSON.stringify(rows)})()`)) as Array<{ name: string; other?: boolean; tokens: number }>;
   assert.equal(crowded.length, 6);
   assert.equal(crowded[5].name, '对话改代码');
   assert.equal(crowded[4].other, true);
   assert.equal(crowded[4].name, '其他 5 项');
   assert.equal(crowded.reduce((n, r) => n + r.tokens, 0), 100000 * 9 - 36 + 1000);
   // A period shows that period's conversation numbers.
-  const view = JSON.parse(app.evaluate(`state.obsTrendGrain='month';state.obsPeriodKey='2026-10';JSON.stringify(obsScopedView())`));
+  const view = JSON.parse(app.evaluate<string>(`state.obsTrendGrain='month';state.obsPeriodKey='2026-10';JSON.stringify(obsScopedView())`)) as {
+    conversationTokens: number;
+    sopTokens: number;
+    tokens: number;
+    conversationIssues: number;
+    conversationWorkspaces: number;
+  };
   assert.deepEqual([view.conversationTokens, view.sopTokens, view.tokens, view.conversationIssues, view.conversationWorkspaces], [1000, 3200, 4200, 1, 3]);
   // Clicking the conversation slice opens its deliveries.
   app.evaluate(`state.obsTrendGrain='all';state.obsPeriodKey='';state.obsBdDim='sop';state.obsBdMetric='tokens';renderObservability();obsBreakdownJump(obsBreakdownRows('sop','tokens').findIndex(r=>r.conversation))`);
   await settle(3);
   assert.equal(app.evaluate(`state.obsTab`), 'delivery');
   assert.equal(app.evaluate(`state.obsDeliveryFilter`), 'direct');
-  const body = app.document.querySelector('#obsBody');
+  const body = app.document.querySelector('#obsBody')!;
   assert.ok(body.querySelector('[data-edit-issue="issue-chat"]'));
   assert.equal(body.querySelector('[data-edit-issue="issue-sop"]'), null);
-  const row = body.querySelector('[data-edit-issue="issue-chat"]');
+  const row = body.querySelector('[data-edit-issue="issue-chat"]')!;
   assert.match(row.textContent, /对话直接交付/);
   assert.doesNotMatch(row.textContent, /LOOP 成功|idle/);
   // The label follows the MRs, and never reads as delivered when it is not.
-  const label = (mrs, delivered) => app.evaluate(`obsDirectDeliveryText(${JSON.stringify({ directDelivery: true, delivered, mrs })})`);
+  const label = (mrs: Array<{ project: string; iid: number; url: string; state: string }>, delivered: boolean) => app.evaluate<string>(`obsDirectDeliveryText(${JSON.stringify({ directDelivery: true, delivered, mrs })})`);
   const url = 'https://git.example.com/team/app/-/merge_requests/';
   assert.equal(label([], false), '对话改代码中');
   assert.equal(label([{ project: 'team/app', iid: 1, url: url + 1, state: 'opened' }], false), '对话 · PR 待合入');
@@ -219,16 +225,16 @@ test('conversation workspaces and costs appear once in the compact overview and 
   assert.equal(label([{ project: 'team/app', iid: 4, url: url + 4, state: 'closed' }, { project: 'team/app', iid: 5, url: url + 5, state: 'opened' }], false), '对话 · PR 待合入');
   assert.equal(label([{ project: 'team/app', iid: 6, url: url + 6, state: 'merged' }], true), '对话直接交付');
   // The funnel counts conversation work as executed once it has a PR.
-  const stages = JSON.parse(app.evaluate(`JSON.stringify(obsDeliveryStages())`));
+  const stages = JSON.parse(app.evaluate<string>(`JSON.stringify(obsDeliveryStages())`)) as Array<{ name: string; value: number }>;
   assert.deepEqual(stages.slice(0, 2).map(s => [s.name, s.value]), [['有执行的单', 2], ['LOOP 成功 / 对话已提 PR', 2]]);
   assert.equal(app.evaluate(`state.analytics.deliveries.filter(it=>obsDeliveryMatches(it,'done')).length`), 2);
   assert.equal(app.evaluate(`obsOwnerRows()[0].delivered`), 1);
-  const report = app.evaluate(`buildObsReportHTML()`);
+  const report = app.evaluate<string>(`buildObsReportHTML()`);
   assert.match(report, /对话直接交付/);
   assert.match(report, /1 个需求/);
   // Without conversation data the group is not shown.
   app.evaluate(`state.analytics=${JSON.stringify(analytics)};state.obsTab='overview';renderObservability()`);
-  assert.doesNotMatch(app.document.querySelector('#obsBody').textContent, /不走 LOOP/);
+  assert.doesNotMatch(app.document.querySelector('#obsBody')!.textContent, /不走 LOOP/);
 });
 
 test('conversation activity cards show counts, collaboration share, periods without runs, and report data', async (t) => {
@@ -244,16 +250,16 @@ test('conversation activity cards show counts, collaboration share, periods with
     state.obsTab='overview';state.obsScope='project';state.obsTrendGrain='all';state.obsPeriodKey='';
     renderObservability();
   `);
-  const group = () => app.document.querySelector('[data-obs-card="vibe"]');
-  const metric = key => group().querySelector(`[data-obs-stat="${key}"] .num`).textContent;
+  const group = () => app.document.querySelector('[data-obs-card="vibe"]')!;
+  const metric = (key: string) => group().querySelector(`[data-obs-stat="${key}"] .num`)!.textContent;
   assert.ok(group(), 'the activity group appears on the usage page');
   assert.deepEqual([...group().querySelectorAll('.obs-kpi-label')].map(el => el.textContent),
     ['会话数', '协作会话', '会话 Token', '编码工作区']);
   assert.equal(metric('sessions'),'3');assert.equal(metric('collaborative'),'2');
   assert.equal(group().querySelector('.obs-kpi-foot'),null);
-  assert.match(app.evaluate('obsActivityUsageCard(state.analytics.activity,false).value'), /6\.0k/);
-  assert.match(app.evaluate('obsActivityUsageCard(state.analytics.activity,true).value'), /4\.5k/);
-  const report = app.evaluate('buildObsReportHTML()');
+  assert.match(app.evaluate<string>('obsActivityUsageCard(state.analytics.activity,false).value'), /6\.0k/);
+  assert.match(app.evaluate<string>('obsActivityUsageCard(state.analytics.activity,true).value'), /4\.5k/);
+  const report = app.evaluate<string>('buildObsReportHTML()');
   assert.match(report, /会话数|创建需求|需求 LOOP|多人协作会话/);
   assert.match(report, /66\.7%/);
   assert.match(report, /协作会话 Token/);
@@ -305,7 +311,7 @@ test('requirement-source table labels completed issues without reusing the deliv
     renderObservability();
   `);
   // 需求类型分布 column counts completed issues under its own label…
-  const tables = app.evaluate('obsDetailCurrent().tables');
+  const tables = app.evaluate<Array<{ title: string; headers: string[]; rows: Array<{ cells: unknown[] }> }>>('obsDetailCurrent().tables');
   const src = tables.find(tb => tb.title === '需求类型分布');
   assert.ok(src, `requirement-source table renders: ${tables.map(tb => tb.title).join(',')}`);
   assert.ok(src.headers.includes('完成需求'), `column header: ${src.headers.join(',')}`);
@@ -315,7 +321,7 @@ test('requirement-source table labels completed issues without reusing the deliv
   assert.ok(localRow, `local source row: ${src.rows.map(r => r.cells[0]).join(',')}`);
   assert.equal(String(localRow.cells[headerIdx]), '2', 'column shows completedIssues');
   // …and the export report uses the same label.
-  const report = app.evaluate('buildObsReportHTML()');
+  const report = app.evaluate<string>('buildObsReportHTML()');
   assert.match(report, /完成需求/);
   assert.doesNotMatch(report, /已交付需求[^<]*完成需求|完成需求[^<]*已交付需求/, 'no mixed labels in one table');
 });

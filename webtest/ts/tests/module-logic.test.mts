@@ -5,7 +5,7 @@ import { loadApp, settle } from '../lib/load-app.mjs';
 test('issue drawer panes render clarification, LOOP, delivery, and activity data', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const rendered = app.evaluate(`
+  const rendered = app.evaluate<string>(`
     (() => {
       const issue={...state.data.issues[0], status:'completed', source:'tapd', externalId:'TAPD-9',
         clarification:{status:'completed',summary:'Clear objective',questions:[
@@ -33,7 +33,12 @@ test('issue drawer panes render clarification, LOOP, delivery, and activity data
 test('orchestration parsing and merge helpers preserve a valid workflow', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`
+  const result = app.evaluate<{
+    normalized: { nodes: unknown[] };
+    parsed: { nodes: Array<{ id: string }> };
+    shell: { nodes: unknown[] };
+    merged: { nodes: unknown[] };
+  }>(`
     (() => {
       const raw={name:'Generated delivery',nodes:[
         {id:'a',name:'Plan',type:'agent',position:{x:0,y:0}},
@@ -60,7 +65,7 @@ test('asset editors render the selected asset of every asset type', async (t) =>
     app.evaluate(`switchView(${JSON.stringify(type)});state.assetType=${JSON.stringify(type)};
       state.selectedAsset=state.data[${JSON.stringify(type)}][0].id;renderAssets();renderAssetDetail({force:true})`);
     await settle(2);
-    assert.match(app.document.querySelector('#assetsView').textContent, new RegExp(name), type);
+    assert.match(app.document.querySelector('#assetsView')!.textContent, new RegExp(name), type);
   }
 });
 
@@ -69,7 +74,7 @@ test('node properties panel shows the selected agent node and its bound role', a
   t.after(app.close);
   app.evaluate(`switchView('flow');state.selectedNode='node-1';renderProperties()`);
   await settle(2);
-  const text = app.document.querySelector('#properties').textContent;
+  const text = app.document.querySelector('#properties')!.textContent;
   assert.match(text, /Agent 步骤 · node-1/);
   assert.match(text, /Developer/);
   assert.match(text, /这个节点没有声明需要校验的产物/);

@@ -11,22 +11,22 @@ test('MCP lists published tool examples and opens local JSON import in the selec
     state.mcpMarket=[{id:'docs',name:'Example MCP',toolExamples:['issue_read']}];
     renderMCPManagement();
   `);
-  const details=app.document.querySelector('.mcp-catalog-entry details');
+  const details=app.document.querySelector('.mcp-catalog-entry details')!;
   assert.match(details.textContent,/Example tools.*issue_read/s);
   assert.match(details.textContent,/credential permissions/);
-  const importButton=app.document.querySelector('#importMcpConfig');
+  const importButton=app.document.querySelector<HTMLElement>('#importMcpConfig')!;
   assert.equal(importButton.hidden,false);
   importButton.click();
   await settle();
-  assert.equal(app.document.querySelector('#mcpJsonImport').open,true);
-  assert.equal(app.document.activeElement.id,'mcpJsonInput');
-  assert.equal(app.document.querySelector('#customMcpForm').elements.scope.value,'project');
+  assert.equal(app.document.querySelector<HTMLDetailsElement>('#mcpJsonImport')!.open,true);
+  assert.equal(app.document.activeElement!.id,'mcpJsonInput');
+  assert.equal((app.document.querySelector<HTMLFormElement>('#customMcpForm')!.elements.namedItem('scope') as HTMLSelectElement).value,'project');
 });
 
 test('MCP import accepts common formats, validates bad input, and saves HTTP configuration', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const parsed = app.evaluate(`
+  const parsed = app.evaluate<{ id: string; transport: string; url: string; headers: Record<string, string> }>(`
     mcpImportCandidates(mcpParseJSONText(\`\\\`\\\`\\\`json
       {"mcpServers":{"docs":{"type":"streamable-http","url":"[Docs](https://mcp.example.test/api)",
       "headers":{"Authorization":"Bearer x"},"timeoutSec":90}}}
@@ -39,18 +39,20 @@ test('MCP import accepts common formats, validates bad input, and saves HTTP con
   assert.throws(() => app.evaluate(`mcpNormalizeImportedServer({id:'bad',transport:'stdio'})`), /缺少 command/);
   assert.throws(() => app.evaluate(`mcpImportStringMap({A:{}},'headers')`), /必须是字符串/);
 
-  app.router.post('/api/mcp-servers/custom', (call) => ({
-    ...call.body.server, id: call.body.server.id, scope: call.body.scope, projectId: call.body.projectId,
-  }));
+  app.router.post('/api/mcp-servers/custom', (call) => {
+    const body = call.body as { server: Record<string, unknown>; scope: unknown; projectId: unknown };
+    return { ...body.server, id: body.server.id, scope: body.scope, projectId: body.projectId };
+  });
   app.evaluate(`openCustomMCPModal();mcpApplyImportedServer(${JSON.stringify(parsed)})`);
-  const form = app.document.querySelector('#customMcpForm');
-  form.elements.scope.value = 'project';
+  const form = app.document.querySelector<HTMLFormElement>('#customMcpForm')!;
+  (form.elements.namedItem('scope') as HTMLSelectElement).value = 'project';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  const call = app.router.calls.find(c => c.path === '/api/mcp-servers/custom');
+  const call = app.router.calls.find(c => c.path === '/api/mcp-servers/custom')!;
+  const callBody = call.body as { server: { headers: { Authorization: string } }; projectId: string };
   assert.equal(call.method, 'POST');
-  assert.equal(call.body.server.headers.Authorization, 'Bearer x');
-  assert.equal(call.body.projectId, 'project-1');
+  assert.equal(callBody.server.headers.Authorization, 'Bearer x');
+  assert.equal(callBody.projectId, 'project-1');
 });
 
 test('failed stdio file upload keeps the saved configuration and retries against the same MCP', async (t) => {
@@ -65,21 +67,21 @@ test('failed stdio file upload keeps the saved configuration and retries against
     return {...server,fileRefs:[{path:'server.js'}]};
   });
   app.evaluate(`openCustomMCPModal();mcpApplyImportedServer(mcpNormalizeImportedServer({id:'local-tools',name:'Local tools',transport:'stdio',command:'node'}))`);
-  const form=app.document.querySelector('#customMcpForm');
-  const pick=app.document.querySelector('#mcpFolderPick');
+  const form=app.document.querySelector<HTMLFormElement>('#customMcpForm')!;
+  const pick=app.document.querySelector('#mcpFolderPick')!;
   Object.defineProperty(pick,'files',{value:[new app.window.File([''], 'server.js')]});
   const submit=()=>form.dispatchEvent(new app.window.Event('submit',{bubbles:true,cancelable:true}));
   submit();
   await settle(8);
   assert.equal(app.evaluate('state.editingMCPId'),server.id);
   assert.equal(app.evaluate(`state.data.mcpServers.some(item=>item.id==='project-1-local-tools')`),true);
-  assert.ok(app.document.querySelector('#customMcpModal').classList.contains('open'));
+  assert.ok(app.document.querySelector('#customMcpModal')!.classList.contains('open'));
   submit();
   await settle(8);
   assert.equal(attempts,2);
   assert.equal(app.router.calls.filter(call=>call.path==='/api/mcp-servers/custom').length,1);
-  assert.equal(app.router.calls.find(call=>call.method==='PUT'&&call.path==='/api/mcp-servers').body.id,server.id);
-  assert.equal(app.document.querySelector('#customMcpModal').classList.contains('open'),false);
+  assert.equal((app.router.calls.find(call=>call.method==='PUT'&&call.path==='/api/mcp-servers')!.body as { id: string }).id,server.id);
+  assert.equal(app.document.querySelector('#customMcpModal')!.classList.contains('open'),false);
 });
 
 test('generic LOOP requirements reflect credentials and installed MCPs, then clone through API', async (t) => {
@@ -95,9 +97,9 @@ test('generic LOOP requirements reflect credentials and installed MCPs, then clo
     ],
   };
   app.router.post('/api/workflows/generic-delivery/clone', (call) => ({
-    ...generic, ...call.body, generic: false, tags: ['generic-source:generic-delivery'],
+    ...generic, ...(call.body as Record<string, unknown>), generic: false, tags: ['generic-source:generic-delivery'],
   }));
-  let executors = [{ kind: 'codex', name: 'Codex', configured: true }];
+  let executors: Array<{ kind?: string; name: string; configured: boolean }> = [{ kind: 'codex', name: 'Codex', configured: true }];
   app.router.post('/api/runs/preflight', () => ({
     workflowId: generic.id, responsibleUser: 'owner', repositories: [], executors,
     requirementChecks: [
@@ -115,14 +117,14 @@ test('generic LOOP requirements reflect credentials and installed MCPs, then clo
     state.sopScope='generic';
     openGenericTemplateModal('generic-delivery');
   `);
-  const rows = app.document.querySelector('#genericTemplateRequirements').textContent;
+  const rows = app.document.querySelector('#genericTemplateRequirements')!.textContent;
   assert.match(rows, /执行器 · Codex.*已配置/s);
   assert.doesNotMatch(rows, /CodeBuddy/);
   assert.match(rows, /Git 访问令牌.*待核验/s);
   assert.match(rows, /TAPD MCP.*未配置/s);
   assert.match(rows, /工蜂 MCP.*已配置/s);
   assert.match(rows, /凭据核验身份.*owner/s);
-  const sopHTML = app.evaluate(`({
+  const sopHTML = app.evaluate<{ card: string; chips: string; gongfeng: boolean; tapd: boolean; node: string }>(`({
     card:genericSOPCard(state.data.workflows[0]),
     chips:genericRequirementChips(state.data.workflows[0]),
     gongfeng:gongfengMCPInstalled(),
@@ -140,12 +142,12 @@ test('generic LOOP requirements reflect credentials and installed MCPs, then clo
   assert.equal(app.evaluate(`state.mcpQuery`), 'gongfeng');
   executors = [{ name: '', configured: false }];
   await app.evaluate(`openGenericTemplateModal('generic-delivery')`);
-  assert.match(app.document.querySelector('#genericTemplateRequirements .req-row').textContent, /执行器.*未配置.*配置执行器/s);
+  assert.match(app.document.querySelector('#genericTemplateRequirements .req-row')!.textContent, /执行器.*未配置.*配置执行器/s);
   await app.evaluate(`adoptGenericTemplate()`);
   await settle(8);
-  const clone = app.router.calls.find(c => c.path === '/api/workflows/generic-delivery/clone');
+  const clone = app.router.calls.find(c => c.path === '/api/workflows/generic-delivery/clone')!;
   assert.equal(clone.method, 'POST');
-  assert.equal(clone.body.projectId, 'project-1');
+  assert.equal((clone.body as { projectId: string }).projectId, 'project-1');
   assert.equal(app.evaluate(`state.data.workflows[0].generic`), false);
 });
 
@@ -170,26 +172,26 @@ test('runner cards expose runtime controls and persist limits, defaults, and aut
     state.runners=[${JSON.stringify(runner)}];state.defaultRunnerId='';state.cloudPool={configured:true,online:2};
     renderRunnersView();
   `);
-  const list = app.document.querySelector('#runnersList');
+  const list = app.document.querySelector('#runnersList')!;
   assert.match(list.textContent, /Laptop/);
-  const limit = list.querySelector('[data-runner-run-limit]');
+  const limit = list.querySelector<HTMLInputElement>('[data-runner-run-limit]')!;
   assert.equal(limit.value, '10');
   assert.equal(limit.hasAttribute('max'), false);
-  assert.match(list.querySelector('.runner-tip').dataset.tip, /失败、暂停、待确认.*空闲 1 小时.*释放名额.*自动恢复工作区/);
-  assert.match(app.evaluate(`runnerConcurrencyLabel(state.runners[0])`), /最多同时运行 10 条/);
+  assert.match(list.querySelector<HTMLElement>('.runner-tip')!.dataset.tip!, /失败、暂停、待确认.*空闲 1 小时.*释放名额.*自动恢复工作区/);
+  assert.match(app.evaluate<string>(`runnerConcurrencyLabel(state.runners[0])`), /最多同时运行 10 条/);
   limit.value = '250';
   limit.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(6);
-  assert.deepEqual(app.router.calls.find(c => c.path.endsWith('/run-limit')).body, { runLimit: 250 });
+  assert.deepEqual(app.router.calls.find(c => c.path.endsWith('/run-limit'))!.body, { runLimit: 250 });
   await app.evaluate(`setDefaultRunner('runner-local');setRunnerRuntimeAuth('runner-local','codex','personal')`);
   await settle(6);
-  assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/runners/default' && c.body.runnerId === 'runner-local'));
-  assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/runners/runtimes' && c.body.authMode === 'personal'));
+  assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/runners/default' && (c.body as { runnerId?: string }).runnerId === 'runner-local'));
+  assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/runners/runtimes' && (c.body as { authMode?: string }).authMode === 'personal'));
   await app.evaluate(`toggleRunnerRuntime('runner-local','codex',false)`);
-  assert.ok(app.router.calls.some(c => c.path === '/api/runners/runtimes' && c.body.status === 'disabled'));
+  assert.ok(app.router.calls.some(c => c.path === '/api/runners/runtimes' && (c.body as { status?: string }).status === 'disabled'));
   app.evaluate(`window.__removeRunner=removeRunner('runner-local')`);
   await settle(2);
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await app.evaluate(`window.__removeRunner`);
   assert.ok(app.router.calls.some(c => c.method === 'DELETE' && c.path === '/api/runners/runner-local'));
 });
@@ -210,13 +212,13 @@ test('a runner owner can edit the root for new workspaces', async (t) => {
     renderRunnersView();
   `);
   assert.equal(app.document.querySelector('[data-runner-workspace-root="shared"]'), null);
-  assert.equal(app.document.querySelector('[data-runner-workspace-root="offline"]').disabled, true);
-  app.document.querySelector('[data-runner-workspace-root="laptop"]').click();
+  assert.equal(app.document.querySelector<HTMLButtonElement>('[data-runner-workspace-root="offline"]')!.disabled, true);
+  app.document.querySelector<HTMLElement>('[data-runner-workspace-root="laptop"]')!.click();
   await settle(5);
-  const input = app.document.querySelector('#confirmPromptInput');
+  const input = app.document.querySelector<HTMLInputElement>('#confirmPromptInput')!;
   assert.equal(input.value, '/Volumes/Old Workspace');
   input.value = '/Volumes/New Workspace';
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await settle(5);
   assert.deepEqual(app.router.calls.find(c => c.method === 'PUT' && c.path === endpoint)?.body, { path: '/Volumes/New Workspace' });
 });
@@ -234,7 +236,7 @@ test('runner sharing saves multiple projects and offers project defaults for eli
     runnerId: projectRunnerId || mine.id, personalRunnerId: mine.id, projectRunnerId,
   }));
   app.router.put('/api/runners/default?projectId=one', ({body}) => {
-    projectRunnerId = body.runnerId;
+    projectRunnerId = (body as { runnerId: string }).runnerId;
     return { runnerId: projectRunnerId || mine.id };
   });
   app.router.put('/api/runners/desktop/run-limit', {id: desktop.id, name: desktop.name, ownerUserId: 1, status: 'online', runLimit: 25});
@@ -250,40 +252,40 @@ test('runner sharing saves multiple projects and offers project defaults for eli
     ];
   `);
   await app.evaluate('refreshRunners()');
-  assert.match(app.document.querySelector('#runnerPoolStatus').textContent, /个人默认 · Laptop/);
+  assert.match(app.document.querySelector('#runnerPoolStatus')!.textContent, /个人默认 · Laptop/);
   app.evaluate(`state.runners.find(r=>r.id==='mine').status='offline';renderRunnersView()`);
-  assert.equal(app.document.querySelector('[data-set-project-default="mine"]').disabled, true);
+  assert.equal(app.document.querySelector<HTMLButtonElement>('[data-set-project-default="mine"]')!.disabled, true);
   await app.evaluate('refreshRunners()');
-  app.document.querySelector('[data-runner-share="mine"]').click();
-  const projects = [...app.document.querySelectorAll('.runner-share-projects input')];
+  app.document.querySelector<HTMLElement>('[data-runner-share="mine"]')!.click();
+  const projects = [...app.document.querySelectorAll<HTMLInputElement>('.runner-share-projects input')];
   assert.deepEqual(projects.map(box => box.value), ['one', 'two']);
   projects.forEach(box => box.click());
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await settle();
-  assert.deepEqual(app.router.calls.find(c => c.path === '/api/runners/mine/shared-projects').body, {projectIds: ['one', 'two']});
+  assert.deepEqual(app.router.calls.find(c => c.path === '/api/runners/mine/shared-projects')!.body, {projectIds: ['one', 'two']});
   assert.equal(app.document.querySelector('[data-runner-share="team"]'), null);
   await app.evaluate(`saveRunnerRunLimit('desktop','25')`);
-  const ownerChoice = app.document.querySelector('[data-set-project-default="desktop"]');
+  const ownerChoice = app.document.querySelector<HTMLElement>('[data-set-project-default="desktop"]');
   assert.ok(ownerChoice, 'an eligible owned machine offers the project default action');
   assert.equal(ownerChoice.textContent, '设为项目默认');
   ownerChoice.click();
   await settle();
   assert.equal(projectRunnerId, desktop.id);
   assert.equal(app.evaluate('state.personalDefaultRunnerId'), mine.id);
-  assert.match(app.document.querySelector('#runnerPoolStatus').textContent, /此项目默认 · Desktop/);
+  assert.match(app.document.querySelector('#runnerPoolStatus')!.textContent, /此项目默认 · Desktop/);
   assert.equal(app.document.querySelector('[data-set-project-default="desktop"]'), null);
 
-  app.document.querySelector('[data-set-project-default="team"]').click();
+  app.document.querySelector<HTMLElement>('[data-set-project-default="team"]')!.click();
   await settle();
   assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/runners/default' &&
-    c.search === '?projectId=one' && c.body.runnerId === 'team'));
+    c.search === '?projectId=one' && (c.body as { runnerId?: string }).runnerId === 'team'));
 
   await app.evaluate("state.projectFilter='two';refreshRunners()");
   assert.equal(app.document.querySelector('[data-set-project-default="team"]'), null);
   assert.equal(app.document.querySelector('[data-set-project-default="mine"]'), null);
-  assert.equal(app.document.querySelector('#runnerPoolStatus').textContent, '在平台云端执行');
+  assert.equal(app.document.querySelector('#runnerPoolStatus')!.textContent, '在平台云端执行');
   assert.equal(app.document.querySelector('.runner-card.is-default'), null);
-  assert.match(app.document.querySelector('.runner-card').textContent, /个人默认/);
+  assert.match(app.document.querySelector('.runner-card')!.textContent, /个人默认/);
 });
 
 test('execution machine cards control privileged sandboxes and require a compatible Runner', async (t) => {
@@ -301,11 +303,11 @@ test('execution machine cards control privileged sandboxes and require a compati
   app.router.get('/api/runners', machines);
   app.router.get('/api/runners/default', () => ({ platformRunner: platform, minPrivilegedSandboxRunnerVersion: '0.13.2' }));
   app.router.put('/api/runners/platform/privileged-sandbox', ({ body }) => {
-    platform.allowPrivilegedSandbox = body.allowed;
+    platform.allowPrivilegedSandbox = (body as { allowed: boolean }).allowed;
     return {};
   });
   app.router.put('/api/runners/own/privileged-sandbox', ({ body }) => {
-    machines[0].allowPrivilegedSandbox = body.allowed;
+    machines[0].allowPrivilegedSandbox = (body as { allowed: boolean }).allowed;
     return {};
   });
   app.evaluate(`
@@ -314,26 +316,26 @@ test('execution machine cards control privileged sandboxes and require a compati
   `);
   await app.evaluate('refreshRunners()');
   const selector = '[data-runner-privileged-sandbox]';
-  const control = (target) => app.document.querySelector(`[data-runner-privileged-sandbox="${target}"]`);
+  const control = (target: string) => app.document.querySelector<HTMLInputElement>(`[data-runner-privileged-sandbox="${target}"]`);
   const changes = () => app.router.calls.filter(call => call.method === 'PUT' && call.path.endsWith('/privileged-sandbox'));
   assert.equal(app.document.querySelectorAll(selector).length, 2);
-  assert.equal(control('platform').checked, false);
-  assert.equal(control('own').checked, false);
-  assert.match(app.document.querySelector('#runnersList').children[2].textContent, /需升级 Runner/);
-  control('platform').click();
+  assert.equal(control('platform')!.checked, false);
+  assert.equal(control('own')!.checked, false);
+  assert.match(app.document.querySelector('#runnersList')!.children[2].textContent, /需升级 Runner/);
+  control('platform')!.click();
   await settle(8);
-  control('own').click();
+  control('own')!.click();
   await settle(8);
-  assert.equal(control('own').checked, true);
-  control('own').click();
+  assert.equal(control('own')!.checked, true);
+  control('own')!.click();
   await settle(8);
-  assert.deepEqual(changes().map(call => [call.path, call.body.allowed]), [
+  assert.deepEqual(changes().map(call => [call.path, (call.body as { allowed: boolean }).allowed]), [
     ['/api/runners/platform/privileged-sandbox', true],
     ['/api/runners/own/privileged-sandbox', true],
     ['/api/runners/own/privileged-sandbox', false],
   ]);
-  assert.equal(control('platform').checked, true);
-  assert.equal(control('own').checked, false);
+  assert.equal(control('platform')!.checked, true);
+  assert.equal(control('own')!.checked, false);
   platform.canEditLimit = false;
   await app.evaluate('refreshRunners()');
   assert.equal(control('platform'), null);
@@ -359,11 +361,11 @@ test('platform runner card and auto assignment respect project and admin permiss
     runnerId: '', projectRunnerMode: mode, minRunnerVersion: '0.8.0', platformRunner: platform,
   }));
   app.router.put('/api/runners/default?projectId=write', ({ body }) => {
-    mode = body.mode;
+    mode = (body as { mode: string }).mode;
     return { runnerId: '', projectRunnerMode: mode };
   });
   app.router.put('/api/runners/platform/run-limit', ({ body }) => {
-    platform.runLimit = body.runLimit;
+    platform.runLimit = (body as { runLimit: number }).runLimit;
     return platform;
   });
   app.evaluate(`
@@ -376,34 +378,34 @@ test('platform runner card and auto assignment respect project and admin permiss
     state.runnerBindCode={code:'fixture',expiresAt:'2099-01-01T00:00:00Z'};
   `);
   await app.evaluate('refreshRunners()');
-  const section = app.document.querySelector('#platformRunnerSection');
-  const platformHost = app.document.querySelector('#platformRunnerHost');
-  const list = app.document.querySelector('#runnersList');
-  const card = () => platformHost.firstElementChild;
+  const section = app.document.querySelector<HTMLElement>('#platformRunnerSection')!;
+  const platformHost = app.document.querySelector('#platformRunnerHost')!;
+  const list = app.document.querySelector('#runnersList')!;
+  const card = () => platformHost.firstElementChild!;
   assert.equal(section.hidden, false);
-  assert.match(section.querySelector('h2').textContent, /平台机器/);
+  assert.match(section.querySelector('h2')!.textContent, /平台机器/);
   assert.equal(card().classList.contains('runner-platform-card'), true);
   assert.equal(card().querySelector('.harness-icon[data-icon="server"]') !== null, true);
   assert.match(card().textContent, /平台执行机器（云端）平台自带/);
   assert.match(card().textContent, /运行中 2 · 已占 4 \/ 10 · 排队 1 · 云端池 3 台在线/);
-  assert.equal(card().querySelector('.runner-status').textContent, '在线');
+  assert.equal(card().querySelector('.runner-status')!.textContent, '在线');
   assert.equal(card().querySelector('.runner-runtime-list, [data-runner-share], [data-remove-runner], [data-runner-check-update]'), null);
   assert.equal(list.querySelector('.runner-platform-card'), null);
-  assert.equal(app.document.querySelector('#runnerCount').textContent, String(shared.length));
+  assert.equal(app.document.querySelector('#runnerCount')!.textContent, String(shared.length));
   assert.match(list.children[0].textContent, /运行中 1 · 已占 2 \/ 5/);
-  const limit = card().querySelector('[data-platform-run-limit]');
+  const limit = card().querySelector<HTMLInputElement>('[data-platform-run-limit]')!;
   assert.equal(limit.value, '10');
   limit.value = '';
   limit.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(8);
-  const limitCall = app.router.calls.find(c => c.method === 'PUT' && c.path === '/api/runners/platform/run-limit');
+  const limitCall = app.router.calls.find(c => c.method === 'PUT' && c.path === '/api/runners/platform/run-limit')!;
   assert.deepEqual(limitCall.body, { runLimit: 0 });
   assert.match(card().textContent, /运行中 2 · 不限/);
 
-  const poolStatus = app.document.querySelector('#runnerPoolStatus');
-  const dispatchBar = app.document.querySelector('#runnerDispatchBar');
-  const dispatchHint = app.document.querySelector('#runnerDispatchHint');
-  const toggle = app.document.querySelector('#runnerAutoAssign');
+  const poolStatus = app.document.querySelector('#runnerPoolStatus')!;
+  const dispatchBar = app.document.querySelector('#runnerDispatchBar')!;
+  const dispatchHint = app.document.querySelector<HTMLElement>('#runnerDispatchHint')!;
+  const toggle = app.document.querySelector<HTMLElement>('#runnerAutoAssign')!;
   assert.ok(dispatchBar.contains(toggle) && dispatchBar.contains(poolStatus), 'auto-assign and pool status belong to the shared dispatch bar');
   assert.equal(app.document.querySelector('.runner-list-heading')?.contains(toggle), false, 'auto-assign is not scoped to available machines only');
   assert.ok(Boolean(dispatchBar.compareDocumentPosition(section) & app.window.Node.DOCUMENT_POSITION_FOLLOWING), 'dispatch bar precedes platform and available machine sections');
@@ -420,7 +422,7 @@ test('platform runner card and auto assignment respect project and admin permiss
   assert.equal(toggle.getAttribute('aria-pressed'), 'false');
   assert.equal(dispatchBar.classList.contains('is-auto'), false);
 
-  const platformDefaultBtn = () => card().querySelector('[data-runner-platform-default]');
+  const platformDefaultBtn = () => card().querySelector<HTMLElement>('[data-runner-platform-default]')!;
   assert.equal(platformDefaultBtn().textContent, '设为项目默认');
   platformDefaultBtn().click();
   await settle(8);
@@ -442,7 +444,7 @@ test('platform runner card and auto assignment respect project and admin permiss
   assert.equal(dispatchHint.hidden, true);
   assert.equal(card().querySelector('[data-runner-platform-default], [data-platform-run-limit]'), null);
   assert.match(card().textContent, /不限同时运行数/);
-  assert.equal(card().querySelector('.runner-status').textContent, '离线');
+  assert.equal(card().querySelector('.runner-status')!.textContent, '离线');
 });
 
 test('runner connect and uninstall copy buttons work over plain HTTP, HTTPS, and manual-copy fallback', async (t) => {
@@ -453,16 +455,16 @@ test('runner connect and uninstall copy buttons work over plain HTTP, HTTPS, and
     state.runnerBindCode={code:'BIND-HTTP-99',expiresAt:'2099-01-01T00:00:00Z'};
     renderRunnersView();
   `);
-  const workspace = app.document.querySelector('#bindWorkspaceRoot');
+  const workspace = app.document.querySelector<HTMLInputElement>('#bindWorkspaceRoot')!;
   workspace.value = "/srv/agent's  workspaces";
   workspace.dispatchEvent(new app.window.Event('input'));
-  app.document.querySelector('.runner-uninstall').open = true;
+  app.document.querySelector<HTMLDetailsElement>('.runner-uninstall')!.open = true;
 
-  const bindPre = app.document.querySelector('#bindCliCommand');
-  const bindBtn = app.document.querySelector('#copyBindCommand');
-  const uninstallPre = app.document.querySelector('#uninstallCliCommand');
-  const uninstallBtn = app.document.querySelector('#copyUninstallCommand');
-  const toastContainer = app.document.querySelector('#toastContainer');
+  const bindPre = app.document.querySelector('#bindCliCommand')!;
+  const bindBtn = app.document.querySelector<HTMLButtonElement>('#copyBindCommand')!;
+  const uninstallPre = app.document.querySelector('#uninstallCliCommand')!;
+  const uninstallBtn = app.document.querySelector<HTMLButtonElement>('#copyUninstallCommand')!;
+  const toastContainer = app.document.querySelector('#toastContainer')!;
   const expectedBind = bindPre.textContent.trim();
   const expectedUninstall = uninstallPre.textContent.trim();
   assert.match(expectedBind, /--server 'http:\/\/10\.0\.0\.8:8080' --token BIND-HTTP-99 --service/);
@@ -472,14 +474,14 @@ test('runner connect and uninstall copy buttons work over plain HTTP, HTTPS, and
   // 1. Plain HTTP: isSecureContext is false and navigator.clipboard is absent.
   Object.defineProperty(app.window, 'isSecureContext', { configurable: true, value: false });
   Object.defineProperty(app.window.navigator, 'clipboard', { configurable: true, value: undefined });
-  const execCalls = [];
+  const execCalls: Array<{ command: string; value?: string; selected?: string; inBox: boolean }> = [];
   let execResult = true;
-  app.document.execCommand = (command) => {
-    const active = app.document.activeElement;
+  (app.document as unknown as { execCommand: (cmd: string) => boolean }).execCommand = (command) => {
+    const active = app.document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
     execCalls.push({
       command,
       value: active?.value,
-      selected: active?.value?.slice(active.selectionStart, active.selectionEnd),
+      selected: active?.value?.slice(active.selectionStart ?? undefined, active.selectionEnd ?? undefined),
       inBox: !!active?.closest?.('.runner-command-box'),
     });
     return execResult;
@@ -492,7 +494,7 @@ test('runner connect and uninstall copy buttons work over plain HTTP, HTTPS, and
   assert.equal(bindBtn.classList.contains('copied'), true);
   assert.equal(app.document.querySelector('#runnersView textarea'), null);
   assert.equal(app.document.activeElement, bindBtn);
-  assert.match(app.document.querySelector('#toastContainer').textContent, /已复制，10 分钟内有效/);
+  assert.match(app.document.querySelector('#toastContainer')!.textContent, /已复制，10 分钟内有效/);
 
   uninstallBtn.focus();
   uninstallBtn.click();
@@ -501,14 +503,15 @@ test('runner connect and uninstall copy buttons work over plain HTTP, HTTPS, and
   assert.equal(execCalls[1].selected, expectedUninstall);
   assert.equal(uninstallBtn.textContent, '已复制');
   assert.equal(app.document.activeElement, uninstallBtn);
-  assert.match(app.document.querySelector('#toastContainer').textContent, /已复制卸载命令/);
+  assert.match(app.document.querySelector('#toastContainer')!.textContent, /已复制卸载命令/);
 
   // 2. When the browser also refuses execCommand('copy'), select the command text and prompt manual copy.
   execResult = false;
-  for (const [button, label, command] of [
+  const buttonPairs: Array<[HTMLButtonElement, string, string]> = [
     [bindBtn, '复制命令', expectedBind],
     [uninstallBtn, '复制', expectedUninstall],
-  ]) {
+  ];
+  for (const [button, label, command] of buttonPairs) {
     button.classList.remove('copied');
     button.textContent = label;
     delete button.dataset.label;
@@ -518,20 +521,20 @@ test('runner connect and uninstall copy buttons work over plain HTTP, HTTPS, and
     assert.equal(button.textContent, label);
     assert.equal(button.classList.contains('copied'), false);
     assert.equal(app.document.activeElement, button);
-    assert.equal(app.window.getSelection().toString().trim(), command);
+    assert.equal(app.window.getSelection()!.toString().trim(), command);
     assert.equal(toastContainer.childElementCount, toastCount + 1);
-    assert.equal(toastContainer.lastElementChild.querySelector('.toast-item-msg').textContent, '命令已选中，请按 Ctrl+C 或 ⌘+C 复制');
+    assert.equal(toastContainer.lastElementChild!.querySelector('.toast-item-msg')!.textContent, '命令已选中，请按 Ctrl+C 或 ⌘+C 复制');
   }
 
   // 3. Secure context uses navigator.clipboard.writeText, and falls back to execCommand if writeText rejects.
   execResult = true;
-  const clipboardWrites = [];
+  const clipboardWrites: string[] = [];
   let rejectClipboard = false;
   Object.defineProperty(app.window, 'isSecureContext', { configurable: true, value: true });
   Object.defineProperty(app.window.navigator, 'clipboard', {
     configurable: true,
     value: {
-      writeText: async (value) => {
+      writeText: async (value: string) => {
         if (rejectClipboard) throw new Error('NotAllowedError');
         clipboardWrites.push(value);
       },
@@ -552,7 +555,7 @@ test('runner connect and uninstall copy buttons work over plain HTTP, HTTPS, and
   uninstallBtn.click();
   await settle(4);
   assert.equal(execCalls.length, beforeFallback + 1);
-  assert.equal(execCalls.at(-1).value, expectedUninstall);
+  assert.equal(execCalls.at(-1)!.value, expectedUninstall);
   assert.equal(uninstallBtn.textContent, '已复制');
 });
 
@@ -560,18 +563,18 @@ test('runner copy reports failure when the uninstall command is hidden before th
   const app = await loadApp({ origin: 'https://runner.test' });
   t.after(app.close);
   app.evaluate('renderRunnersView()');
-  const details = app.document.querySelector('.runner-uninstall');
-  const button = app.document.querySelector('#copyUninstallCommand');
-  const toasts = app.document.querySelector('#toastContainer');
+  const details = app.document.querySelector<HTMLDetailsElement>('.runner-uninstall')!;
+  const button = app.document.querySelector<HTMLElement>('#copyUninstallCommand')!;
+  const toasts = app.document.querySelector('#toastContainer')!;
   details.open = true;
-  let rejectClipboard;
+  let rejectClipboard!: (reason?: unknown) => void;
   const clipboardResult = new Promise((_, reject) => { rejectClipboard = reject; });
   Object.defineProperty(app.window, 'isSecureContext', { value: true });
   Object.defineProperty(app.window.navigator, 'clipboard', { value: { writeText: () => clipboardResult } });
-  app.document.execCommand = () => false;
+  (app.document as unknown as { execCommand: (cmd: string) => boolean }).execCommand = () => false;
 
   // jsdom does not filter hidden text from the selection as Chromium does.
-  const selection = app.window.getSelection();
+  const selection = app.window.getSelection()!;
   const selectionText = selection.toString.bind(selection);
   selection.toString = () => details.open ? selectionText() : '';
 
@@ -582,5 +585,5 @@ test('runner copy reports failure when the uninstall command is hidden before th
   await settle();
 
   assert.equal(toasts.childElementCount, toastCount + 1);
-  assert.equal(toasts.lastElementChild.querySelector('.toast-item-msg').textContent, '复制失败，请手动选择复制');
+  assert.equal(toasts.lastElementChild!.querySelector('.toast-item-msg')!.textContent, '复制失败，请手动选择复制');
 });

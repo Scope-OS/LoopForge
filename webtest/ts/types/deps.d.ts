@@ -29,7 +29,10 @@ declare module 'jsdom' {
     PopStateEvent: typeof PopStateEvent;
     HashChangeEvent: typeof HashChangeEvent;
     HTMLElement: typeof HTMLElement;
+    HTMLInputElement: typeof HTMLInputElement;
     HTMLCanvasElement: typeof HTMLCanvasElement;
+    DOMException: typeof DOMException;
+    DOMParser: typeof DOMParser;
     Node: typeof Node;
     isSecureContext: boolean;
     close(): void;

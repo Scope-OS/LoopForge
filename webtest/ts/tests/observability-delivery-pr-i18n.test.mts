@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
 // 统计 → 交付：GitHub 交付 PR 写成 owner/repo #4（不是工蜂的 !4，也不带平台内部的 github: 前缀），
 // 英文界面交付页不残留中文，需求标题、LOOP 名、负责人、项目名照原样显示。
@@ -34,7 +34,7 @@ const analytics = {
   ],
 };
 
-async function deliveryPage(t, { lang = 'zh', scope = 'project' } = {}) {
+async function deliveryPage(t: test.TestContext, { lang = 'zh', scope = 'project' }: { lang?: string; scope?: string } = {}): Promise<LoadedApp> {
   const app = await loadApp({ lang });
   t.after(app.close);
   app.evaluate(`
@@ -49,16 +49,18 @@ async function deliveryPage(t, { lang = 'zh', scope = 'project' } = {}) {
   return app;
 }
 // Values built inside the page come from another realm; compare them as plain data.
-const plain = value => JSON.parse(JSON.stringify(value));
-const prCells = app => [...app.document.querySelectorAll('#obsBody tr[data-edit-issue]')].map(r => r.cells[11].textContent.trim());
+function plain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+const prCells = (app: LoadedApp): string[] => [...app.document.querySelectorAll<HTMLTableRowElement>('#obsBody tr[data-edit-issue]')].map(r => r.cells[11].textContent.trim());
 
 test('delivery table, CSV and report write a GitHub PR as owner/repo #N and a 工蜂 MR as group/repo !N', async t => {
   const app = await deliveryPage(t);
   assert.deepEqual(prCells(app), ['acme/shop #4 · 待合入', 'team/shop !3 · 已合入', '#7 · 待合入']);
   const links = [...app.document.querySelectorAll('#obsBody tr[data-edit-issue] td:nth-child(12) a')].map(a => a.getAttribute('href'));
   assert.deepEqual(links, ['https://github.com/acme/shop/pull/4', 'https://git.example.test/team/shop/-/merge_requests/3', 'https://github.com/acme/shop/pull/7']);
-  const csv = app.evaluate('obsCsvContent(obsDeliveryTableDef(true).tables)');
-  const report = app.evaluate('buildObsReportHTML()');
+  const csv = app.evaluate<string>('obsCsvContent(obsDeliveryTableDef(true).tables)');
+  const report = app.evaluate<string>('buildObsReportHTML()');
   for (const out of [csv, report]) {
     assert.match(out, /acme\/shop #4/);
     assert.match(out, /team\/shop !3/);
@@ -68,12 +70,16 @@ test('delivery table, CSV and report write a GitHub PR as owner/repo #N and a �
 
 // What the English page still shows in Chinese once i18n.js rewrites the text
 // the app rendered; user data (data-i18n-skip) is checked separately below.
-function leftoverChinese(window, root) {
-  const left = [];
+interface TranslateWindow {
+  lfTranslate: (value: string | null) => string;
+}
+
+function leftoverChinese(window: TranslateWindow, root: Element): string[] {
+  const left: string[] = [];
   for (const el of [root, ...root.querySelectorAll('*')]) {
     if (el.closest('[data-i18n-skip]')) continue;
     for (const node of el.childNodes) {
-      if (node.nodeType === 3 && HAN.test(window.lfTranslate(node.nodeValue))) left.push(node.nodeValue.trim());
+      if (node.nodeType === 3 && HAN.test(window.lfTranslate(node.nodeValue))) left.push((node.nodeValue ?? '').trim());
     }
     for (const name of ATTRS) {
       const value = el.getAttribute(name);
@@ -86,8 +92,9 @@ function leftoverChinese(window, root) {
 for (const scope of ['project', 'user']) {
   test(`English 统计 → 交付 (${scope} scope) leaves no Chinese copy and keeps user names as typed`, async t => {
     const app = await deliveryPage(t, { lang: 'en', scope });
-    const { document, window } = app;
-    const view = document.querySelector('#observabilityView');
+    const { document } = app;
+    const window = app.window as unknown as TranslateWindow;
+    const view = document.querySelector('#observabilityView')!;
     assert.deepEqual(leftoverChinese(window, view), []);
     const skipped = [...view.querySelectorAll('[data-i18n-skip]')].map(el => el.textContent);
     const expected = scope === 'project' ? [TITLE, LOOP, PROJECT] : [TITLE, LOOP];
@@ -96,26 +103,26 @@ for (const scope of ['project', 'user']) {
     // The dictionary would otherwise rewrite these names fragment by fragment.
     assert.notEqual(window.lfTranslate(TITLE), TITLE);
     assert.notEqual(window.lfTranslate(`alice(${OWNER})`), `alice(${OWNER})`);
-    const row = document.querySelector('#obsBody tr[data-edit-issue="gh-shop-1"]');
+    const row = document.querySelector<HTMLTableRowElement>('#obsBody tr[data-edit-issue="gh-shop-1"]')!;
     assert.equal(row.cells[3].textContent, 'LOOP succeeded');
     assert.equal(row.cells[7].textContent, '1 run');
     assert.equal(row.cells[11].textContent.trim(), 'acme/shop #4 · Pending merge');
     assert.equal(row.cells[12].textContent, 'Not delivered');
-    assert.match(view.querySelector('.obs-insights').textContent, /1 \/ 3 delivered · 1 in progress/);
+    assert.match(view.querySelector('.obs-insights')!.textContent, /1 \/ 3 delivered · 1 in progress/);
   });
 }
 
 test('English funnel and owner charts label the canvas in English', async t => {
   const app = await deliveryPage(t, { lang: 'en' });
-  const stages = plain(app.evaluate('obsDeliveryStages()')).map(s => s.name);
+  const stages = plain(app.evaluate<Array<{ name: string }>>('obsDeliveryStages()')).map(s => s.name);
   assert.deepEqual(stages, ['With runs', 'LOOP succeeded / PR from chat', 'With a PR', 'With a merged PR', 'Delivered']);
-  const funnel = plain(app.evaluate(`(()=>{const o=obsFunnelOption(obsDeliveryStages(),obsChartFormatters(OBS_THEME_PRESETS.light,true));
+  const funnel = plain(app.evaluate<{ axis: string[]; label: string; tip: string }>(`(()=>{const o=obsFunnelOption(obsDeliveryStages(),obsChartFormatters(OBS_THEME_PRESETS.light,true));
     return {axis:o.yAxis.data,label:o.series[0].label.formatter({dataIndex:3}),tip:o.tooltip.formatter({dataIndex:3})}})()`));
   assert.deepEqual(funnel.axis, stages);
   assert.match(funnel.label, /\{v\|1\}.*biggest drop/);
   assert.match(funnel.tip, /Requirements/);
   assert.doesNotMatch(funnel.label + funnel.tip, HAN);
-  const owners = plain(app.evaluate(`(()=>{const o=obsOwnersOption(obsOwnerRows(),obsChartFormatters(OBS_THEME_PRESETS.light,true));
+  const owners = plain(app.evaluate<{ series: string[]; tip: string }>(`(()=>{const o=obsOwnersOption(obsOwnerRows(),obsChartFormatters(OBS_THEME_PRESETS.light,true));
     return {series:o.series.map(s=>s.name),tip:o.tooltip.formatter([{dataIndex:0}])}})()`));
   assert.deepEqual(owners.series, ['Delivered', 'In progress', 'Not delivered']);
   assert.match(owners.tip, /<b data-i18n-skip>alice\(测试 本地\)<\/b>/, 'the owner name in the tooltip is user data');
@@ -123,11 +130,11 @@ test('English funnel and owner charts label the canvas in English', async t => {
 
 test('Chinese 统计 → 交付 keeps its Chinese copy', async t => {
   const app = await deliveryPage(t);
-  const view = app.document.querySelector('#observabilityView');
-  assert.match(view.querySelector('.obs-insights').textContent, /1 \/ 3 单已交付 · 1 单进行中/);
-  assert.match(view.querySelector('.obs-insights').textContent, /阶段降幅最大的是「有 PR 的单 → 有 PR 合入的单」（1 单）/);
-  assert.deepEqual(plain(app.evaluate('obsDeliveryStages()')).map(s => s.name), ['有执行的单', 'LOOP 成功 / 对话已提 PR', '有 PR 的单', '有 PR 合入的单', '已交付']);
-  const row = app.document.querySelector('#obsBody tr[data-edit-issue="issue-3"]');
+  const view = app.document.querySelector('#observabilityView')!;
+  assert.match(view.querySelector('.obs-insights')!.textContent, /1 \/ 3 单已交付 · 1 单进行中/);
+  assert.match(view.querySelector('.obs-insights')!.textContent, /阶段降幅最大的是「有 PR 的单 → 有 PR 合入的单」（1 单）/);
+  assert.deepEqual(plain(app.evaluate<Array<{ name: string }>>('obsDeliveryStages()')).map(s => s.name), ['有执行的单', 'LOOP 成功 / 对话已提 PR', '有 PR 的单', '有 PR 合入的单', '已交付']);
+  const row = app.document.querySelector<HTMLTableRowElement>('#obsBody tr[data-edit-issue="issue-3"]')!;
   assert.equal(row.cells[0].textContent, '工蜂 #3');
   assert.equal(row.cells[7].textContent, '2 次');
   assert.equal(row.cells[12].textContent, '已交付');
@@ -161,11 +168,11 @@ for (const lang of ['en', 'zh']) {
       Object.assign(state.analytics.deliveries[1], { sopSucceeded: false, runStatus: 'cancelled', costKnown: false, costCny: 2 });
     `);
     const en = lang === 'en';
-    const csv = app.evaluate('obsCsvContent(obsDeliveryTableDef(true).tables)');
-    const doc = new app.window.DOMParser().parseFromString(app.evaluate('buildObsReportHTML()'), 'text/html');
-    const row = [...doc.querySelectorAll('tbody tr')].find(tr => tr.cells[1]?.textContent === TITLE);
+    const csv = app.evaluate<string>('obsCsvContent(obsDeliveryTableDef(true).tables)');
+    const doc = new app.window.DOMParser().parseFromString(app.evaluate<string>('buildObsReportHTML()'), 'text/html');
+    const row = [...doc.querySelectorAll<HTMLTableRowElement>('tbody tr')].find(tr => tr.cells[1]?.textContent === TITLE);
     assert.ok(row, 'the exported report contains the original issue title');
-    const headers = [...row.closest('table').querySelectorAll('th')].map(th => th.textContent);
+    const headers = [...row.closest('table')!.querySelectorAll('th')].map(th => th.textContent);
     assert.deepEqual(headers, en
       ? ['ID', 'Title', 'LOOP', 'Flow', 'Owner', 'Tokens', 'Cost', 'PR', 'Delivery']
       : ['单号', '标题', 'LOOP', '流程', '责任人', 'Tokens', '成本', 'PR', '交付']);
@@ -178,16 +185,16 @@ for (const lang of ['en', 'zh']) {
       assert.ok(csv.includes(value), `CSV missing ${value}`);
       assert.ok(doc.body.textContent.includes(value), `report missing ${value}`);
     }
-    assert.ok(app.evaluate(`obsCsvFileName('')`).startsWith(en ? 'details-' : '明细-'), 'CSV file name fallback follows the language');
+    assert.ok(app.evaluate<string>(`obsCsvFileName('')`).startsWith(en ? 'details-' : '明细-'), 'CSV file name fallback follows the language');
     // Every detail table's CSV is named after the title shown on the page, in the selected language.
-    const names = JSON.parse(app.evaluate(`JSON.stringify(obsDetailItems().map(i=>[i.title,obsCsvFileName(i.title)]))`));
+    const names = JSON.parse(app.evaluate<string>(`JSON.stringify(obsDetailItems().map(i=>[i.title,obsCsvFileName(i.title)]))`)) as Array<[string, string]>;
     assert.ok(names.length >= 5, `detail tables: ${names.length}`);
     for (const [title, name] of names) {
       const head = name.split('-')[0];
       if (en) assert.doesNotMatch(head, HAN, `CSV for “${title}” is named ${name}`);
       else assert.equal(head, title.replace(/[\\/:*?"<>|\s]+/g, '_'), `CSV for “${title}” keeps its Chinese title`);
     }
-    const reportName = await app.evaluate(`(async()=>{let name='';URL.createObjectURL=()=>'blob:report';URL.revokeObjectURL=()=>{};
+    const reportName = await app.evaluate<string>(`(async()=>{let name='';URL.createObjectURL=()=>'blob:report';URL.revokeObjectURL=()=>{};
       const click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){name=this.download};
       try{await exportObsReport()}finally{HTMLAnchorElement.prototype.click=click}return name})()`);
     assert.ok(reportName.startsWith(en ? 'LoopForge-usage-report-' : 'LoopForge用量报告-'), `report file name ${reportName}`);

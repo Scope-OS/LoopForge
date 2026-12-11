@@ -5,10 +5,18 @@ import { loadApp } from '../lib/load-app.mjs';
 // A requirement whose default LOOP failed to start and was then switched to
 // another LOOP keeps the failed run as an orphan lane (「还跑过」). That history
 // must not decide the current stage of the LOOP that runs now.
+interface OrphanStagePick {
+  stage: { key: string; label: string };
+  outcome: string;
+  health: string;
+  bucket: string;
+  orphans: Array<[string, string]>;
+}
+
 test('a finished LOOP the requirement no longer binds does not override the current stage', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const r = structuredClone(app.evaluate(`(() => {
+  const r = structuredClone(app.evaluate<Record<'waiting' | 'running' | 'done' | 'failed' | 'liveOrphan' | 'notRunYet' | 'drawer', OrphanStagePick>>(`(() => {
     const oldWf={id:'generic-backend-delivery',name:'通用后端交付 LOOP',nodes:[{id:'clarify',name:'需求定型'}],edges:[]};
     const mix={id:'sw-mix',name:'混排 LOOP',nodes:[{id:'code',name:'开发实现'},{id:'accept',name:'人工验收',type:'approval'}],edges:[]};
     state.data.workflows=[oldWf,mix];
@@ -69,5 +77,5 @@ test('a finished LOOP the requirement no longer binds does not override the curr
   assert.equal(r.notRunYet.stage.key, 'attention');
   assert.equal(r.drawer.stage.key, 'waiting');
   assert.equal(r.drawer.outcome, 'waiting');
-  for (const k of ['waiting', 'running', 'done', 'drawer']) assert.doesNotMatch(r[k].stage.label, /通用后端交付/, k);
+  for (const k of ['waiting', 'running', 'done', 'drawer'] as const) assert.doesNotMatch(r[k].stage.label, /通用后端交付/, k);
 });

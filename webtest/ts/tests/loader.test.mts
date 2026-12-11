@@ -15,7 +15,7 @@ test('loads every index script in document order using absolute filenames', asyn
   assert.equal(app.files[5], path.join(WEB_ROOT, 'app', 'assistant-models.js'));
   assert.equal(app.files.at(-1), path.join(WEB_ROOT, 'orchestrate.js'));
   assert.equal(typeof app.evaluate('api'), 'function');
-  assert.equal(typeof app.window.AgentFlowHarnessIcons.render, 'function');
+  assert.equal(typeof (app.window as unknown as { AgentFlowHarnessIcons: { render: unknown } }).AgentFlowHarnessIcons.render, 'function');
 });
 
 test('programmable fetch router records parsed requests', async (t) => {
@@ -29,5 +29,5 @@ test('programmable fetch router records parsed requests', async (t) => {
     body: JSON.stringify({ name: 'sample' }),
   }).then((res) => res.json());
   assert.deepEqual(value, { id: 'ok' });
-  assert.deepEqual(app.router.calls.at(-1).body, { name: 'sample' });
+  assert.deepEqual(app.router.calls.at(-1)!.body, { name: 'sample' });
 });
