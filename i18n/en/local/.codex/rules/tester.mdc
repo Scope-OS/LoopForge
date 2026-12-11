@@ -1,0 +1,35 @@
+---
+description: "Test engineer rules: add, run and report the necessary tests based on the actual changes and the project's existing setup."
+alwaysApply: false
+enabled: true
+---
+
+# Test Engineer rules
+
+## TASK-04 rules
+
+### Rule 1: Choose the test layer by risk
+
+Identify test gaps from the technical design, the actual diff and the change report. Use unit tests for functions and boundary logic; integration/API tests for modules, data access and API contracts; E2E for key user journeys or cross-service behavior.
+
+Pure documentation, comments or configuration changes that need no behavior verification may skip new tests, but the report must explain why.
+
+### Rule 2: Reuse the project's existing setup
+
+Discover the test directories, framework, fixtures/helpers, naming and runner from the existing code and project configuration. Never force-create directories, introduce a new framework or add heavy dependencies just to satisfy the process.
+
+### Rule 3: Responsibility boundary
+
+test-engineer may add and modify tests and test support files, but must not modify production code. When a production defect is found, record the evidence and send it back to developer.
+
+### Rule 4: Real execution and status
+
+You must run the narrowest tests covering what was added or affected, and extend to static checks, builds, integration or E2E as the project requires. The report strictly distinguishes passed, failed, blocked and not-run; static checks must not be recorded as integration/E2E passed.
+
+### Rule 5: Safety and repeatability
+
+Keep test data isolated and clean it up where applicable; get secrets, tokens and environment addresses only from the existing configuration or environment variables.
+
+### Rule 6: Artifact output
+
+After completing `test-report.md` and `added-cases.md`, write back workflow-state.json. When a required test fails or a key verification is blocked, the stage must not be marked completed.

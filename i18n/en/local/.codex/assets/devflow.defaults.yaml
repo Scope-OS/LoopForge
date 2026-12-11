@@ -1,0 +1,82 @@
+# === Codex devflow default configuration ===
+
+artifacts:
+  root_dir: "{project_root}/artifacts"
+
+e2e:
+  search_dirs:
+    - "e2e"
+    - "tests/e2e"
+    - "test/e2e"
+    - "__tests__/e2e"
+    - "tests/integration"
+
+solo:
+  auto_mode: true
+multi:
+  auto_mode: true
+  # Token optimization: after requirement clarification, compact the main-thread context,
+  # dropping the research summary + brainstorming conversation history (the artifact is already saved as requirement-report.md),
+  # so the dispatch loop starts from a lightweight context instead of replaying one heavy context across 6+ dispatches.
+  compact_after_brainstorming: true
+
+manual_gates:
+  - TASK-02_completed
+  - CODE-REVIEW_passed
+  - TASK-04_completed
+
+knowledge:
+  global_dir: "{project_root}/artifacts/knowledge"
+
+# compatibility field for workflow-state.json.
+# Codex runtime uses the main Codex thread as orchestrator and does not use
+# CodeBuddy team_create/send_message/team_delete.
+runtime_mode: ide
+
+max_parallel_sub_developers: 6
+
+routing_table:
+  workflow_initialized_small: solo-developer
+  workflow_initialized_other: main
+  TASK-01_completed: architect
+  SOLO_failed: solo-developer
+  SOLO_overflow: main
+  TASK-02_completed: developer
+  TASK-02_failed: architect
+  TASK-03_completed: code-reviewer
+  TASK-03_failed: developer
+  CODE-REVIEW_passed: test-engineer
+  CODE-REVIEW_failed: developer
+  TASK-04_completed: knowledge-engineer
+  TASK-04_failed: test-engineer
+  TASK-05_completed: leader
+  TASK-05_failed: knowledge-engineer
+  workflow_completed: main
+
+global_agent_rules: |
+  [Codex devflow global rules]
+  0. Write all artifacts, messages and reports in English.
+  1. Before each stage starts, you must read workflow-state.json.
+  2. Stage execution reads only the workflow assets under .codex; do not read .codebuddy as a runtime dependency.
+  3. Do not call CodeBuddy's team_create, send_message, team_delete.
+  4. After completing a stage, write back workflow-state.json and return a stage report to the main Codex thread.
+  5. The main Codex thread decides the next stage according to routing_table.
+  6. The stage report must be in a compact, structured format (≤ 500 words), including all of event, stage, status,
+     next_target, artifact_paths and a summary of the key constraints; never send back large chunks of source code or full logs.
+  7. The main thread's dispatch decisions are based on routing_table + the stage report; never reread the whole
+     workflow-state.json repeatedly just to get fields; reread to double-check only on a validation mismatch, a failure retry or an interruption recovery.
+
+team_members:
+  - leader
+  - architect
+  - developer
+  - code-reviewer
+  - test-engineer
+  - knowledge-engineer
+  - solo-developer
+
+dependencies:
+  skills:
+    - superpowers:brainstorming
+    - knowledge-distillation
+  mcp_tools: []

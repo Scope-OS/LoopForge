@@ -1,0 +1,147 @@
+---
+description: "Codex devflow global rules. Apply to all roles; cover configuration first, artifacts staying local, role permissions, state hand-off and main-thread dispatch."
+alwaysApply: true
+enabled: true
+---
+
+# Global rules
+
+Write all artifacts, messages and reports in English.
+
+## G1: Runtime asset boundary
+
+Codex devflow reads only the workflow assets under `.codex/`. `.codebuddy/` is reserved
+for CodeBuddy and must not be used as a Codex runtime dependency.
+
+## G2: Configuration first
+
+Always read `workflow-state.json` before executing. Business configuration comes from
+`.codex/assets/devflow.defaults.yaml`.
+
+## G3: Artifacts stay local
+
+All artifacts go under `{ARTIFACTS_ROOT}/{TASK_SLUG}/`; never reuse a directory across requirements.
+
+## G4: Run mode cannot be switched
+
+Once automatic/manual mode has been determined, it must not be switched midway; when it cannot be confirmed, fall back to manual mode by default.
+
+## G5: Roles stay within their authority
+
+Each role performs only work within its responsibilities; the next stage must not start before the previous stage is complete.
+
+## G5.1: User interaction is coordinated by the main Codex thread
+
+Points that need multi-turn clarification or user confirmation are handled directly by the main Codex thread. Stage roles are dispatched via
+Codex multi-agent; they only produce artifacts and stage reports and do not hold multi-turn interactions with the user directly.
+
+## G6: Artifact directory conventions
+
+Multi-agent mode:
+
+```text
+{artifacts_dir}/
+  01-requirement/
+  02-design/
+  03-code/
+  04-e2e/
+  05-knowledge/
+  workflow-state.json
+  workflow-summary.md
+```
+
+Solo mode:
+
+```text
+{artifacts_dir}/
+  01-solo/
+  workflow-state.json
+  workflow-summary.md
+```
+
+Every artifact Markdown file should contain YAML front matter:
+
+```yaml
+---
+task_id: {TASK_ID}
+stage: {stage id}
+author: {role name}
+date: {YYYY-MM-DD}
+run_mode: {auto/manual}
+---
+```
+
+### G6.4: Stage directory ownership
+
+Only the corresponding stage may write formal artifacts into a stage directory:
+
+| Directory | Owning stage | Allowed writers |
+|------|----------|------------|
+| `01-requirement/` | TASK-01 | main |
+| `02-design/` | TASK-02 | architect |
+| `03-code/` | TASK-03 / CODE-REVIEW | developer, code-reviewer |
+| `04-e2e/` | TASK-04 | test-engineer |
+| `05-knowledge/` | TASK-05 | knowledge-engineer |
+
+TASK-03 must not write formal artifacts of later stages directly into `04-e2e/` or `05-knowledge/`.
+If developer needs to prepare drafts or material for later stages, they must be written to `03-code/` with file names
+`*-draft.md` or `*-source.md`; TASK-04/TASK-05 then turn them into formal artifacts.
+
+## G7: State hand-off protocol
+
+`workflow-state.json` is the only persistent state for stage hand-off, recovery and auditing.
+
+The medium/large TASK-01 requirement clarification must be performed by the main thread, which reads and uses
+`.codex/skills/superpowers/brainstorming/SKILL.md`
+(`superpowers:brainstorming`); delegating it to a subagent is forbidden, and so is skipping it.
+Even if the requirement already looks clear enough, you must ask the user one clarification or confirmation and wait for the user's explicit
+reply before writing `TASK-01_completed` and routing to TASK-02.
+The small path enters SOLO and does not run TASK-01.
+
+TASK-02 and later must be dispatched with `multi_agent_v1.spawn_agent`:
+
+- TASK-02 architect: `explorer`
+- TASK-03 developer: `worker`
+- CODE-REVIEW code-reviewer: `explorer`
+- TASK-04 test-engineer: `explorer`
+- TASK-05 knowledge-engineer: `explorer`
+- final summary leader: `explorer`
+
+Inline degradation is allowed only when `multi_agent_v1.spawn_agent` is not in the tool list, or calling it returns
+a "tool unavailable / not found" type of error, and the degradation reason must be recorded in
+`workflow-state.json.decisions[]`.
+
+Stage start:
+
+1. Read the latest `workflow-state.json`.
+2. Write the current stage's `status = "in_progress"`, `started_at`, `updated_at`.
+
+Stage completion:
+
+1. Write the stage artifact.
+2. Update the current stage's `status`, `artifact_path`, `completed_at`, `self_check`.
+3. Write `current_stage = <current stage>`. Do not leave it as the previous stage after completion; the next step is expressed by
+   `last_event` and `next_target`.
+4. Write `last_event` and `next_target`.
+5. Return to the main Codex thread to continue routing.
+
+## G8: Main-thread dispatch protocol
+
+The main Codex thread dispatches the next stage according to `.codex/assets/devflow.defaults.yaml.routing_table`:
+
+| Trigger event | Target role |
+|----------|---------|
+| workflow_initialized (small) | solo-developer |
+| workflow_initialized (medium/large) | main |
+| TASK-01_completed | architect |
+| TASK-02_completed | developer |
+| TASK-03_completed | code-reviewer |
+| CODE-REVIEW_passed | test-engineer |
+| CODE-REVIEW_failed | developer |
+| TASK-04_completed | knowledge-engineer |
+| TASK-05_completed | leader |
+| SOLO_overflow | main |
+| *_failed | Original executing role |
+| workflow_completed | main |
+
+Never skip `workflow-state.json`, delete existing artifacts, modify immutable fields or bypass an explicit user requirement for manual confirmation.

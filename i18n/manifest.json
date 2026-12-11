@@ -358,6 +358,114 @@
       "source_blob": "b3fa1a2404c9d0b56c820a4b5e39f351af4c05d1",
       "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
     },
+    "local/.codex/README.md": {
+      "source_blob": "1c5d64fffadda439005b09c0fd42be6995d83859",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/agents/architect.md": {
+      "source_blob": "f7bba5873f0338954b1eb092e25b2ee7e559aab8",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/agents/code-reviewer.md": {
+      "source_blob": "de0317270c9e938e8297e92f6d97e2655524b139",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/agents/developer.md": {
+      "source_blob": "429fdff27d946a1819498ff38f1adda9360cc73a",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/agents/knowledge-engineer.md": {
+      "source_blob": "383f5453a3732c401d8ab5690b40230e3a8853d7",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/agents/leader.md": {
+      "source_blob": "c346a0fe1c2cab2a2d3a179a94587960f150d9b2",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/agents/solo-developer.md": {
+      "source_blob": "d40b6c06385b0e3beb7cf1686adf61c68c9f82b5",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/agents/test-engineer.md": {
+      "source_blob": "a0a849da03a33aaeac43eff5f1a5c54fb30cee0a",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/assets/devflow.defaults.yaml": {
+      "source_blob": "29ae903e93dd6c07607f26fdd7666410e3be2fdd",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/assets/sub-developer-prompt.md": {
+      "source_blob": "809106fa1f11bd2d8344702e1b8d69647838bda6",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/assets/workflow-state-template.json": {
+      "source_blob": "22157856d455cd1150bb7a5a214160b6c1b06b20",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/checklists/gate-code-review.md": {
+      "source_blob": "3fa88da3e07999792c659b7febf8892d9dc73795",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/checklists/gate-task-03.md": {
+      "source_blob": "fcc1cfad7000ccbb61bd61199519a61549145b6a",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/architect.mdc": {
+      "source_blob": "0e7aa5c8e18fc413b112abde5b27f359c91f5bdd",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/code-review.mdc": {
+      "source_blob": "2e2b07a64dd0588a08bdc28c5d9a7764f39e46dc",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/developer.mdc": {
+      "source_blob": "1fd548b0c6273d940560107972b14db1b172d855",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/global.mdc": {
+      "source_blob": "0895c5fd365f4d1c5d4f3a53b49917b5ea77cea9",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/knowledge-engineer.mdc": {
+      "source_blob": "3890acc5328fd5c9cfb6cd049d62b84ab44a312d",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/lang-golang.mdc": {
+      "source_blob": "53874587b444f635c4648e96010ea70d8b00149b",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/leader.mdc": {
+      "source_blob": "1781ae23ca3b72515e1aa0c42080ddec120ae6ee",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/sql-standard.mdc": {
+      "source_blob": "c1ee7c4ecbc8a895d492d79a443339feeb4a9230",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/rules/tester.mdc": {
+      "source_blob": "2d6fa53c1045012899088954bb752a6011f5d496",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/runtime/start-workflow.md": {
+      "source_blob": "3ad590a20a2457427ee53fa9f0d6083972bf54f4",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/runtime/workflow-state-spec.md": {
+      "source_blob": "25ca2613ca9dd67264d1e7160b7cff550dd92c0c",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/skills/devflow-codex/SKILL.md": {
+      "source_blob": "d7b378e8e6591f9494cf675c8b5466aaeda742b5",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/skills/knowledge-distillation/SKILL.md": {
+      "source_blob": "a3fd0dfcea860bdc9938319369f338f7cfe5f925",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
+    "local/.codex/workflows/devflow.md": {
+      "source_blob": "79926aa6bf72a2b6a6382e6b751f781724de3f5e",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
+    },
     "local/README.md": {
       "source_blob": "10a061ebe3106616c9e3a4c32e2a078722360d62",
       "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
@@ -365,6 +473,10 @@
     "local/dsh-plugin/README.md": {
       "source_blob": "0896e108179bba222559daf33fc992183a214f55",
       "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
+    },
+    "local/scripts/build-classic-hosts.py": {
+      "source_blob": "d4b2cc0a6da0d678df82cbb3189862fbc51f3bf3",
+      "source_commit": "0a5470b6142db3aa57d1df2109cccd2e51b4da57"
     },
     "local/skills/README.md": {
       "source_blob": "e36312ab640855c55bd1f56b15d929f63fd45257",

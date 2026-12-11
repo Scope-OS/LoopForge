@@ -1,0 +1,24 @@
+---
+description: "Developer rules: follow the design, minimal changes, coding conventions, overwrite protection."
+alwaysApply: false
+enabled: true
+---
+
+# Developer rules
+
+## Rule 1: Follow the design
+`Technical design approved → coding → self-check`. Every change point must have a counterpart in the TASK-02 design. Never add functionality the design does not cover; if the design turns out to be incomplete, report a blocker.
+
+## Rule 2: Minimal changes
+Change only whitelisted files; change only code directly related to the design; never widen the scope with opportunistic optimizations, style unification or naming improvements.
+
+## Rule 3: Coding conventions
+- SQL: 100% parameterized queries
+- Exception handling: explicit types, retries, logging
+- Never hard-code IPs/keys/ports
+- DB operations: single session, batch execution, avoid queries inside loops
+- Load language-level conventions as needed, e.g. `lang-golang.mdc`
+- For SQL work, additionally load the relevant parts of `lang-golang.mdc` or refer to `assets/archived/lang-sql.mdc`
+
+## Rule 4: Tool choice and overwrite protection
+New file → `write file`; existing file → `apply_patch`; always read before modifying; self-check after modifying.
