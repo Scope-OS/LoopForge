@@ -5,7 +5,20 @@ import { loadApp, settle } from '../lib/load-app.mjs';
 test('approval helpers explain gates, failures, pauses, and contextual payloads', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`
+  const result = app.evaluate<{
+    waiting: string;
+    reason: string;
+    sections: string;
+    buttons: string;
+    context: { reason: string };
+    paused: string;
+    recovery: string;
+    agentRecovery: string;
+    callout: string;
+    retryPanel: string;
+    pausedNodes: string[];
+    refresh: string;
+  }>(`
     (() => {
       const run={id:'approval-run',status:'waiting',workflowId:'flow-1',pauseRequested:false,
         workflowSnapshot:{id:'flow-1',name:'交付 LOOP',version:1,revision:1,nodes:[
@@ -64,11 +77,11 @@ test('paused scripts can only be skipped from advanced recovery and still requir
   for (const [edges, canPass] of [[run.workflowSnapshot.edges, false], [[], true]]) {
     const paused = {...run, workflowSnapshot:{...run.workflowSnapshot, edges}};
     const panel = app.document.createElement('div');
-    panel.innerHTML = app.evaluate(`pausedRunPanelHTML(${JSON.stringify(paused)})`);
+    panel.innerHTML = app.evaluate<string>(`pausedRunPanelHTML(${JSON.stringify(paused)})`);
     assert.ok(panel.querySelector('[data-resume-paused]'));
     assert.equal(panel.querySelector('[data-pass-node]'), null);
-    panel.innerHTML = app.evaluate(`pausedRunPanelHTML(${JSON.stringify(paused)},{advanced:true})`);
-    const advanced = panel.querySelector('.run-advanced-recovery');
+    panel.innerHTML = app.evaluate<string>(`pausedRunPanelHTML(${JSON.stringify(paused)},{advanced:true})`);
+    const advanced = panel.querySelector<HTMLDetailsElement>('.run-advanced-recovery');
     assert.equal(Boolean(advanced?.querySelector('[data-pass-node]')), canPass);
     if (advanced) assert.equal(advanced.open, false);
   }
@@ -84,11 +97,11 @@ test('technical waits are not approvable and show diagnostics with the correct r
   };
   app.evaluate(`state.data.runs=[${JSON.stringify(run)}];state.activeRun=state.data.runs[0]`);
   const output = app.document.createElement('div');
-  output.innerHTML = app.evaluate(`humanDecisionPanelHTML('run-technical','review',state.activeRun.nodes.review,
+  output.innerHTML = app.evaluate<string>(`humanDecisionPanelHTML('run-technical','review',state.activeRun.nodes.review,
     state.activeRun.workflowSnapshot.nodes[0],state.activeRun.workflowSnapshot.nodes,state.activeRun)`);
-  assert.match(output.querySelector('.callout-content').textContent, /退出前没有提交可验证的节点结果/);
-  assert.doesNotMatch(output.querySelector('.callout-content').textContent, /submit_gate_result/);
-  assert.match(output.querySelector('details pre').textContent, /submit_gate_result/);
+  assert.match(output.querySelector('.callout-content')!.textContent ?? '', /退出前没有提交可验证的节点结果/);
+  assert.doesNotMatch(output.querySelector('.callout-content')!.textContent ?? '', /submit_gate_result/);
+  assert.match(output.querySelector('details pre')!.textContent ?? '', /submit_gate_result/);
   assert.equal(output.querySelector('[data-approve]'), null);
   assert.ok(output.querySelector('[data-retry-node="run-technical"]'));
   assert.equal(app.evaluate('approvalSelectable(state.activeRun)'), false);
@@ -96,7 +109,7 @@ test('technical waits are not approvable and show diagnostics with the correct r
   assert.equal(app.router.calls.some(c=>c.path==='/api/runs/run-technical/approve'), false);
 
   app.evaluate(`Object.assign(state.activeRun.nodes.review,{recoveryState:'retry_decision_required',error:'Worker stopped'});`);
-  output.innerHTML = app.evaluate(`humanDecisionPanelHTML('run-technical','review',state.activeRun.nodes.review,
+  output.innerHTML = app.evaluate<string>(`humanDecisionPanelHTML('run-technical','review',state.activeRun.nodes.review,
     state.activeRun.workflowSnapshot.nodes[0],state.activeRun.workflowSnapshot.nodes,state.activeRun)`);
   assert.ok(output.querySelector('[data-decline-retry]'));
   assert.equal(output.querySelector('[data-approve]'), null);
@@ -108,11 +121,11 @@ test('technical waits are not approvable and show diagnostics with the correct r
 
   app.evaluate(`state.activeRun.status='failed';state.activeRun.nodes.review={
     nodeId:'review',status:'failed',error:'repository example: origin differs from the frozen clone URL'}`);
-  output.innerHTML = app.evaluate('failedResumePanelHTML(state.activeRun)');
-  assert.match(output.querySelector('.callout-content').textContent,/原运行重试.*沿用发起时保存的仓库/);
+  output.innerHTML = app.evaluate<string>('failedResumePanelHTML(state.activeRun)');
+  assert.match(output.querySelector('.callout-content')!.textContent ?? '',/原运行重试.*沿用发起时保存的仓库/);
   assert.ok(output.querySelector('[data-run-recovery-new].primary'));
   assert.ok(output.querySelector('[data-retry-node].ghost'));
-  assert.match(output.querySelector('details pre').textContent,/origin differs from the frozen clone URL/);
+  assert.match(output.querySelector('details pre')!.textContent ?? '',/origin differs from the frozen clone URL/);
 });
 
 test('approval list sends context and removes the approved run after refreshing', async (t) => {
@@ -141,28 +154,28 @@ test('approval list sends context and removes the approved run after refreshing'
     state.data.tasks=[];state.data.issues=[];
   `);
   await app.evaluate(`renderApprovals(true)`);
-  const card = app.document.querySelector('#approvalList .ap-card');
-  assert.match(card.textContent, /交付 LOOP/);
-  assert.match(card.textContent, /为什么需要人工确认/);
-  const draft = card.querySelector('[data-human-context]');
+  const card = app.document.querySelector('#approvalList .ap-card')!;
+  assert.match(card.textContent ?? '', /交付 LOOP/);
+  assert.match(card.textContent ?? '', /为什么需要人工确认/);
+  const draft = card.querySelector<HTMLTextAreaElement>('[data-human-context]')!;
   draft.value = '验收通过，保留截图';
   draft.focus();
   draft.setSelectionRange(2, 4, 'forward');
 
   await app.evaluate('renderApprovals(true)');
-  const refreshed = app.document.querySelector('#approvalList .ap-card');
-  const refreshedDraft = refreshed.querySelector('[data-human-context]');
+  const refreshed = app.document.querySelector('#approvalList .ap-card')!;
+  const refreshedDraft = refreshed.querySelector<HTMLTextAreaElement>('[data-human-context]')!;
   assert.equal(refreshedDraft.value, '验收通过，保留截图');
   assert.equal(app.document.activeElement, refreshedDraft);
   assert.equal(refreshedDraft.selectionStart, 2);
   assert.equal(refreshedDraft.selectionEnd, 4);
-  refreshed.querySelector('[data-approve]').click();
+  refreshed.querySelector<HTMLElement>('[data-approve]')!.click();
   await settle(6);
-  const call = app.router.calls.find(c => c.path === '/api/runs/approval-run/approve');
+  const call = app.router.calls.find(c => c.path === '/api/runs/approval-run/approve')!;
   assert.equal(call.method, 'POST');
-  assert.equal(call.body.context, '验收通过，保留截图');
+  assert.equal((call.body as { context?: string }).context, '验收通过，保留截图');
   assert.equal(app.document.querySelector('#approvalList .ap-card'), null);
-  assert.match(app.document.querySelector('#approvalList').textContent, /没有需要你拍板的需求/);
+  assert.match(app.document.querySelector('#approvalList')!.textContent ?? '', /没有需要你拍板的需求/);
 
   app.evaluate(`
     state.data.runs=[${JSON.stringify(run)}];
@@ -172,14 +185,14 @@ test('approval list sends context and removes the approved run after refreshing'
     document.body.append(root);
   `);
   await app.evaluate(`retryWaitingNode('approval-run','review',document.querySelector('#retry-source'))`);
-  assert.equal(app.router.calls.find(c => c.path === '/api/runs/approval-run/retry').body.context, '补充测试日志');
+  assert.equal((app.router.calls.find(c => c.path === '/api/runs/approval-run/retry')!.body as { context?: string }).context, '补充测试日志');
   await app.evaluate(`resumePausedRun('approval-run',document.querySelector('#retry-source'))`);
-  assert.equal(app.router.calls.find(c => c.path === '/api/runs/approval-run/resume').body.context, '补充测试日志');
+  assert.equal((app.router.calls.find(c => c.path === '/api/runs/approval-run/resume')!.body as { context?: string }).context, '补充测试日志');
   const patched = app.evaluate(`patchCachedRun('approval-run',{pauseRequested:true});state.activeRun.pauseRequested`);
   assert.equal(patched, true);
   app.evaluate(`window.__pauseRun=pauseRun('approval-run')`);
   await settle(2);
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await app.evaluate(`window.__pauseRun`);
   assert.ok(app.router.calls.some(c => c.method === 'POST' && c.path === '/api/runs/approval-run/pause'));
 });
@@ -187,7 +200,7 @@ test('approval list sends context and removes the approved run after refreshing'
 test('skip reasons keep route labels verbatim while naming upstream nodes', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const texts = app.evaluate(`
+  const texts = app.evaluate<Record<string, string>>(`
     (() => {
       const wf={nodes:[{id:'classify',name:'Classify'},{id:'small',name:'Small branch'},{id:'large',name:'Large branch'},
         {id:'classification',name:'Another node'},{id:'size',name:'Size node'}]};

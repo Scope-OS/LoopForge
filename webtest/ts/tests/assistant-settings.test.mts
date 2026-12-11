@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
-function setupCatalog(app) {
+function setupCatalog(app: LoadedApp) {
   app.evaluate(`
     window.AgentFlowAssistantModels = {
       familyOf(id) {
@@ -59,7 +59,7 @@ test('assistant settings signed-out, error retry, CLI/model pickers, skills, and
     loadAssistantSettings();
   `);
   await settle();
-  assert.match(app.document.querySelector('#assistantContent').textContent, /登录后可以设置 AI 助手/);
+  assert.match(app.document.querySelector('#assistantContent')!.textContent ?? '', /登录后可以设置 AI 助手/);
 
   // 2. Signed-in initial load failure shows retry button and retries cleanly.
   app.evaluate(`state.currentUser = { id: 'u-1', name: 'Alice' };`);
@@ -69,7 +69,7 @@ test('assistant settings signed-out, error retry, CLI/model pickers, skills, and
     { id: 'skill-2', name: 'Shared Lint', description: 'Lint rules', shared: true },
   ]);
   await app.evaluate(`loadAssistantSettings()`);
-  const retryBtn = app.document.querySelector('[data-assistant-prefs-retry]');
+  const retryBtn = app.document.querySelector<HTMLButtonElement>('[data-assistant-prefs-retry]')!;
   assert.ok(retryBtn);
 
   app.router.get('/api/assistant/preferences', {
@@ -84,57 +84,57 @@ test('assistant settings signed-out, error retry, CLI/model pickers, skills, and
     memory: 'Remember Go style',
     skills: ['skill-1'],
   });
-  await retryBtn.onclick();
+  await retryBtn.onclick?.(new app.window.MouseEvent('click') as unknown as PointerEvent);
   await settle();
 
-  const form = app.document.querySelector('#assistantPrefsForm');
+  const form = app.document.querySelector<HTMLFormElement>('#assistantPrefsForm')!;
   assert.ok(form);
-  assert.equal(app.document.querySelector('#assistantPrefsCount').textContent, '4 / 4000');
-  assert.equal(app.document.querySelector('#assistantPrefsMemoryCount').textContent, '17 / 4000');
-  assert.match(app.document.querySelector('#assistantPrefsSkillsCount').textContent, /1 \/ 20/);
+  assert.equal(app.document.querySelector('#assistantPrefsCount')!.textContent, '4 / 4000');
+  assert.equal(app.document.querySelector('#assistantPrefsMemoryCount')!.textContent, '17 / 4000');
+  assert.match(app.document.querySelector('#assistantPrefsSkillsCount')!.textContent ?? '', /1 \/ 20/);
 
   // 3. CLI & Model custom pickers open, search, handle Enter and __custom__, and close on Escape/pointerdown.
-  const cliBtn = form.querySelector('#assistantPrefsReviewCliBtn');
-  const cliMenu = form.querySelector('#assistantPrefsReviewCliMenu');
+  const cliBtn = form.querySelector<HTMLElement>('#assistantPrefsReviewCliBtn')!;
+  const cliMenu = form.querySelector<HTMLElement>('#assistantPrefsReviewCliMenu')!;
   cliBtn.click();
   assert.equal(cliMenu.hidden, false);
   app.document.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(cliMenu.hidden, true);
 
   cliBtn.click();
-  cliMenu.querySelector('[data-pick-cli="codex"]').click();
+  cliMenu.querySelector<HTMLElement>('[data-pick-cli="codex"]')!.click();
   assert.equal(cliBtn.dataset.activeCli, 'codex');
 
-  const modelBtn = form.querySelector('#assistantPrefsReviewModelBtn');
-  const modelMenu = form.querySelector('#assistantPrefsReviewModelMenu');
+  const modelBtn = form.querySelector<HTMLElement>('#assistantPrefsReviewModelBtn')!;
+  const modelMenu = form.querySelector<HTMLElement>('#assistantPrefsReviewModelMenu')!;
   modelBtn.click();
   assert.equal(modelMenu.hidden, false);
-  const search = modelMenu.querySelector('#assistantPrefsReviewModelSearch');
+  const search = modelMenu.querySelector<HTMLInputElement>('#assistantPrefsReviewModelSearch')!;
   search.value = 'deepseek';
   search.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.equal(modelMenu.querySelector('[data-pick-model="codex:deepseek-chat"]').hidden, false);
-  assert.equal(modelMenu.querySelector('[data-pick-model="codex:gpt-4.1-mini"]').hidden, true);
+  assert.equal(modelMenu.querySelector<HTMLElement>('[data-pick-model="codex:deepseek-chat"]')!.hidden, false);
+  assert.equal(modelMenu.querySelector<HTMLElement>('[data-pick-model="codex:gpt-4.1-mini"]')!.hidden, true);
   search.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  assert.equal(form.querySelector('#assistantPrefsReviewModel').value, 'codex:deepseek-chat');
+  assert.equal(form.querySelector<HTMLInputElement>('#assistantPrefsReviewModel')!.value, 'codex:deepseek-chat');
 
   modelBtn.click();
-  modelMenu.querySelector('[data-pick-model="__custom__"]').click();
-  const customWrap = form.querySelector('#assistantPrefsReviewCustomWrap');
-  const customInput = form.querySelector('#assistantPrefsReviewModelCustom');
+  modelMenu.querySelector<HTMLElement>('[data-pick-model="__custom__"]')!.click();
+  const customWrap = form.querySelector<HTMLElement>('#assistantPrefsReviewCustomWrap')!;
+  const customInput = form.querySelector<HTMLInputElement>('#assistantPrefsReviewModelCustom')!;
   assert.equal(customWrap.hidden, false);
   customInput.value = 'o4-mini';
   customInput.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.equal(form.querySelector('#assistantPrefsReviewModel').value, 'codex:o4-mini');
+  assert.equal(form.querySelector<HTMLInputElement>('#assistantPrefsReviewModel')!.value, 'codex:o4-mini');
 
   // Empty custom CLI triggers validation toast.
   customInput.value = '';
   customInput.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  await form.onsubmit(new app.window.Event('submit', { cancelable: true }));
-  assert.match(app.document.body.textContent, /请选择或填写自定义审查模型 ID/);
+  await form.onsubmit?.(new app.window.Event('submit', { cancelable: true }) as unknown as SubmitEvent);
+  assert.match(app.document.body.textContent ?? '', /请选择或填写自定义审查模型 ID/);
 
   // Empty-model CLI sets custom mode directly.
   cliBtn.click();
-  cliMenu.querySelector('[data-pick-cli="empty-cli"]').click();
+  cliMenu.querySelector<HTMLElement>('[data-pick-cli="empty-cli"]')!.click();
   assert.equal(customWrap.hidden, false);
   customInput.value = 'local-model';
   customInput.dispatchEvent(new app.window.Event('input', { bubbles: true }));
@@ -142,29 +142,29 @@ test('assistant settings signed-out, error retry, CLI/model pickers, skills, and
   // Refresh CLI list preserves draft snapshot.
   await app.evaluate(`document.querySelector('#assistantPrefsRefreshCli').click()`);
   await settle();
-  assert.match(app.document.querySelector('#assistantPrefsForm').textContent, /CLI/);
+  assert.match(app.document.querySelector('#assistantPrefsForm')!.textContent ?? '', /CLI/);
 
   // Outside pointerdown closes pickers cleanly.
   app.document.body.dispatchEvent(new app.window.Event('pointerdown', { bubbles: true }));
 
   // Update toggles, textareas, skills, and submit PUT successfully.
-  const f2 = app.document.querySelector('#assistantPrefsForm');
-  f2.querySelector('[name="proactiveRoles"]').checked = true;
-  f2.querySelector('[name="proactiveRoles"]').dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  f2.querySelector('[name="instructions"]').value = 'Be concise';
-  f2.querySelector('[name="instructions"]').dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  f2.querySelector('input[value="skill-2"]').checked = true;
-  f2.querySelector('input[value="skill-2"]').dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  const f2 = app.document.querySelector<HTMLFormElement>('#assistantPrefsForm')!;
+  f2.querySelector<HTMLInputElement>('[name="proactiveRoles"]')!.checked = true;
+  f2.querySelector<HTMLInputElement>('[name="proactiveRoles"]')!.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  f2.querySelector<HTMLTextAreaElement>('[name="instructions"]')!.value = 'Be concise';
+  f2.querySelector<HTMLTextAreaElement>('[name="instructions"]')!.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  f2.querySelector<HTMLInputElement>('input[value="skill-2"]')!.checked = true;
+  f2.querySelector<HTMLInputElement>('input[value="skill-2"]')!.dispatchEvent(new app.window.Event('change', { bubbles: true }));
 
-  let savedBody = null;
+  let savedBody: { proactiveRoles?: boolean; instructions?: string; skills?: string[] } | null = null;
   app.router.put('/api/assistant/preferences', (req) => {
-    savedBody = req.body;
+    savedBody = req.body as { proactiveRoles?: boolean; instructions?: string; skills?: string[] };
     return req.body;
   });
-  await f2.onsubmit(new app.window.Event('submit', { cancelable: true }));
-  assert.equal(savedBody.proactiveRoles, true);
-  assert.equal(savedBody.instructions, 'Be concise');
-  assert.deepEqual(savedBody.skills, ['skill-1', 'skill-2']);
+  await f2.onsubmit?.(new app.window.Event('submit', { cancelable: true }) as unknown as SubmitEvent);
+  assert.equal(savedBody!.proactiveRoles, true);
+  assert.equal(savedBody!.instructions, 'Be concise');
+  assert.deepEqual(savedBody!.skills, ['skill-1', 'skill-2']);
 });
 
 test('assistant settings custom API mode validates, probes models, and handles clear-key & errors', async (t) => {
@@ -185,14 +185,14 @@ test('assistant settings custom API mode validates, probes models, and handles c
   });
   await app.evaluate(`loadAssistantSettings()`);
 
-  const form = app.document.querySelector('#assistantPrefsForm');
-  const protoSel = form.querySelector('#assistantPrefsReviewApiProtocol');
-  const baseInput = form.querySelector('#assistantPrefsReviewApiBaseUrl');
-  const modelInput = form.querySelector('#assistantPrefsReviewApiModel');
-  const keyInput = form.querySelector('#assistantPrefsReviewApiKey');
-  const clearBtn = form.querySelector('#assistantPrefsApiKeyClearBtn');
-  const probeBtn = form.querySelector('#assistantPrefsApiProbeBtn');
-  const probePanel = form.querySelector('#assistantPrefsApiProbePanel');
+  const form = app.document.querySelector<HTMLFormElement>('#assistantPrefsForm')!;
+  const protoSel = form.querySelector<HTMLSelectElement>('#assistantPrefsReviewApiProtocol')!;
+  const baseInput = form.querySelector<HTMLInputElement>('#assistantPrefsReviewApiBaseUrl')!;
+  const modelInput = form.querySelector<HTMLInputElement>('#assistantPrefsReviewApiModel')!;
+  const keyInput = form.querySelector<HTMLInputElement>('#assistantPrefsReviewApiKey')!;
+  const clearBtn = form.querySelector<HTMLElement>('#assistantPrefsApiKeyClearBtn')!;
+  const probeBtn = form.querySelector<HTMLElement>('#assistantPrefsApiProbeBtn')!;
+  const probePanel = form.querySelector<HTMLElement>('#assistantPrefsApiProbePanel')!;
 
   // Switch protocols & test cross-origin API key reuse warning.
   protoSel.value = 'messages';
@@ -207,7 +207,7 @@ test('assistant settings custom API mode validates, probes models, and handles c
   // Bad URL blocks probe.
   baseInput.value = 'ftp://invalid';
   await app.evaluate(`document.querySelector('#assistantPrefsApiProbeBtn').click()`);
-  assert.match(app.document.body.textContent, /http:\/\/ 或 https:\/\//);
+  assert.match(app.document.body.textContent ?? '', /http:\/\/ 或 https:\/\//);
 
   // Restore valid URL, clear key toggle, then undo clear by typing key.
   baseInput.value = 'https://gateway.example.com/v1';
@@ -222,7 +222,7 @@ test('assistant settings custom API mode validates, probes models, and handles c
   app.router.post('/api/assistant/approval-review/probe', { error: 'Upstream 502' }, 502);
   probeBtn.click();
   await settle();
-  assert.match(probePanel.textContent, /Upstream 502/);
+  assert.match(probePanel.textContent ?? '', /Upstream 502/);
 
   app.router.post('/api/assistant/approval-review/probe', {
     models: [
@@ -230,39 +230,39 @@ test('assistant settings custom API mode validates, probes models, and handles c
       { id: 'claude-3-5-haiku', name: 'Claude 3.5 Haiku' },
     ],
   });
-  probePanel.querySelector('[data-api-probe-retry]').click();
+  probePanel.querySelector<HTMLElement>('[data-api-probe-retry]')!.click();
   await settle();
 
-  const probeSearch = probePanel.querySelector('#assistantPrefsApiProbeSearch');
+  const probeSearch = probePanel.querySelector<HTMLInputElement>('#assistantPrefsApiProbeSearch')!;
   probeSearch.value = 'claude';
   probeSearch.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.match(probePanel.querySelector('#assistantPrefsApiProbeCount').textContent, /1 \/ 2/);
-  probePanel.querySelector('[data-api-model="claude-3-5-haiku"]').click();
+  assert.match(probePanel.querySelector('#assistantPrefsApiProbeCount')!.textContent ?? '', /1 \/ 2/);
+  probePanel.querySelector<HTMLElement>('[data-api-model="claude-3-5-haiku"]')!.click();
   assert.equal(modelInput.value, 'claude-3-5-haiku');
-  probePanel.querySelector('[data-api-probe-close]').click();
+  probePanel.querySelector<HTMLElement>('[data-api-probe-close]')!.click();
   assert.equal(probePanel.hidden, true);
 
   // Mode switching & validation errors.
-  const modeSel = form.querySelector('#assistantPrefsReviewMode');
+  const modeSel = form.querySelector<HTMLSelectElement>('#assistantPrefsReviewMode')!;
   modeSel.value = 'follow';
   modeSel.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  assert.equal(form.querySelector('#assistantPrefsReviewApiBox').hidden, true);
+  assert.equal(form.querySelector<HTMLElement>('#assistantPrefsReviewApiBox')!.hidden, true);
   modeSel.value = 'api';
   modeSel.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   modelInput.value = '';
   modelInput.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  await form.onsubmit(new app.window.Event('submit', { cancelable: true }));
-  assert.match(app.document.body.textContent, /请填写自定义审查模型 ID/);
+  await form.onsubmit?.(new app.window.Event('submit', { cancelable: true }) as unknown as SubmitEvent);
+  assert.match(app.document.body.textContent ?? '', /请填写自定义审查模型 ID/);
 
   // PUT failure leaves save button re-enabled.
   modelInput.value = 'gpt-4.1-mini';
   modelInput.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   app.router.put('/api/assistant/preferences', { error: 'Save failed' }, 500);
-  await form.onsubmit(new app.window.Event('submit', { cancelable: true }));
-  assert.equal(form.querySelector('#assistantPrefsSave').disabled, false);
+  await form.onsubmit?.(new app.window.Event('submit', { cancelable: true }) as unknown as SubmitEvent);
+  assert.equal(form.querySelector<HTMLButtonElement>('#assistantPrefsSave')!.disabled, false);
 
   // Too many bound skills triggers validation error.
   const tooMany = Array.from({ length: 21 }, (_, i) => `s-${i}`);
-  const checkRes = app.evaluate(`validateAssistantPrefsDraft(${JSON.stringify({ skills: tooMany, approvalReviewMode: 'follow' })}, null)`);
+  const checkRes = app.evaluate<{ message: string }>(`validateAssistantPrefsDraft(${JSON.stringify({ skills: tooMany, approvalReviewMode: 'follow' })}, null)`);
   assert.match(checkRes.message, /20/);
 });

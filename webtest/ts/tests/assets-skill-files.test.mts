@@ -14,14 +14,14 @@ test('skill file tree groups folders and previews markdown and source modes', as
     ],
   };
   app.evaluate(`state.data.skills=[${JSON.stringify(skill)}];state.assetType='skills';state.selectedAsset='skill-files';renderAssets()`);
-  const html = app.evaluate(`skillFileRowsHTML(state.data.skills[0])`);
+  const html = app.evaluate<string>(`skillFileRowsHTML(state.data.skills[0])`);
   assert.match(html, /scripts\/|SKILL\.md|可执行/);
   app.router.get('/api/skills/skill-files/files/SKILL.md', '# File Skill\n\nUse safely.');
   await app.evaluate(`openSkillFilePreview(state.data.skills[0],'SKILL.md')`);
-  app.document.querySelector('[data-mode="source"]')?.click();
-  app.document.querySelector('[data-mode="preview"]')?.click();
-  app.document.querySelector('[data-tree-toggle]')?.click();
-  assert.match(app.document.querySelector('#artifactPreview').textContent, /File Skill|SKILL\.md/);
+  app.document.querySelector<HTMLElement>('[data-mode="source"]')?.click();
+  app.document.querySelector<HTMLElement>('[data-mode="preview"]')?.click();
+  app.document.querySelector<HTMLElement>('[data-tree-toggle]')?.click();
+  assert.match(app.document.querySelector('#artifactPreview')!.textContent ?? '', /File Skill|SKILL\.md/);
 });
 
 test('multi-file skill upload reads files concurrently and replaces metadata', async (t) => {
@@ -41,24 +41,24 @@ test('multi-file skill upload reads files concurrently and replaces metadata', a
     { name: 'test.js', webkitRelativePath: 'scripts/test.js', size: 16, arrayBuffer: async () => new TextEncoder().encode('console.log(1)').buffer },
   ];
   const input = { files, value: 'selected' };
-  await app.evaluate(`uploadSkillFiles`).call(null, input);
+  await app.evaluate<(input: unknown) => Promise<void>>(`uploadSkillFiles`).call(null, input);
   await settle(5);
   assert.ok(app.router.calls.some((call) => call.path === '/api/skills/skill-upload/files'));
-  assert.match(app.evaluate(`state.data.skills[0].fileRefs.map(x=>x.path).join(',')`), /SKILL\.md/);
+  assert.match(app.evaluate<string>(`state.data.skills[0].fileRefs.map(x=>x.path).join(',')`), /SKILL\.md/);
 });
 
 test('skill upload validation handles empty, new, foreign, and invalid markdown selections', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  await app.evaluate(`uploadSkillFiles`).call(null, { files: [], value: '' });
+  await app.evaluate<(input: unknown) => Promise<void>>(`uploadSkillFiles`).call(null, { files: [], value: '' });
   app.evaluate(`state.assetType='skills';state.selectedAsset='__new__'`);
-  await app.evaluate(`uploadSkillFiles`).call(null, {
+  await app.evaluate<(input: unknown) => Promise<void>>(`uploadSkillFiles`).call(null, {
     files: [{ name: 'x.txt', size: 1, arrayBuffer: async () => new ArrayBuffer(1) }], value: '',
   });
-  await app.evaluate(`uploadSkillMd`).call(null, {
+  await app.evaluate<(input: unknown) => Promise<void>>(`uploadSkillMd`).call(null, {
     files: [{ name: 'wrong.txt', size: 10 }], value: '',
   });
-  assert.ok(app.document.querySelector('#toastContainer').textContent.length > 0);
+  assert.ok((app.document.querySelector('#toastContainer')!.textContent ?? '').length > 0);
 });
 
 test('single SKILL.md upload accepts 10 MiB and rejects larger files', async (t) => {
@@ -73,7 +73,7 @@ test('single SKILL.md upload accepts 10 MiB and rejects larger files', async (t)
   const path = '/api/skills/markdown-skill/files';
   const maxBytes = 10 * 1024 * 1024;
   app.router.post(path, { ...skill, fileRefs: [{ path: 'SKILL.md', size: maxBytes }] });
-  const uploadMarkdown = app.evaluate('uploadSkillMd');
+  const uploadMarkdown = app.evaluate<(input: unknown) => Promise<void>>('uploadSkillMd');
   const file = app.evaluate(`new File([new Uint8Array(${maxBytes})], 'SKILL.md')`);
   await uploadMarkdown({ files: [file], value: 'selected' });
   assert.equal(app.evaluate('state.data.skills[0].fileRefs[0]?.size'), maxBytes);
@@ -81,5 +81,5 @@ test('single SKILL.md upload accepts 10 MiB and rejects larger files', async (t)
   app.evaluate('skillMdUploadLastStart=0');
   await uploadMarkdown({ files: [{ name: 'SKILL.md', size: maxBytes + 1 }], value: 'selected' });
   assert.equal(app.router.calls.filter((call) => call.method === 'POST' && call.path === path).length, 1);
-  assert.match(app.document.querySelector('#toastContainer').textContent, /SKILL\.md 超过 10MB/);
+  assert.match(app.document.querySelector('#toastContainer')!.textContent ?? '', /SKILL\.md 超过 10MB/);
 });

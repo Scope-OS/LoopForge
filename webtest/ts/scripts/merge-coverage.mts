@@ -9,14 +9,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import libCoverage from 'istanbul-lib-coverage';
-import v8toIstanbul from 'v8-to-istanbul';
+import libCoverage, { type CoverageMap, type FileCoverageData } from 'istanbul-lib-coverage';
+import v8toIstanbul, { type V8FunctionCoverage } from 'v8-to-istanbul';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 const web = path.join(root, 'web');
 
-const args = { unit: path.join(here, '..', 'coverage', 'coverage-final.json'), e2e: path.join(root, 'e2e', 'test-results', 'web-coverage'), min: null, json: '' };
+const args: { unit: string; e2e: string; min: number | null; json: string } = { unit: path.join(here, '..', 'coverage', 'coverage-final.json'), e2e: path.join(root, 'e2e', 'test-results', 'web-coverage'), min: null, json: '' };
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === '--unit') args.unit = path.resolve(process.argv[++i]);
@@ -34,21 +34,27 @@ const scope = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)]
   .map(src => path.join(web, src));
 const inScope = new Set(scope);
 
-function emptyFileCoverage(file) {
+function emptyFileCoverage(file: string): FileCoverageData {
   return { path: file, statementMap: {}, fnMap: {}, branchMap: {}, s: {}, f: {}, b: {} };
 }
 
-async function e2eCoverage() {
+interface E2ECoverageDumpEntry {
+  path: string;
+  sourceLength?: number | null;
+  functions: V8FunctionCoverage[];
+}
+
+async function e2eCoverage(): Promise<{ map: CoverageMap; dumps: number }> {
   const map = libCoverage.createCoverageMap({});
   if (!fs.existsSync(args.e2e)) return { map, dumps: 0 };
   const dumps = fs.readdirSync(args.e2e).filter(f => f.endsWith('.json'));
-  const sources = new Map();
+  const sources = new Map<string, string>();
   for (const dump of dumps) {
-    for (const entry of JSON.parse(fs.readFileSync(path.join(args.e2e, dump), 'utf8'))) {
+    for (const entry of JSON.parse(fs.readFileSync(path.join(args.e2e, dump), 'utf8')) as E2ECoverageDumpEntry[]) {
       const file = path.join(web, entry.path);
       if (!inScope.has(file)) continue;
       if (!sources.has(file)) sources.set(file, fs.readFileSync(file, 'utf8'));
-      const source = sources.get(file);
+      const source = sources.get(file)!;
       if (entry.sourceLength != null && entry.sourceLength !== source.length) {
         console.warn(`skip ${entry.path} in ${dump}: served source differs from the checkout`);
         continue;
@@ -62,25 +68,14 @@ async function e2eCoverage() {
   return { map, dumps: dumps.length };
 }
 
-function lineStats(map, file) {
+function lineStats(map: CoverageMap, file: string) {
   if (!map.files().includes(file)) return { total: 0, covered: 0 };
   const lines = map.fileCoverageFor(file).getLineCoverage();
   const total = Object.keys(lines).length;
   return { total, covered: Object.values(lines).filter(n => n > 0).length };
 }
 
-function totals(map) {
-  let total = 0;
-  let covered = 0;
-  for (const file of scope) {
-    const s = lineStats(map, file);
-    total += s.total;
-    covered += s.covered;
-  }
-  return { total, covered, pct: total ? (100 * covered) / total : 0 };
-}
-
-const unit = libCoverage.createCoverageMap(fs.existsSync(args.unit) ? JSON.parse(fs.readFileSync(args.unit, 'utf8')) : {});
+const unit = libCoverage.createCoverageMap(fs.existsSync(args.unit) ? JSON.parse(fs.readFileSync(args.unit, 'utf8')) as Record<string, FileCoverageData> : {});
 const { map: e2e, dumps } = await e2eCoverage();
 const merged = libCoverage.createCoverageMap({});
 for (const file of scope) merged.addFileCoverage(emptyFileCoverage(file));
@@ -96,13 +91,14 @@ const rows = scope.map(file => {
   const total = Math.max(m.total, u.total, e.total);
   return { file: path.relative(root, file), total, unit: u.covered, e2e: e.covered, merged: m.covered };
 });
-const sum = key => rows.reduce((n, r) => n + r[key], 0);
+type RowKey = 'total' | 'unit' | 'e2e' | 'merged';
+const sum = (key: RowKey) => rows.reduce((n, r) => n + r[key], 0);
 const total = sum('total');
-const pct = key => (total ? (100 * sum(key)) / total : 0);
+const pct = (key: RowKey) => (total ? (100 * sum(key)) / total : 0);
 
 console.log(`${'file'.padEnd(36)} ${'lines'.padStart(6)} ${'unit'.padStart(7)} ${'e2e'.padStart(7)} ${'merged'.padStart(7)}`);
 for (const r of rows) {
-  const p = n => (r.total ? `${((100 * n) / r.total).toFixed(1)}%` : '-').padStart(7);
+  const p = (n: number) => (r.total ? `${((100 * n) / r.total).toFixed(1)}%` : '-').padStart(7);
   console.log(`${r.file.padEnd(36)} ${String(r.total).padStart(6)} ${p(r.unit)} ${p(r.e2e)} ${p(r.merged)}`);
 }
 console.log(`${'total'.padEnd(36)} ${String(total).padStart(6)} ${pct('unit').toFixed(1).padStart(6)}% ${pct('e2e').toFixed(1).padStart(6)}% ${pct('merged').toFixed(1).padStart(6)}%`);

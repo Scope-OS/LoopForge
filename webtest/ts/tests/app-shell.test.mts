@@ -5,7 +5,20 @@ import { chooseOption, loadApp, sampleBootstrap, settle } from '../lib/load-app.
 test('list paging, catalog visibility, URL safety, and workflow helpers return concrete domain results', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`(() => {
+  const result = app.evaluate<{
+    page: number[];
+    last: [number, number, number, number[]];
+    pager: string;
+    labels: [string, string, string[]];
+    mcp: Array<{ id: string }>;
+    checked: boolean;
+    workflows: string[];
+    visible: boolean[];
+    urls: string[];
+    colors: string[];
+    unconfigured: boolean;
+    hosts: boolean[];
+  }>(`(() => {
     const page=paginateList('issues',Array.from({length:45},(_,i)=>i+1),20);
     state.listPages.issues=3;
     const last=paginateList('issues',Array.from({length:45},(_,i)=>i+1),20);
@@ -59,7 +72,7 @@ test('code editor keyboard controls indent, outdent, auto-indent, save, and clos
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`openCodeEditorModal({title:'Python',language:'python',value:'if ready:',onSave:(value,lang)=>window.__editorSaved={value,lang}})`);
-  const editor = app.document.querySelector('#codeEditorTextarea');
+  const editor = app.document.querySelector<HTMLTextAreaElement>('#codeEditorTextarea')!;
   editor.selectionStart = editor.selectionEnd = editor.value.length;
   editor.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   assert.equal(editor.value, 'if ready:\n  ');
@@ -74,17 +87,17 @@ test('code editor keyboard controls indent, outdent, auto-indent, save, and clos
   editor.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
   assert.equal(app.evaluate(`window.__editorSaved.value`), 'print("saved")');
   assert.equal(app.evaluate(`window.__editorSaved.lang`), 'python');
-  assert.equal(app.document.querySelector('#codeEditorModal').classList.contains('open'), false);
+  assert.equal(app.document.querySelector('#codeEditorModal')!.classList.contains('open'), false);
 
   app.evaluate(`openCodeEditorModal({title:'Close',value:'x'})`);
   editor.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(app.document.querySelector('#codeEditorModal').classList.contains('open'), false);
+  assert.equal(app.document.querySelector('#codeEditorModal')!.classList.contains('open'), false);
 });
 
 test('refresh restores a hash-only chat and reveals its frame before the composer is ready', async (t) => {
   const app = await loadApp({ hash: '/collaboration/session-42' });
   t.after(app.close);
-  const frame = app.document.querySelector('#chatNextFrame');
+  const frame = app.document.querySelector<HTMLIFrameElement>('#chatNextFrame')!;
   assert.equal(new URL(frame.src).searchParams.get('session'), 'session-42');
   assert.ok(app.document.body.classList.contains('booting'));
   app.window.dispatchEvent(new app.window.MessageEvent('message', {
@@ -106,8 +119,8 @@ test('native chat bridge validates messages and updates session, project, and re
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`mountNativeChat()`);
-  const frame = app.document.querySelector('#chatNextFrame');
-  const send = data => app.window.dispatchEvent(new app.window.MessageEvent('message', {
+  const frame = app.document.querySelector<HTMLIFrameElement>('#chatNextFrame')!;
+  const send = (data: Record<string, unknown>) => app.window.dispatchEvent(new app.window.MessageEvent('message', {
     data, origin: app.window.location.origin, source: frame.contentWindow,
   }));
   send({ type: 'agentflow-chat-session', sessionId: 'session-42' });
@@ -121,7 +134,7 @@ test('native chat bridge validates messages and updates session, project, and re
   await new Promise(resolve => setTimeout(resolve, 400));
   await settle(3);
   assert.equal(app.evaluate(`state.currentView`), 'settings');
-  assert.equal(app.document.querySelector('#pageTitle').textContent, '个人配置');
+  assert.equal(app.document.querySelector('#pageTitle')!.textContent, '个人配置');
   send({ type: 'agentflow-chat-open-view', view: 'runs', runId: 'run-1' });
   await settle(3);
   assert.match(app.window.location.hash, /runs\/run-1/);
@@ -138,13 +151,13 @@ test('the chat opens personal until a project is picked and follows projects cre
   assert.equal(app.evaluate(`nativeChatProjectId()`), 'project-1');
 
   app.evaluate(`mountNativeChat()`);
-  const frame = app.document.querySelector('#chatNextFrame');
-  const send = data => app.window.dispatchEvent(new app.window.MessageEvent('message', {
+  const frame = app.document.querySelector<HTMLIFrameElement>('#chatNextFrame')!;
+  const send = (data: Record<string, unknown>) => app.window.dispatchEvent(new app.window.MessageEvent('message', {
     data, origin: app.window.location.origin, source: frame.contentWindow,
   }));
-  const withProject = (...extra) => () => {
+  const withProject = (...extra: Array<Record<string, unknown>>) => () => {
     const shell = sampleBootstrap();
-    shell.projects.push(...extra);
+    (shell.projects as Array<Record<string, unknown>>).push(...extra);
     return shell;
   };
   // The chat just created okr-system; the shell has not loaded it yet.
@@ -152,7 +165,7 @@ test('the chat opens personal until a project is picked and follows projects cre
   send({ type: 'agentflow-chat-project', projectId: 'okr-system' });
   await settle(8);
   assert.equal(app.evaluate(`state.projectFilter`), 'okr-system');
-  assert.ok([...app.document.querySelectorAll('#projectSwitcher option')].some(o => o.value === 'okr-system'));
+  assert.ok([...app.document.querySelectorAll<HTMLOptionElement>('#projectSwitcher option')].some(o => o.value === 'okr-system'));
 
   send({ type: 'agentflow-chat-project', projectId: 'missing-project' });
   await settle(8);
@@ -162,7 +175,7 @@ test('the chat opens personal until a project is picked and follows projects cre
   send({ type: 'agentflow-projects-changed' });
   await settle(8);
   assert.ok(app.evaluate(`state.data.projects.some(p => p.id === 'crm')`));
-  assert.ok([...app.document.querySelectorAll('#projectSwitcher option')].some(o => o.value === 'crm'));
+  assert.ok([...app.document.querySelectorAll<HTMLOptionElement>('#projectSwitcher option')].some(o => o.value === 'crm'));
 });
 
 test('generic workflow hydration, project switching, flow routes, and shell keyboard interactions update state', async (t) => {
@@ -182,7 +195,7 @@ test('generic workflow hydration, project switching, flow routes, and shell keyb
   assert.equal(app.evaluate(`state.genericTemplateAgents[0].name`), 'Template Developer');
   assert.equal(await app.evaluate(`hydrateGenericWorkflowRoles()`), false);
 
-  const select = app.document.querySelector('#projectSwitcher');
+  const select = app.document.querySelector<HTMLSelectElement>('#projectSwitcher')!;
   app.evaluate(`renderProjectSwitcher()`);
   chooseOption(select, 'project-2');
   await settle(6);
@@ -196,23 +209,23 @@ test('generic workflow hydration, project switching, flow routes, and shell keyb
   assert.equal(app.window.localStorage.getItem('agentflow.activeWorkflow'), 'flow-2');
 
   app.document.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
-  assert.equal(app.document.querySelector('#commandPalette').hidden, false);
+  assert.equal(app.document.querySelector<HTMLElement>('#commandPalette')!.hidden, false);
   // Enter / Escape that belong to an IME candidate window must not run or close the palette.
   app.document.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
   app.document.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true, cancelable: true }));
-  assert.equal(app.document.querySelector('#commandPalette').hidden, false, 'IME keys must not run or close the command palette');
+  assert.equal(app.document.querySelector<HTMLElement>('#commandPalette')!.hidden, false, 'IME keys must not run or close the command palette');
   app.document.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(app.document.querySelector('#commandPalette').hidden, true);
+  assert.equal(app.document.querySelector<HTMLElement>('#commandPalette')!.hidden, true);
 
-  const modal = app.document.querySelector('#artifactModal');
-  modal.getBoundingClientRect = () => ({ left: 100, top: 100, right: 500, bottom: 500 });
+  const modal = app.document.querySelector<HTMLDialogElement>('#artifactModal')!;
+  modal.getBoundingClientRect = () => ({ left: 100, top: 100, right: 500, bottom: 500, width: 400, height: 400, x: 100, y: 100, toJSON() {} });
   modal.showModal();
   modal.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200 }));
   assert.equal(modal.open, true);
   modal.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true, clientX: 50, clientY: 50 }));
   assert.equal(modal.open, false);
 
-  const resize = app.document.querySelector('.sidebar-resize');
+  const resize = app.document.querySelector('.sidebar-resize')!;
   resize.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   assert.ok(Number(app.window.localStorage.getItem('agentflow.sidebarWidth')) >= 220);
   resize.dispatchEvent(new app.window.MouseEvent('dblclick', { bubbles: true }));
@@ -238,20 +251,20 @@ test('a LOOP link from another project switches to that project instead of openi
   assert.equal(app.window.location.hash, '#/flow/flow-2');
   assert.equal(app.window.localStorage.getItem('agentflow.activeProject'), 'project-2');
   assert.equal(app.window.localStorage.getItem('agentflow.activeWorkflow'), 'flow-2');
-  assert.equal(app.document.querySelector('#projectSwitcher').value, 'project-2');
+  assert.equal(app.document.querySelector<HTMLSelectElement>('#projectSwitcher')!.value, 'project-2');
 
   // A LOOP nobody can open keeps the current one and says so.
   app.window.history.replaceState(null, '', '#/flow/missing-flow');
   await app.evaluate(`applyFlowRoute()`);
   assert.equal(app.evaluate(`state.workflow.id`), 'flow-2');
   assert.equal(app.window.location.hash, '#/flow/flow-2');
-  assert.match(app.document.querySelector('#toastContainer').textContent, /链接中的 LOOP 不存在/);
+  assert.match(app.document.querySelector('#toastContainer')!.textContent ?? '', /链接中的 LOOP 不存在/);
 });
 
 test('boot follows a LOOP link to its project unless the URL names a project', async (t) => {
   const shell = sampleBootstrap();
-  shell.projects.push({ id: 'project-2', name: 'Beta', key: 'BETA' });
-  shell.workflows.push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
+  (shell.projects as Array<Record<string, unknown>>).push({ id: 'project-2', name: 'Beta', key: 'BETA' });
+  (shell.workflows as Array<Record<string, unknown>>).push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
   const routes = [{ path: '/api/bootstrap', body: shell }];
 
   const linked = await loadApp({ routes, hash: '#/flow/flow-2', dispatchReady: false });
@@ -270,7 +283,7 @@ test('boot follows a LOOP link to its project unless the URL names a project', a
   assert.equal(pinned.evaluate(`state.workflow.id`), 'flow-1');
   // The LOOP exists in another project; the pinned project wins, and the
   // message says so instead of claiming the LOOP does not exist.
-  assert.match(pinned.document.querySelector('#toastContainer').textContent, /属于另一个项目/);
+  assert.match(pinned.document.querySelector('#toastContainer')!.textContent ?? '', /属于另一个项目/);
 
   // A second link in the same tab must honor the same project pin as boot.
   assert.equal(pinned.window.location.hash, '#/flow/flow-1');
@@ -283,8 +296,8 @@ test('boot follows a LOOP link to its project unless the URL names a project', a
 
 test('switching projects moves the ?projectId pin, so a reload or copied URL stays in the chosen project', async (t) => {
   const shell = sampleBootstrap();
-  shell.projects.push({ id: 'project-2', name: 'Beta', key: 'BETA' });
-  shell.workflows.push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
+  (shell.projects as Array<Record<string, unknown>>).push({ id: 'project-2', name: 'Beta', key: 'BETA' });
+  (shell.workflows as Array<Record<string, unknown>>).push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
   const routes = [{ path: '/api/bootstrap', body: shell }];
 
   // Opened from a link that names project-1, then the user switches to project-2.
@@ -309,7 +322,7 @@ test('switching projects moves the ?projectId pin, so a reload or copied URL sta
   await reloaded.evaluate(`boot()`);
   assert.equal(reloaded.evaluate(`state.projectFilter`), 'project-2');
   assert.equal(reloaded.evaluate(`state.workflow.id`), 'flow-2');
-  assert.doesNotMatch(reloaded.document.querySelector('#toastContainer').textContent, /属于另一个项目/);
+  assert.doesNotMatch(reloaded.document.querySelector('#toastContainer')!.textContent ?? '', /属于另一个项目/);
 
   // Without a pin in the address bar, switching does not add one.
   const plain = await loadApp({ routes, dispatchReady: false });
@@ -323,8 +336,8 @@ test('switching projects moves the ?projectId pin, so a reload or copied URL sta
 
 test('Back to a page from before a project switch routes the page and keeps the chosen project', async (t) => {
   const shell = sampleBootstrap();
-  shell.projects.push({ id: 'project-2', name: 'Beta', key: 'BETA' });
-  shell.workflows.push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
+  (shell.projects as Array<Record<string, unknown>>).push({ id: 'project-2', name: 'Beta', key: 'BETA' });
+  (shell.workflows as Array<Record<string, unknown>>).push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
   const app = await loadApp({ routes: [{ path: '/api/bootstrap', body: shell }], dispatchReady: false });
   t.after(app.close);
   app.window.history.replaceState(null, '', '/?projectId=project-1#/issues');
@@ -361,8 +374,8 @@ test('Back to a page from before a project switch routes the page and keeps the 
 
 test('Back to a pinned LOOP link from before a project switch reopens that LOOP in its project', async (t) => {
   const shell = sampleBootstrap();
-  shell.projects.push({ id: 'project-2', name: 'Beta', key: 'BETA' });
-  shell.workflows.push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
+  (shell.projects as Array<Record<string, unknown>>).push({ id: 'project-2', name: 'Beta', key: 'BETA' });
+  (shell.workflows as Array<Record<string, unknown>>).push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
   const app = await loadApp({ routes: [{ path: '/api/bootstrap', body: shell }], dispatchReady: false });
   t.after(app.close);
   // Opened from a shared LOOP link that names its project, then the user moves on and switches projects.
@@ -374,7 +387,7 @@ test('Back to a pinned LOOP link from before a project switch reopens that LOOP 
   await settle(2);
   assert.equal(await app.evaluate(`selectProject('project-1')`), true);
   assert.equal(app.window.location.search, '?projectId=project-1');
-  const toasts = () => app.document.querySelector('#toastContainer').textContent;
+  const toasts = () => app.document.querySelector('#toastContainer')!.textContent ?? '';
   const toastsBefore = toasts();
 
   // Back to the LOOP entry: like the same link without ?projectId, it opens the LOOP in its project.
@@ -403,8 +416,8 @@ test('Back to a pinned LOOP link from before a project switch reopens that LOOP 
   app.window.history.replaceState(null, '', '/?projectId=project-2#/flow/flow-2');
   app.window.dispatchEvent(new app.window.PopStateEvent('popstate', { state: null }));
   await settle(4);
-  assert.ok(app.document.querySelector('#confirmModal').classList.contains('open'), 'unsaved-changes prompt is shown');
-  app.document.querySelector('#confirmCancelBtn').click();
+  assert.ok(app.document.querySelector('#confirmModal')!.classList.contains('open'), 'unsaved-changes prompt is shown');
+  app.document.querySelector<HTMLElement>('#confirmCancelBtn')!.click();
   await settle(6);
   assert.equal(app.evaluate(`state.projectFilter`), 'project-1');
   assert.equal(app.evaluate(`state.workflow.id`), 'flow-1');
@@ -414,9 +427,9 @@ test('Back to a pinned LOOP link from before a project switch reopens that LOOP 
 
 test('a LOOP link to a platform template opens the template without switching projects', async (t) => {
   const shell = sampleBootstrap();
-  shell.projects.push({ id: 'project-2', name: 'Beta', key: 'BETA' });
-  shell.workflows.push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
-  shell.workflows.push({ id: 'generic-1', name: 'Backend template', generic: true, projectId: '', nodes: [], edges: [] });
+  (shell.projects as Array<Record<string, unknown>>).push({ id: 'project-2', name: 'Beta', key: 'BETA' });
+  (shell.workflows as Array<Record<string, unknown>>).push({ id: 'flow-2', projectId: 'project-2', name: 'Beta Flow', nodes: [], edges: [] });
+  (shell.workflows as Array<Record<string, unknown>>).push({ id: 'generic-1', name: 'Backend template', generic: true, projectId: '', nodes: [], edges: [] });
   const routes = [{ path: '/api/bootstrap', body: shell }, { path: '/api/workflows/generic-1/agents', body: [] }];
 
   // A template runs from any project, so its link must not be reported as
@@ -427,7 +440,7 @@ test('a LOOP link to a platform template opens the template without switching pr
   await linked.evaluate(`boot()`);
   assert.equal(linked.evaluate(`state.projectFilter`), 'project-2');
   assert.equal(linked.evaluate(`state.workflow.id`), 'generic-1');
-  assert.doesNotMatch(linked.document.querySelector('#toastContainer').textContent, /链接中的 LOOP 不存在/);
+  assert.doesNotMatch(linked.document.querySelector('#toastContainer')!.textContent ?? '', /链接中的 LOOP 不存在/);
 
   // Same through the hash route in an open tab.
   const inPlace = await loadApp({ routes, dispatchReady: false });
@@ -439,7 +452,7 @@ test('a LOOP link to a platform template opens the template without switching pr
   assert.equal(inPlace.evaluate(`state.workflow.id`), 'generic-1');
   assert.equal(inPlace.evaluate(`state.projectFilter`), 'project-1');
   assert.equal(inPlace.window.location.hash, '#/flow/generic-1');
-  assert.doesNotMatch(inPlace.document.querySelector('#toastContainer').textContent, /链接中的 LOOP 不存在/);
+  assert.doesNotMatch(inPlace.document.querySelector('#toastContainer')!.textContent ?? '', /链接中的 LOOP 不存在/);
 });
 
 test('boot exchanges an authentication callback, cleans the URL, and loads the selected project shell', async (t) => {
@@ -452,21 +465,21 @@ test('boot exchanges an authentication callback, cleans the URL, and loads the s
     appDomain: 'loopforge.example.com',
   });
   await app.evaluate(`boot()`);
-  const exchange = app.router.calls.find(c => c.path === '/api/auth/exchange');
+  const exchange = app.router.calls.find(c => c.path === '/api/auth/exchange')!;
   assert.equal(exchange.search, '?code=oauth-code');
   assert.equal(app.evaluate(`state.currentUser.loginName`), 'oauth-user');
   assert.equal(app.evaluate(`state.authRequired`), true);
   assert.equal(app.evaluate(`state.projectFilter`), 'project-1');
   assert.doesNotMatch(app.window.location.search, /code=/);
   assert.match(app.window.location.hash, /issues/);
-  assert.equal(app.document.querySelector('#pageTitle').textContent, '需求列表');
+  assert.equal(app.document.querySelector('#pageTitle')!.textContent, '需求列表');
 });
 
 test('boot selects a project the signed-in user belongs to before an unrelated first project', async (t) => {
   const shell = sampleBootstrap();
   shell.projects = [
-    { id: 'someone-else', name: 'Someone else', key: 'ELSE', ownerId: 1, members: [] },
-    { id: 'joined', name: 'Joined', key: 'JOIN', ownerId: 2, members: [{ userId: 7, role: 'member' }] },
+    { id: 'someone-else', name: 'Someone else', key: 'ELSE', ownerId: 1, members: [] } as unknown as (typeof shell.projects)[number],
+    { id: 'joined', name: 'Joined', key: 'JOIN', ownerId: 2, members: [{ userId: 7, role: 'member' }] } as unknown as (typeof shell.projects)[number],
   ];
   const app = await loadApp({ routes: [
     { path: '/api/auth/current', body: { user: { id: 7, loginName: 'member', isGuest: false }, authRequired: false } },

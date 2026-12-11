@@ -36,3 +36,4 @@ if [[ -f "$repo_root/web/tsconfig.tests.json" ]]; then
   "$tsc_bin" -p "$repo_root/web/tsconfig.tests.json"
 fi
 bash "$repo_root/scripts/build-runtime-js.sh"
+bash "$repo_root/scripts/build-webtest.sh"

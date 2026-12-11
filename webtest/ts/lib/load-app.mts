@@ -2,16 +2,72 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { JSDOM } from 'jsdom';
+import { JSDOM, type JSDOMWindow } from 'jsdom';
+
+export interface RouteDef {
+  method?: string;
+  path: string | RegExp;
+  body: unknown;
+  status?: number;
+}
+
+export interface RecordedRoute {
+  method: string;
+  matcher: string | RegExp;
+  reply: unknown;
+  status: number;
+}
+
+export interface RecordedCall {
+  method: string;
+  url: URL;
+  path: string;
+  search: string;
+  body: unknown;
+  options: RequestInit;
+}
+
+export type RouteReplyFn = (call: RecordedCall) => unknown | Promise<unknown>;
+
+export type RouteHandler = RouteReplyFn | Record<string, unknown> | unknown[] | string | number | boolean | null | undefined;
+
+export interface FetchRouter {
+  fetch: (input: string | URL | Request, options?: RequestInit) => Promise<Response>;
+  calls: RecordedCall[];
+  routes: RecordedRoute[];
+  route: ((method: string, matcher: string | RegExp, reply: RouteReplyFn, status?: number) => FetchRouter)
+    & ((method: string, matcher: string | RegExp, reply: unknown, status?: number) => FetchRouter);
+  get: ((matcher: string | RegExp, reply: RouteReplyFn, status?: number) => FetchRouter)
+    & ((matcher: string | RegExp, reply: unknown, status?: number) => FetchRouter);
+  post: ((matcher: string | RegExp, reply: RouteReplyFn, status?: number) => FetchRouter)
+    & ((matcher: string | RegExp, reply: unknown, status?: number) => FetchRouter);
+  put: ((matcher: string | RegExp, reply: RouteReplyFn, status?: number) => FetchRouter)
+    & ((matcher: string | RegExp, reply: unknown, status?: number) => FetchRouter);
+  patch: ((matcher: string | RegExp, reply: RouteReplyFn, status?: number) => FetchRouter)
+    & ((matcher: string | RegExp, reply: unknown, status?: number) => FetchRouter);
+  delete: ((matcher: string | RegExp, reply: RouteReplyFn, status?: number) => FetchRouter)
+    & ((matcher: string | RegExp, reply: unknown, status?: number) => FetchRouter);
+}
+
+export interface LoadedApp {
+  dom: JSDOM;
+  window: JSDOMWindow;
+  document: Document;
+  router: FetchRouter;
+  files: string[];
+  context: vm.Context;
+  evaluate: <T = unknown>(source: string) => T;
+  close: () => Promise<void>;
+}
 
 export const WEB_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../web',
 );
 
-const clone = (value) => value === undefined ? undefined : structuredClone(value);
+const clone = <T,>(value: T): T => value === undefined ? undefined as T : structuredClone(value);
 
-function response(body, status = 200, headers = {}) {
+function response(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   const text = typeof body === 'string' ? body : JSON.stringify(body ?? null);
   return {
     ok: status >= 200 && status < 300,
@@ -23,22 +79,24 @@ function response(body, status = 200, headers = {}) {
     blob: async () => new Blob([text]),
     arrayBuffer: async () => new TextEncoder().encode(text).buffer,
     clone() { return response(body, status, headers); },
-  };
+  } as unknown as Response;
 }
 
-export function createFetchRouter(initialRoutes = []) {
-  const routes = [];
-  const calls = [];
-  const route = (method, matcher, reply, status = 200) => {
+export function createFetchRouter(initialRoutes: RouteDef[] = []): FetchRouter {
+  const routes: RecordedRoute[] = [];
+  const calls: RecordedCall[] = [];
+  const route = (method: string, matcher: string | RegExp, reply: unknown, status = 200): FetchRouter => {
     routes.push({ method: method.toUpperCase(), matcher, reply, status });
     return api;
   };
-  const fetch = async (input, options = {}) => {
-    const url = new URL(typeof input === 'string' ? input : input.url, 'http://127.0.0.1/');
-    const method = (options.method || input?.method || 'GET').toUpperCase();
-    let body = options.body;
+  const fetch = async (input: string | URL | Request, options: RequestInit = {}): Promise<Response> => {
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(rawUrl, 'http://127.0.0.1/');
+    const reqMethod = typeof input === 'object' && !(input instanceof URL) && 'method' in input ? input.method : undefined;
+    const method = (options.method || reqMethod || 'GET').toUpperCase();
+    let body: unknown = options.body;
     try { body = typeof body === 'string' ? JSON.parse(body) : body; } catch {}
-    const call = { method, url, path: url.pathname, search: url.search, body, options };
+    const call: RecordedCall = { method, url, path: url.pathname, search: url.search, body, options };
     calls.push(call);
     const found = [...routes].reverse().find((item) =>
       (item.method === method || item.method === '*') &&
@@ -46,22 +104,24 @@ export function createFetchRouter(initialRoutes = []) {
         ? item.matcher === url.pathname || item.matcher === `${url.pathname}${url.search}`
         : item.matcher.test(`${url.pathname}${url.search}`)));
     if (!found) return response(defaultPayload(url.pathname, method));
-    const value = typeof found.reply === 'function' ? await found.reply(call) : clone(found.reply);
+    const value = typeof found.reply === 'function' ? await (found.reply as RouteReplyFn)(call) : clone(found.reply);
     if (value && typeof value === 'object' && 'status' in value && 'body' in value) {
-      return response(value.body, value.status, value.headers);
+      const shaped = value as { status: number; body: unknown; headers?: Record<string, string> };
+      return response(shaped.body, shaped.status, shaped.headers);
     }
     return response(value, found.status);
   };
-  const api = { fetch, calls, routes, route, get: (m, r, s) => route('GET', m, r, s),
-    post: (m, r, s) => route('POST', m, r, s),
-    put: (m, r, s) => route('PUT', m, r, s),
-    patch: (m, r, s) => route('PATCH', m, r, s),
-    delete: (m, r, s) => route('DELETE', m, r, s) };
+  const api: FetchRouter = { fetch, calls, routes, route,
+    get: (m: string | RegExp, r: unknown, s?: number) => route('GET', m, r, s),
+    post: (m: string | RegExp, r: unknown, s?: number) => route('POST', m, r, s),
+    put: (m: string | RegExp, r: unknown, s?: number) => route('PUT', m, r, s),
+    patch: (m: string | RegExp, r: unknown, s?: number) => route('PATCH', m, r, s),
+    delete: (m: string | RegExp, r: unknown, s?: number) => route('DELETE', m, r, s) };
   for (const item of initialRoutes) route(item.method || 'GET', item.path, item.body, item.status);
   return api;
 }
 
-function defaultPayload(pathname, method) {
+function defaultPayload(pathname: string, method: string): unknown {
   if (method !== 'GET') return { ok: true, success: true, id: 'created-1' };
   if (pathname === '/api/auth/current') return {
     user: { id: 'user-1', name: 'Test User', username: 'tester', isGuest: false, isPlatformAdmin: true },
@@ -130,13 +190,13 @@ function defaultPayload(pathname, method) {
     return { canPublish: true, autoShared: [], alreadyShared: [], blockers: [] };
   }
   if (/^\/api\/(projects|issues|tasks|runs|flows|workflows|sops|agents|runners|assets|bots|rooms|users|notifications|revisions|approvals|business-domains|rules|skills|mcp|mcp-servers|executors|sandboxes|schedule-jobs)$/.test(pathname)) {
-    const key = pathname.split('/').at(-1).replace('flows', 'workflows').replace('mcp-servers', 'mcpServers').replace('schedule-jobs', 'scheduleJobs');
-    return sampleBootstrap()[key] || [];
+    const key = pathname.split('/').at(-1)!.replace('flows', 'workflows').replace('mcp-servers', 'mcpServers').replace('schedule-jobs', 'scheduleJobs');
+    return (sampleBootstrap() as Record<string, unknown>)[key] || [];
   }
   const collection = pathname.match(/\/(projects|issues|tasks|runs|workflows|agents|runners|bots|users|rules|skills|mcp-servers|sandboxes|schedule-jobs)$/)?.[1];
   if (collection) {
     const key = collection.replace('mcp-servers', 'mcpServers').replace('schedule-jobs', 'scheduleJobs');
-    return sampleBootstrap()[key] || [];
+    return (sampleBootstrap() as Record<string, unknown>)[key] || [];
   }
   if (/\/(health|status)$/.test(pathname)) return { ok: true, status: 'ready' };
   if (/\/(assets|rooms|notifications|revisions|approvals|domains|servers|sessions)$/.test(pathname)) {
@@ -169,7 +229,7 @@ export function sampleBootstrap() {
     workflowName: workflow.name, status: 'running', currentNodeId: 'node-1', progress: 45,
     createdAt: '2026-10-21T10:00:00Z', startedAt: '2026-10-21T10:01:00Z',
     nodes: [{ id: 'node-1', name: 'Implement', status: 'running' }] };
-  const asset = (id, name) => ({ id, projectId: project.id, name, description: `${name} fixture`,
+  const asset = (id: string, name: string) => ({ id, projectId: project.id, name, description: `${name} fixture`,
     content: '# fixture', scope: 'project', updatedAt: '2026-10-20T10:00:00Z' });
   return {
     projects: [project], repositories: [repository], users: [
@@ -190,14 +250,23 @@ export function sampleBootstrap() {
 }
 
 class ObserverStub {
-  constructor(callback) { this.callback = callback; }
+  callback: unknown;
+  constructor(callback: unknown) { this.callback = callback; }
   observe() {}
   unobserve() {}
   disconnect() {}
   takeRecords() { return []; }
 }
 
-export async function loadApp({ routes = [], hash = '', dispatchReady = true, origin = 'http://127.0.0.1', lang = 'zh' } = {}) {
+export interface LoadAppOptions {
+  routes?: RouteDef[];
+  hash?: string;
+  dispatchReady?: boolean;
+  origin?: string;
+  lang?: string;
+}
+
+export async function loadApp({ routes = [], hash = '', dispatchReady = true, origin = 'http://127.0.0.1', lang = 'zh' }: LoadAppOptions = {}): Promise<LoadedApp> {
   const html = await readFile(path.join(WEB_ROOT, 'index.html'), 'utf8');
   const dom = new JSDOM(html, {
     runScripts: 'outside-only',
@@ -213,20 +282,20 @@ export async function loadApp({ routes = [], hash = '', dispatchReady = true, or
   window.structuredClone = globalThis.structuredClone;
   window.alert = () => {};
   window.confirm = () => true;
-  window.prompt = (_message, fallback = '') => fallback;
-  window.matchMedia = (query) => ({ matches: false, media: query, onchange: null,
-    addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } });
-  window.ResizeObserver = ObserverStub;
-  window.IntersectionObserver = ObserverStub;
-  window.MutationObserver = ObserverStub;
-  window.requestAnimationFrame = (callback) => window.setTimeout(() => {
+  window.prompt = (_message?: string, fallback = '') => fallback;
+  window.matchMedia = (query: string) => ({ matches: false, media: query, onchange: null,
+    addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } }) as unknown as MediaQueryList;
+  window.ResizeObserver = ObserverStub as unknown as JSDOMWindow['ResizeObserver'];
+  window.IntersectionObserver = ObserverStub as unknown as JSDOMWindow['IntersectionObserver'];
+  window.MutationObserver = ObserverStub as unknown as JSDOMWindow['MutationObserver'];
+  window.requestAnimationFrame = (callback: FrameRequestCallback) => window.setTimeout(() => {
     try { callback(Date.now()); } catch {}
   }, 0);
   window.cancelAnimationFrame = window.clearTimeout;
   window.scrollTo = () => {};
   window.HTMLElement.prototype.scrollTo = () => {};
   window.HTMLElement.prototype.scrollIntoView = () => {};
-  window.HTMLElement.prototype.animate = () => ({ finished: Promise.resolve(), cancel() {}, finish() {}, reverse() {} });
+  window.HTMLElement.prototype.animate = () => ({ finished: Promise.resolve(), cancel() {}, finish() {}, reverse() {} }) as unknown as Animation;
   if (window.HTMLDialogElement) {
     window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     window.HTMLDialogElement.prototype.show = function () { this.open = true; };
@@ -242,36 +311,46 @@ export async function loadApp({ routes = [], hash = '', dispatchReady = true, or
   window.URL.createObjectURL ||= () => 'blob:test';
   window.URL.revokeObjectURL ||= () => {};
   window.CSS ||= {};
-  window.CSS.escape ||= (value) => String(value).replace(/[^a-zA-Z0-9_-]/g, (char) => `\\${char}`);
+  window.CSS.escape ||= (value: string) => String(value).replace(/[^a-zA-Z0-9_-]/g, (char) => `\\${char}`);
   window.DOMMatrixReadOnly ||= class {
+    m41: number;
+    m42: number;
     constructor() { this.m41 = 0; this.m42 = 0; }
   };
-  window.open = () => ({ close() {}, focus() {}, location: { href: '' } });
+  window.open = (() => ({ close() {}, focus() {}, location: { href: '' } })) as unknown as typeof window.open;
 
   class EventSourceStub extends window.EventTarget {
     static CONNECTING = 0; static OPEN = 1; static CLOSED = 2;
-    constructor(url) { super(); this.url = url; this.readyState = 1; EventSourceStub.instances.push(this); }
+    static instances: EventSourceStub[] = [];
+    url: string;
+    readyState: number;
+    [key: string]: unknown;
+    constructor(url: string) { super(); this.url = url; this.readyState = 1; EventSourceStub.instances.push(this); }
     close() { this.readyState = 2; }
-    emit(data, type = 'message') {
+    emit(data: unknown, type = 'message') {
       const event = new window.MessageEvent(type, { data: typeof data === 'string' ? data : JSON.stringify(data) });
       this.dispatchEvent(event);
-      this[`on${type}`]?.(event);
+      const handler = this[`on${type}`];
+      if (typeof handler === 'function') (handler as (ev: MessageEvent) => void)(event);
     }
   }
-  EventSourceStub.instances = [];
   class WebSocketStub extends window.EventTarget {
     static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
-    constructor(url) { super(); this.url = url; this.readyState = 1; this.sent = []; WebSocketStub.instances.push(this); }
-    send(value) { this.sent.push(value); }
+    static instances: WebSocketStub[] = [];
+    url: string;
+    readyState: number;
+    sent: unknown[];
+    onclose?: (ev: CloseEvent) => void;
+    constructor(url: string) { super(); this.url = url; this.readyState = 1; this.sent = []; WebSocketStub.instances.push(this); }
+    send(value: unknown) { this.sent.push(value); }
     close() { this.readyState = 3; this.onclose?.(new window.CloseEvent('close')); }
   }
-  WebSocketStub.instances = [];
   window.EventSource = EventSourceStub;
   window.WebSocket = WebSocketStub;
 
   const scriptElements = [...window.document.querySelectorAll('script[src]')];
   const files = scriptElements.map((element) => {
-    const src = new URL(element.getAttribute('src'), window.location.href);
+    const src = new URL(element.getAttribute('src')!, window.location.href);
     return path.join(WEB_ROOT, decodeURIComponent(src.pathname).replace(/^\/+/, ''));
   });
   const context = dom.getInternalVMContext();
@@ -285,17 +364,17 @@ export async function loadApp({ routes = [], hash = '', dispatchReady = true, or
     await settle();
   }
   return { dom, window, document: window.document, router, files, context,
-    evaluate: (source) => new vm.Script(source).runInContext(context),
+    evaluate<T = unknown>(source: string): T { return new vm.Script(source).runInContext(context) as T; },
     close: async () => { await settle(6); dom.window.close(); } };
 }
 
 // hui-select redefines `value` on enhanced selects, which jsdom's proxied
 // HTMLSelectElement rejects from outside the page realm; pick the option itself.
-export function chooseOption(select, value) {
+export function chooseOption(select: HTMLSelectElement, value: string): void {
   const option = [...select.options].find((item) => item.value === value);
   if (!option) throw new Error(`select has no option ${value}`);
   option.selected = true;
-  select.dispatchEvent(new select.ownerDocument.defaultView.Event('change', { bubbles: true }));
+  select.dispatchEvent(new select.ownerDocument!.defaultView!.Event('change', { bubbles: true }));
 }
 
 export async function settle(turns = 4) {

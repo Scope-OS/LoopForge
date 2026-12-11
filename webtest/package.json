@@ -3,8 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test --test-concurrency=4 'tests/**/*.test.mjs'",
-    "coverage": "c8 --all --reporter=text-summary --reporter=text --reporter=json --reporter=json-summary --reports-dir=coverage npm test && node scripts/check-coverage.mjs"
+    "build": "bash ../scripts/build-webtest.sh",
+    "typecheck": "bash ../scripts/build-webtest.sh",
+    "test:run": "node --test --test-concurrency=4 'tests/**/*.test.mjs'",
+    "test": "npm run build && npm run test:run",
+    "coverage": "npm run build && c8 --all --reporter=text-summary --reporter=text --reporter=json --reporter=json-summary --reports-dir=coverage npm run test:run && node scripts/check-coverage.mjs"
   },
   "devDependencies": {
     "c8": "10.1.3",

@@ -2,18 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadApp, settle } from '../lib/load-app.mjs';
+import type { JSDOMWindow } from 'jsdom';
 
 test('global search finds a requirement by its displayed key after a cold start', async (t) => {
   const app = await loadApp();
   t.after(app.close);
   app.router.get('/api/issues', [{id:'refund', projectId:'support', number:17, title:'Refund handoff'}]);
   app.evaluate(`state.data.projects=[{id:'support',key:'CARE'}];state.data.issues=[];state.issueSnapshotReady=false;openCommandPalette()`);
-  app.document.querySelector('#commandSearch').value = 'care-17';
+  app.document.querySelector<HTMLInputElement>('#commandSearch')!.value = 'care-17';
   app.evaluate('renderCommandResults()');
   await settle(5);
-  const result = app.document.querySelector('#commandResults button');
-  assert.match(result.textContent, /Refund handoff/);
-  assert.match(result.textContent, /CARE-17/);
+  const result = app.document.querySelector('#commandResults button')!;
+  assert.match(result.textContent ?? '', /Refund handoff/);
+  assert.match(result.textContent ?? '', /CARE-17/);
 });
 
 test('global search lists LOOPs for their former name SOP and for 工作流程', async (t) => {
@@ -21,9 +22,9 @@ test('global search lists LOOPs for their former name SOP and for 工作流程',
   t.after(app.close);
   app.evaluate(`state.data.projects=[{id:'support',name:'Support',key:'CARE'}];state.projectFilter='support';state.data.issues=[];state.issueSnapshotReady=true;state.data.workflows=[{id:'wf-review',projectId:'support',name:'需求评审',status:'published'},{id:'generic-backend-delivery',name:'通用后端交付',generic:true}];openCommandPalette()`);
   for (const query of ['SOP', '工作流程']) {
-    app.document.querySelector('#commandSearch').value = query;
+    app.document.querySelector<HTMLInputElement>('#commandSearch')!.value = query;
     app.evaluate('renderCommandResults()');
-    const text = app.document.querySelector('#commandResults').textContent;
+    const text = app.document.querySelector('#commandResults')!.textContent ?? '';
     assert.match(text, /需求评审/, query);
     assert.match(text, /通用后端交付/, query);
   }
@@ -66,40 +67,46 @@ test('token management renders CLI-agnostic MCP prompt, standing setup card, and
     state.accessTokensStatus='ready';state.accessTokens=[];
     switchView('guide');
   `);
-  const body = app.document.querySelector('#accessBody');
-  assert.match(body.textContent, /访问密钥已创建/);
-  assert.match(body.textContent, /我的访问密钥/);
-  assert.doesNotMatch(body.textContent, /Token/);
-  assert.match(body.textContent, /连接 LoopForge 平台 MCP/);
-  assert.match(body.querySelector('[data-copy-mcp-prompt]').textContent, /复制 MCP 接入提示词/);
+  const body = app.document.querySelector<HTMLElement>('#accessBody')!;
+  assert.match(body.textContent ?? '', /访问密钥已创建/);
+  assert.match(body.textContent ?? '', /我的访问密钥/);
+  assert.doesNotMatch(body.textContent ?? '', /Token/);
+  assert.match(body.textContent ?? '', /连接 LoopForge 平台 MCP/);
+  assert.match(body.querySelector('[data-copy-mcp-prompt]')!.textContent ?? '', /复制 MCP 接入提示词/);
   assert.equal(body.querySelector('[data-revealed-client]'), null, 'CLI picker must not be rendered');
   assert.equal(body.querySelector('.token-client-picker'), null, 'client selector must not be rendered');
-  assert.match(body.querySelector('#token-paste-hint').textContent, /粘贴到你的 AI CLI 对话中并发送/);
+  assert.match(body.querySelector('#token-paste-hint')!.textContent ?? '', /粘贴到你的 AI CLI 对话中并发送/);
   assert.equal(body.querySelector('[data-access-tab]'), null, '访问密钥 has no MCP/能力/API tabs');
-  const promptWithSecret = app.evaluate(`accessMcpAgentPrompt('http://x','abc')`);
+  const promptWithSecret = app.evaluate<string>(`accessMcpAgentPrompt('http://x','abc')`);
   assert.match(promptWithSecret, /ENDPOINT: http:\/\/x\/mcp/);
   assert.match(promptWithSecret, /API_TOKEN: abc/);
   assert.match(promptWithSecret, /Bearer abc/);
   assert.doesNotMatch(promptWithSecret, /mcp-setup\.txt/);
   assert.doesNotMatch(promptWithSecret, /Cursor|Claude Code|CodeBuddy|Codex/);
-  const promptPlaceholder = app.evaluate(`accessMcpAgentPrompt('http://x','')`);
+  const promptPlaceholder = app.evaluate<string>(`accessMcpAgentPrompt('http://x','')`);
   assert.match(promptPlaceholder, /ENDPOINT: http:\/\/x\/mcp/);
   assert.match(promptPlaceholder, /API_TOKEN: <API_TOKEN>/);
   assert.match(promptPlaceholder, /占位符/);
   assert.equal(app.evaluate(`credentialHint('工蜂 Authentication failed，需由责任人处理').field`), 'gitToken');
-  assert.match(app.evaluate(`credentialActionHTML('CodeBuddy API Key 被拒绝')`), /codeBuddyApiKey/);
+  assert.match(app.evaluate<string>(`credentialActionHTML('CodeBuddy API Key 被拒绝')`), /codeBuddyApiKey/);
 
   for (const [id, label] of Object.entries({cursor:'Cursor CLI', opencode:'OpenCode', agy:'Antigravity', kimi:'Kimi Code', pi:'Pi', dsh:'DeepSeek Harness', zcode:'ZCode'})) {
     assert.equal(app.evaluate(`credentialHint('${label} 拒绝了你的 API Key（401/403）').field`), 'agentCli.' + id);
   }
-  const cursorGuide = app.evaluate("credentialKind('agentCli.cursor').guide");
+  const cursorGuide = app.evaluate<string[][]>("credentialKind('agentCli.cursor').guide");
   assert.equal(cursorGuide[0][1], 'https://grok.com/dashboard/api-keys');
   assert.match(cursorGuide[1][0], /Sign in to the Cursor CLI and SDK/);
   assert.match(cursorGuide[2][0], /grok_.*crsr_/);
   assert.equal(app.evaluate("credentialHint('平台共享 CodeBuddy 支持以下模型（flash）。使用其他模型时，请选择已配置个人凭据的执行器').field"), 'executors');
   assert.equal(app.evaluate("credentialHint('拒绝了你的 API Key')"), null);
 
-  const credential = app.evaluate(`({
+  const credential = app.evaluate<{
+    pat: string;
+    url: string;
+    save: { codeBuddyApiKey?: string };
+    clear: { codexApiKeyClear?: boolean };
+    badge: string;
+  }>(`({
     pat:credentialSecretError(credentialKind('codexApiKey'),'any-key'),
     url:credentialExtraError(credentialKind('codexApiKey'),'ftp://bad'),
     save:credentialSavePayload(credentialKind('codeBuddyApiKey'),{secret:' ck_x ',extra:'ioa'}),
@@ -118,51 +125,51 @@ test('token management renders CLI-agnostic MCP prompt, standing setup card, and
     renderPersonalSettings();
   `);
   await settle(4);
-  const panel = app.document.querySelector('#credentialPanel');
-  panel.querySelector('[data-credential-row="codeBuddyApiKey"] .credential-row-main').click();
-  const secret = panel.querySelector('[data-credential-row="codeBuddyApiKey"] input[name="secret"]');
+  const panel = app.document.querySelector('#credentialPanel')!;
+  panel.querySelector<HTMLElement>('[data-credential-row="codeBuddyApiKey"] .credential-row-main')!.click();
+  const secret = panel.querySelector<HTMLInputElement>('[data-credential-row="codeBuddyApiKey"] input[name="secret"]')!;
   secret.value = 'ck_replacement';
   secret.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  panel.querySelector('[data-credential-row="codeBuddyApiKey"] [data-credential-eye]').click();
+  panel.querySelector<HTMLElement>('[data-credential-row="codeBuddyApiKey"] [data-credential-eye]')!.click();
   assert.equal(secret.type, 'text');
-  const save = panel.querySelector('[data-credential-row="codeBuddyApiKey"] [data-credential-act="save"]');
+  const save = panel.querySelector<HTMLButtonElement>('[data-credential-row="codeBuddyApiKey"] [data-credential-act="save"]')!;
   assert.equal(save.disabled, false);
   save.click();
   await settle(6);
-  assert.equal(app.router.calls.find(c => c.path === '/api/users/1/credentials').body.codeBuddyApiKey, 'ck_replacement');
-  const configuredRow = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]');
-  configuredRow.querySelector('.credential-row-main').click();
-  configuredRow.querySelector('[data-credential-act="delete"]').click();
-  assert.equal(configuredRow.querySelector('[data-credential-pane="confirm"]').classList.contains('is-off'), false);
-  configuredRow.querySelector('[data-credential-act="undelete"]').click();
-  const gitRow = app.document.querySelector('[data-credential-row="gitToken"]');
-  gitRow.querySelector('.credential-row-main').click();
-  const gitSecret = gitRow.querySelector('input[name="secret"]');
+  assert.equal((app.router.calls.find(c => c.path === '/api/users/1/credentials')!.body as { codeBuddyApiKey?: string }).codeBuddyApiKey, 'ck_replacement');
+  const configuredRow = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]')!;
+  configuredRow.querySelector<HTMLElement>('.credential-row-main')!.click();
+  configuredRow.querySelector<HTMLElement>('[data-credential-act="delete"]')!.click();
+  assert.equal(configuredRow.querySelector('[data-credential-pane="confirm"]')!.classList.contains('is-off'), false);
+  configuredRow.querySelector<HTMLElement>('[data-credential-act="undelete"]')!.click();
+  const gitRow = app.document.querySelector('[data-credential-row="gitToken"]')!;
+  gitRow.querySelector<HTMLElement>('.credential-row-main')!.click();
+  const gitSecret = gitRow.querySelector<HTMLInputElement>('input[name="secret"]')!;
   gitSecret.value = 'pat-without-scope';
   gitSecret.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  gitRow.querySelector('[data-credential-act="save"]').click();
+  gitRow.querySelector<HTMLElement>('[data-credential-act="save"]')!.click();
   await settle(6);
-  assert.match(gitRow.querySelector('[data-git-verify-line]').textContent, /未保存/);
-  gitRow.querySelector('[data-credential-act="delete"]').click();
-  gitRow.querySelector('[data-credential-act="confirm-delete"]').click();
+  assert.match(gitRow.querySelector('[data-git-verify-line]')!.textContent ?? '', /未保存/);
+  gitRow.querySelector<HTMLElement>('[data-credential-act="delete"]')!.click();
+  gitRow.querySelector<HTMLElement>('[data-credential-act="confirm-delete"]')!.click();
   await settle(6);
   assert.ok(app.router.calls.some(c => c.method === 'DELETE' && c.path === '/api/users/1/git-http-credentials/github'));
   await app.evaluate(`refreshGongfengGrant()`);
   assert.equal(app.evaluate(`state.data.users[0].gitTokenOAuth`), true);
 
   app.evaluate(`state.currentUser={isGuest:true,loginName:'guest'};renderUserProfilePopover()`);
-  assert.match(app.document.querySelector('#userProfilePopover').textContent, /访客身份/);
+  assert.match(app.document.querySelector('#userProfilePopover')!.textContent ?? '', /访客身份/);
   await app.evaluate(`renderPersonalSettings()`);
-  assert.match(app.document.querySelector('#personalSettingsContent').textContent, /登录后即可管理自己的 Git Token 和 API Key/);
+  assert.match(app.document.querySelector('#personalSettingsContent')!.textContent ?? '', /登录后即可管理自己的 Git Token 和 API Key/);
   app.evaluate(`switchView('guide')`);
-  assert.match(body.textContent, /请先登录/);
+  assert.match(body.textContent ?? '', /请先登录/);
   app.evaluate(`openCommandPalette()`);
-  const commandSearch = app.document.querySelector('#commandSearch');
+  const commandSearch = app.document.querySelector<HTMLInputElement>('#commandSearch')!;
   commandSearch.value = '项目配置';
   app.evaluate(`renderCommandResults()`);
-  assert.match(app.document.querySelector('#commandResults').textContent, /项目配置/);
+  assert.match(app.document.querySelector('#commandResults')!.textContent ?? '', /项目配置/);
   app.evaluate(`moveCommandSelection(1);closeCommandPalette()`);
-  assert.equal(app.document.querySelector('#commandPalette').hidden, true);
+  assert.equal(app.document.querySelector<HTMLElement>('#commandPalette')!.hidden, true);
 
   app.evaluate(`
     state.currentUser={id:1,loginName:'alice',chineseName:'Alice',isGuest:false};
@@ -171,7 +178,7 @@ test('token management renders CLI-agnostic MCP prompt, standing setup card, and
   `);
   await settle(3);
   app.router.put('/api/users/1/credentials', { id: 1, codexApiKeyConfigured: true });
-  const wizardSecret = app.document.querySelector('#credentialWizard input[name="secret"]');
+  const wizardSecret = app.document.querySelector<HTMLInputElement>('#credentialWizard input[name="secret"]')!;
   wizardSecret.value = 'sk-valid';
   wizardSecret.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   const credentialPuts = () => app.router.calls.filter(call => call.method === 'PUT' && call.path === '/api/users/1/credentials').length;
@@ -188,7 +195,7 @@ test('token management renders CLI-agnostic MCP prompt, standing setup card, and
 
   app.router.post('/api/auth/logout', { ok: true });
   app.evaluate(`renderUserProfilePopover()`);
-  app.document.querySelector('#uppLogoutBtn').click();
+  app.document.querySelector<HTMLElement>('#uppLogoutBtn')!.click();
   await settle(4);
   assert.ok(app.router.calls.some(c => c.method === 'POST' && c.path === '/api/auth/logout'));
 });
@@ -197,16 +204,19 @@ const HAN = /[㐀-鿿]/;
 const ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip', 'data-tooltip'];
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT']);
 
-function leftoverChinese(window, root) {
-  const left = [];
+type TranslateWindow = JSDOMWindow & { lfTranslate: (text: string) => string };
+
+function leftoverChinese(window: JSDOMWindow, root: HTMLElement) {
+  const translate = (window as TranslateWindow).lfTranslate;
+  const left: string[] = [];
   for (const el of [root, ...root.querySelectorAll('*')]) {
     if (SKIP_TAGS.has(el.tagName) || el.closest('[data-i18n-skip]')) continue;
     for (const node of el.childNodes) {
-      if (node.nodeType === 3 && HAN.test(window.lfTranslate(node.nodeValue))) left.push(node.nodeValue.trim());
+      if (node.nodeType === 3 && HAN.test(translate(node.nodeValue ?? ''))) left.push((node.nodeValue ?? '').trim());
     }
     for (const name of ATTRS) {
       const value = el.getAttribute(name);
-      if (value && HAN.test(window.lfTranslate(value))) left.push(`${name}="${value}"`);
+      if (value && HAN.test(translate(value))) left.push(`${name}="${value}"`);
     }
   }
   return left;
@@ -216,7 +226,7 @@ test('personal token UI shows standing MCP prompt, key selector, and translates 
   const app = await loadApp({ lang: 'en', origin: 'https://studio.example' });
   t.after(app.close);
   Object.defineProperty(app.window, 'isSecureContext', { value: true });
-  let copied;
+  let copied = '';
   app.window.navigator.clipboard.writeText = async value => { copied = value; };
   const legacyToken = {
     id: 'token-legacy',
@@ -256,7 +266,7 @@ test('personal token UI shows standing MCP prompt, key selector, and translates 
     switchView('guide');
   `);
   await settle(2);
-  const body = app.document.querySelector('#accessBody');
+  const body = app.document.querySelector<HTMLElement>('#accessBody')!;
   assert.ok(body.querySelector('.token-reveal'), 'MCP setup card is visible even with zero keys');
   assert.ok(body.querySelector('img[src="/favicon.svg?v=2"]'), 'uses the updated LoopForge logo');
   assert.equal(body.querySelector('img[src*="loopforge-logo.png"]'), null, 'legacy PNG logo is removed');
@@ -266,7 +276,7 @@ test('personal token UI shows standing MCP prompt, key selector, and translates 
   // Legacy keys without sealed plaintext stay visible as disabled entries in the selector.
   app.evaluate(`state.accessTokens=${JSON.stringify([legacyToken])};renderAccessTokens();`);
   await settle(2);
-  const legacySelect = body.querySelector('[data-mcp-token-select]');
+  const legacySelect = body.querySelector<HTMLSelectElement>('[data-mcp-token-select]')!;
   assert.ok(legacySelect, 'selector renders when an active legacy key exists');
   assert.equal(legacySelect.options.length, 2);
   assert.equal(legacySelect.value, '');
@@ -275,7 +285,7 @@ test('personal token UI shows standing MCP prompt, key selector, and translates 
   assert.equal(legacySelect.options[1].disabled, true);
   assert.equal(body.querySelector('[data-copy-token-prompt="token-legacy"]'), null, 'legacy key row hides prompt copy action');
   assert.deepEqual(leftoverChinese(app.window, body), [], 'English mode leaves no untranslated Chinese copy for legacy keys');
-  body.querySelector('[data-copy-mcp-prompt]').click();
+  body.querySelector<HTMLElement>('[data-copy-mcp-prompt]')!.click();
   await settle(2);
   assert.match(copied, /ENDPOINT: https:\/\/studio\.example\/mcp/);
   assert.match(copied, /API_TOKEN: <API_TOKEN>/);
@@ -289,59 +299,61 @@ test('personal token UI shows standing MCP prompt, key selector, and translates 
   assert.ok(body.querySelector('[data-copy-mcp-prompt]'), 'standing setup card exposes copy MCP prompt button');
   assert.ok(body.querySelector('[data-copy-token-prompt="token-1"]'), 'selectable key row exposes copy prompt button');
   assert.deepEqual(leftoverChinese(app.window, body), [], 'English mode leaves no untranslated Chinese copy with selectable keys');
-  const tokenSelect = body.querySelector('[data-mcp-token-select]');
+  const tokenSelect = body.querySelector<HTMLSelectElement>('[data-mcp-token-select]')!;
   assert.equal(tokenSelect.value, 'token-2', 'newest selectable key is chosen by default');
   tokenSelect.value = 'token-1';
   tokenSelect.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  body.querySelector('[data-copy-mcp-prompt]').click();
+  body.querySelector<HTMLElement>('[data-copy-mcp-prompt]')!.click();
   await settle(6);
   assert.match(copied, /API_TOKEN: af_revealed_1/);
   assert.match(copied, /Authorization: Bearer af_revealed_1/);
   assert.doesNotMatch(copied, /[㐀-鿿]/, 'English mode selected-key prompt has no Chinese text');
 
   // Row-level prompt copy reveals and copies that specific key.
-  body.querySelector('[data-copy-token-prompt="token-2"]').click();
+  body.querySelector<HTMLElement>('[data-copy-token-prompt="token-2"]')!.click();
   await settle(6);
   assert.match(copied, /API_TOKEN: af_revealed_2/);
   assert.match(copied, /Authorization: Bearer af_revealed_2/);
 
-  const form = app.document.querySelector('#accessTokenForm');
-  assert.deepEqual(Array.from(form.elements.expiresInDays.options, option => option.textContent),
+  const form = app.document.querySelector<HTMLFormElement>('#accessTokenForm')!;
+  const expiresSelect = form.elements.namedItem('expiresInDays') as HTMLSelectElement;
+  const nameInput = form.elements.namedItem('name') as HTMLInputElement;
+  assert.deepEqual(Array.from(expiresSelect.options, option => option.textContent),
     ['30 days', '90 days', '180 days', '365 days']);
-  form.elements.name.value = 'Automation';
-  form.elements.expiresInDays.value = '180';
+  nameInput.value = 'Automation';
+  expiresSelect.value = '180';
   app.evaluate(`renderAll()`);
-  const repaintedForm = app.document.querySelector('#accessTokenForm');
-  assert.equal(repaintedForm.elements.name.value, 'Automation');
-  assert.equal(repaintedForm.elements.expiresInDays.value, '180');
-  assert.equal(app.document.querySelector('[data-mcp-token-select]').value, 'token-2');
+  const repaintedForm = app.document.querySelector<HTMLFormElement>('#accessTokenForm')!;
+  assert.equal((repaintedForm.elements.namedItem('name') as HTMLInputElement).value, 'Automation');
+  assert.equal((repaintedForm.elements.namedItem('expiresInDays') as HTMLSelectElement).value, '180');
+  assert.equal(app.document.querySelector<HTMLSelectElement>('[data-mcp-token-select]')!.value, 'token-2');
   repaintedForm.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  const create = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/auth/tokens');
+  const create = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/auth/tokens')!;
   assert.deepEqual(create.body, { name: 'Automation', expiresInDays: 180 });
   assert.equal(app.evaluate(`state.revealedToken`), 'af_secret');
   app.evaluate(`renderAccessTokens()`);
   await settle(2);
   assert.deepEqual(leftoverChinese(app.window, body), [], 'English mode leaves no untranslated Chinese copy in revealed state');
-  const details = app.document.querySelector('.token-key-info');
+  const details = app.document.querySelector<HTMLDetailsElement>('.token-key-info')!;
   assert.equal(details.open, false);
-  details.querySelector('summary').click();
+  details.querySelector<HTMLElement>('summary')!.click();
   assert.equal(details.open, true);
-  assert.equal(details.querySelector('code').textContent, 'af_secret');
+  assert.equal(details.querySelector('code')!.textContent, 'af_secret');
   assert.ok(app.document.querySelector('#accessBody [data-copy-mcp-prompt]'), 'the one-time reveal offers the MCP prompt');
-  const createMore = app.document.querySelector('.token-create-more');
+  const createMore = app.document.querySelector<HTMLDetailsElement>('.token-create-more')!;
   assert.equal(createMore.open, false);
-  createMore.querySelector('summary').click();
+  createMore.querySelector<HTMLElement>('summary')!.click();
   assert.equal(createMore.open, true);
   assert.ok(createMore.contains(app.document.querySelector('#accessTokenForm')));
 
-  app.document.querySelector('[data-close-revealed]').click();
+  app.document.querySelector<HTMLElement>('[data-close-revealed]')!.click();
   assert.equal(app.evaluate('state.revealedToken'), '');
   assert.ok(app.document.querySelector('.token-reveal'), 'standing MCP setup card remains visible after hiding the one-time key');
   assert.equal(app.document.querySelector('.token-reveal [data-close-revealed]'), null);
-  app.document.querySelector('[data-revoke-token="token-1"]').click();
+  app.document.querySelector<HTMLElement>('[data-revoke-token="token-1"]')!.click();
   await settle(2);
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await settle(8);
   assert.ok(app.router.calls.some(c => c.method === 'DELETE' && c.path === '/api/auth/tokens/token-1'));
 });
@@ -349,7 +361,7 @@ test('personal token UI shows standing MCP prompt, key selector, and translates 
 test('token-bearing access base never downgrades a secure deployment', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const base = (configured, protocol, host = 'page.example') => app.evaluate(
+  const base = (configured: string, protocol: string, host = 'page.example') => app.evaluate(
     `accessPublicBaseURL(${JSON.stringify(configured)}, ${JSON.stringify({ protocol, host })})`);
   // Bare APP_DOMAIN follows the studio page scheme.
   assert.equal(base('studio.example', 'https:'), 'https://studio.example');
@@ -378,7 +390,7 @@ test('MCP setup button copies HTTPS endpoint and new key without distinguishing 
   const app = await loadApp({ origin: 'https://studio.example' });
   t.after(app.close);
   Object.defineProperty(app.window, 'isSecureContext', { value: true });
-  let copied;
+  let copied = '';
   app.window.navigator.clipboard.writeText = async value => { copied = value; };
   app.router.post('/api/auth/tokens', { token: 'af_live_secret', metadata: { id: 'tok-live' } });
   app.router.get('/api/auth/tokens', []);
@@ -393,20 +405,20 @@ test('MCP setup button copies HTTPS endpoint and new key without distinguishing 
   // Visible even when there are zero keys yet, using <API_TOKEN> placeholder.
   assert.ok(app.document.querySelector('[data-copy-mcp-prompt]'));
   assert.equal(app.document.querySelector('[data-mcp-token-select]'), null, 'key selector hidden when activeCount is 0');
-  app.document.querySelector('[data-copy-endpoint]').click();
+  app.document.querySelector<HTMLElement>('[data-copy-endpoint]')!.click();
   assert.equal(copied, 'https://studio.example/mcp');
-  app.document.querySelector('[data-copy-mcp-prompt]').click();
+  app.document.querySelector<HTMLElement>('[data-copy-mcp-prompt]')!.click();
   await settle(2);
   assert.match(copied, /ENDPOINT: https:\/\/studio\.example\/mcp/);
   assert.match(copied, /API_TOKEN: <API_TOKEN>/);
   assert.doesNotMatch(copied, /http:\/\/studio\.example/);
 
-  const form = app.document.querySelector('#accessTokenForm');
-  form.elements.name.value = 'Automation';
+  const form = app.document.querySelector<HTMLFormElement>('#accessTokenForm')!;
+  (form.elements.namedItem('name') as HTMLInputElement).value = 'Automation';
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
   assert.equal(app.evaluate(`state.revealedToken`), 'af_live_secret');
-  app.document.querySelector('[data-copy-mcp-prompt]').click();
+  app.document.querySelector<HTMLElement>('[data-copy-mcp-prompt]')!.click();
   await settle(2);
   assert.match(copied, /API_TOKEN: af_live_secret/);
   assert.match(copied, /Authorization: Bearer af_live_secret/);
@@ -416,13 +428,13 @@ test('MCP setup button copies HTTPS endpoint and new key without distinguishing 
   assert.doesNotMatch(copied, /Cursor|Claude Code|CodeBuddy|Codex/);
   assert.doesNotMatch(copied, /http:\/\/studio\.example/);
 
-  app.document.querySelector('.token-key-info summary').click();
-  app.document.querySelector('[data-copy-revealed]').click();
+  app.document.querySelector<HTMLElement>('.token-key-info summary')!.click();
+  app.document.querySelector<HTMLElement>('[data-copy-revealed]')!.click();
   assert.equal(copied, 'af_live_secret');
 
   // The API keeps a revoked token's metadata in the list for audit.
   const token = { id: 'tok-live', name: 'Automation', prefix: 'af_', retrievable: true, createdAt: '2026-10-20T10:00:00Z' };
-  let listedTokens = [token];
+  let listedTokens: Array<Record<string, unknown>> = [token];
   app.router.get('/api/auth/tokens', () => listedTokens);
   app.router.delete('/api/auth/tokens/tok-live', () => {
     listedTokens = [{ ...token, retrievable: false, revokedAt: '2026-10-21T10:00:00Z' }];
@@ -430,12 +442,12 @@ test('MCP setup button copies HTTPS endpoint and new key without distinguishing 
   });
   await app.evaluate(`loadAccessTokens()`);
   await settle(2);
-  app.document.querySelector('[data-revoke-token="tok-live"]').click();
+  app.document.querySelector<HTMLElement>('[data-revoke-token="tok-live"]')!.click();
   await settle(2);
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await settle(8);
   assert.equal(app.evaluate('state.revealedToken'), '');
-  const list = app.document.querySelector('#accessBody .token-list');
+  const list = app.document.querySelector('#accessBody .token-list')!;
   assert.equal(list.querySelector('.token-row'), null, 'the revoked key is removed from the management list');
   assert.ok(list.querySelector('.token-empty'), 'revoking the last key shows the empty state');
   assert.equal(app.document.querySelector('#accessBody [data-mcp-token-select]'), null);
@@ -445,7 +457,7 @@ test('leaving 访问密钥 clears cached revealed token secrets', async (t) => {
   const app = await loadApp({ origin: 'https://studio.example' });
   t.after(app.close);
   Object.defineProperty(app.window, 'isSecureContext', { value: true });
-  let copied;
+  let copied = '';
   app.window.navigator.clipboard.writeText = async value => { copied = value; };
   app.router.post('/api/auth/tokens/t1/reveal', { token: 'af_temp_only' });
   app.evaluate(`
@@ -455,20 +467,20 @@ test('leaving 访问密钥 clears cached revealed token secrets', async (t) => {
     switchView('guide');
   `);
   const revealCalls = () => app.router.calls.filter(c => c.method === 'POST' && c.path === '/api/auth/tokens/t1/reveal').length;
-  app.document.querySelector('[data-copy-mcp-prompt]').click();
+  app.document.querySelector<HTMLElement>('[data-copy-mcp-prompt]')!.click();
   await settle(6);
   assert.equal(revealCalls(), 1);
   assert.match(copied, /API_TOKEN: af_temp_only/);
 
   // Re-copying on the same page reuses the in-memory session cache.
-  app.document.querySelector('[data-copy-mcp-prompt]').click();
+  app.document.querySelector<HTMLElement>('[data-copy-mcp-prompt]')!.click();
   await settle(4);
   assert.equal(revealCalls(), 1);
 
   // Leaving 访问密钥 clears the in-memory secret cache so returning reveals fresh.
   app.evaluate(`switchView('bots');switchView('guide');`);
   await settle(4);
-  app.document.querySelector('[data-copy-mcp-prompt]').click();
+  app.document.querySelector<HTMLElement>('[data-copy-mcp-prompt]')!.click();
   await settle(6);
   assert.equal(revealCalls(), 2);
 });
