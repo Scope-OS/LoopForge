@@ -12,6 +12,54 @@
       "source_blob": "d7996b4ced15279d9436adcfac63b1dba65d14aa",
       "source_commit": "fb914201978e800486c9f1ef2407da200ac1263d"
     },
+    "docs/KNOWLEDGE_ARCHITECTURE.md": {
+      "source_blob": "2dd478c38ede628efdb9f2add1d8e98845a5074b",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/KNOWLEDGE_SPEC.md": {
+      "source_blob": "17aa932a8f3dbf703e711e10a88101067ba014fc",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/KNOWLEDGE_USER_GUIDE.md": {
+      "source_blob": "b2a20ef17e17cc67a7f5225a162dae0b20d4bd56",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/ai-scheduled-task-capabilities.md": {
+      "source_blob": "ecbebbfac558b7760d78e86de7a2dc5b8194fe18",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/api/README.md": {
+      "source_blob": "b559fbf69e46cf497d11d7849fcee4f3a88fd450",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/api/collaboration.md": {
+      "source_blob": "603b3963ce3431c29b93808390ee785c03570056",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/api/evolution.md": {
+      "source_blob": "e0784b34fab4688aed70a87628a84188d2c588dc",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/api/orchestration.md": {
+      "source_blob": "cae7d23c6b2785e211dbc7d086e9ad0ff9587030",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/api/registry.md": {
+      "source_blob": "78522ddbab168cbbf8449920e952f42b5b1f19b9",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/api/shared-schedules.md": {
+      "source_blob": "74c5ea2aa65394e6506124872c9ca9131b9bf487",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/api/sync.md": {
+      "source_blob": "8e9b4155e03561e252c80487e710ced90fc29988",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
+    "docs/bot-sop-controls.md": {
+      "source_blob": "d854abe1cef570a35ec761625d70b3a5b940a551",
+      "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
+    },
     "e2e/README.md": {
       "source_blob": "cec4972313d55c6b6325853a19dfa33730232dbb",
       "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
