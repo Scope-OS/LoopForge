@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
-function describe(app, text) {
-  const input = app.document.querySelector('#chatInput');
+function describe(app: LoadedApp, text: string) {
+  const input = app.document.querySelector<HTMLTextAreaElement>('#chatInput')!;
   input.value = text;
   input.dispatchEvent(new app.window.Event('input', { bubbles: true }));
 }
@@ -11,12 +11,12 @@ function describe(app, text) {
 test('new requirements preview Markdown and retain pasted images until saved', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const $ = (s) => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
   const { Event, File, URL } = app.window;
-  const released = [];
-  URL.createObjectURL = (file) => `blob:${file.name}`;
-  URL.revokeObjectURL = (url) => released.push(url);
-  const paste = (files) => {
+  const released: string[] = [];
+  URL.createObjectURL = (file: Blob) => `blob:${(file as File).name}`;
+  URL.revokeObjectURL = (url: string) => { released.push(url); };
+  const paste = (files: File[]) => {
     const event = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'clipboardData', { value: { files, getData: () => '' } });
     $('#chatInput').dispatchEvent(event);
@@ -38,24 +38,26 @@ test('new requirements preview Markdown and retain pasted images until saved', a
   assert.equal($('#chatInput').hidden, true);
   assert.equal($('#reqMarkdownPreview h1').textContent, 'Checkout');
   assert.equal($('#reqMarkdownPreview li strong').textContent, 'receipt');
-  assert.match($('#reqMarkdownPreview img').src, /\/some_image_v2\.png$/);
+  assert.match($<HTMLImageElement>('#reqMarkdownPreview img').src, /\/some_image_v2\.png$/);
   assert.equal(app.document.querySelectorAll('#reqMarkdownPreview img').length, 1);
-  assert.equal($('#reqMarkdownPreview script'), null);
-  assert.equal($('#reqImages img').alt, 'checkout.png');
+  assert.equal(app.document.querySelector('#reqMarkdownPreview script'), null);
+  assert.equal($<HTMLImageElement>('#reqImages img').alt, 'checkout.png');
 
   app.router.post('/api/issues', { error: 'Try again' }, 503);
   $('#reqCreate').click();
   await settle(4);
-  assert.equal($('#reqImages img').alt, 'checkout.png');
-  assert.equal($('#chatInput').value, markdown);
-  assert.match($('#toastContainer').textContent, /Try again/);
+  assert.equal($<HTMLImageElement>('#reqImages img').alt, 'checkout.png');
+  assert.equal($<HTMLTextAreaElement>('#chatInput').value, markdown);
+  assert.match($('#toastContainer').textContent ?? '', /Try again/);
 
   app.router.post('/api/issues', (call) => {
-    assert.equal(call.options.headers?.['Content-Type'], undefined, 'the browser supplies the multipart boundary');
-    const issue = JSON.parse(call.body.get('issue'));
+    const hdrs = call.options.headers as Record<string, string> | undefined;
+    assert.equal(hdrs?.['Content-Type'], undefined, 'the browser supplies the multipart boundary');
+    const formData = call.body as FormData;
+    const issue = JSON.parse(String(formData.get('issue'))) as { title: string; description: string; [k: string]: unknown };
     assert.equal(issue.title, 'Checkout');
     assert.equal(issue.description, markdown);
-    assert.deepEqual(call.body.getAll('attachments').map((file) => file.name), ['checkout.png']);
+    assert.deepEqual(formData.getAll('attachments').map((file) => (file as File).name), ['checkout.png']);
     const saved = { ...issue, id: 'issue-with-images' };
     app.router.get('/api/issues/issue-with-images', {
       issue: saved, comments: [], images: [{ id: 'image-1', name: 'checkout.png' }],
@@ -74,16 +76,16 @@ test('the composer gates on the description and creates an undispatched issue wi
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`openRequirementWizard()`);
-  const $ = (s) => app.document.querySelector(s);
-  assert.equal($('#chatInput').getAttribute('placeholder').startsWith('要做什么？例如：'), true);
-  assert.equal($('#reqSteps'), null, 'there is no step bar any more');
-  assert.equal($('#reqCreate').disabled, true);
-  assert.equal($('#reqCreateChat').disabled, true);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
+  assert.equal(($('#chatInput').getAttribute('placeholder') ?? '').startsWith('要做什么？例如：'), true);
+  assert.equal(app.document.querySelector('#reqSteps'), null, 'there is no step bar any more');
+  assert.equal($<HTMLButtonElement>('#reqCreate').disabled, true);
+  assert.equal($<HTMLButtonElement>('#reqCreateChat').disabled, true);
   assert.equal($('#reqCreate').title, '请填写标题或描述');
-  assert.match($('#reqRepoChipLabel').textContent, /仓库 atlas-web/);
-  assert.ok(!$('#reqRepository').textContent.includes('已全部选择'));
+  assert.match($('#reqRepoChipLabel').textContent ?? '', /仓库 atlas-web/);
+  assert.ok(!($('#reqRepository').textContent ?? '').includes('已全部选择'));
   assert.equal($('#reqTargetTAPDHint').textContent, '未配置');
-  assert.equal($('[data-req-target="tapd"]').disabled, true);
+  assert.equal($<HTMLButtonElement>('[data-req-target="tapd"]').disabled, true);
 
   $('#reqRepoChipToggle').click();
   assert.equal($('#reqRepoPopover').hidden, false);
@@ -92,60 +94,62 @@ test('the composer gates on the description and creates an undispatched issue wi
   assert.equal($('#reqRepoPopover').hidden, true);
 
   describe(app, 'Ship audit log\nKeep 90 days');
-  assert.equal($('#reqCreate').disabled, false);
-  assert.equal($('#reqCreateChat').disabled, false);
+  assert.equal($<HTMLButtonElement>('#reqCreate').disabled, false);
+  assert.equal($<HTMLButtonElement>('#reqCreateChat').disabled, false);
   assert.equal($('#reqCharCount').textContent, '27 字');
-  assert.match($('#reqComposerHint').textContent, /去对话里把需求聊清楚/);
+  assert.match($('#reqComposerHint').textContent ?? '', /去对话里把需求聊清楚/);
   assert.equal($('[data-req-delivery="sop"]').getAttribute('aria-checked'), 'true', 'LOOP delivery is the default');
   assert.equal($('#reqWorkflowField').hidden, false);
-  const workflowId = $('#reqWorkflow').value;
+  const workflowId = $<HTMLSelectElement>('#reqWorkflow').value;
   assert.ok(workflowId, 'the project LOOP is preselected');
 
-  app.router.post('/api/issues', (call) => ({ status: 200, body: { id: 'issue-direct', ...call.body } }));
+  app.router.post('/api/issues', (call) => ({ status: 200, body: { id: 'issue-direct', ...(call.body as Record<string, unknown>) } }));
   $('#reqCreate').click();
   await settle(4);
-  const create = app.router.calls.find((c) => c.path === '/api/issues');
-  assert.equal(create.body.title, 'Ship audit log');
-  assert.equal(create.body.description, 'Ship audit log\nKeep 90 days');
-  assert.deepEqual(create.body.repositoryIds, ['repo-1']);
-  assert.equal(create.body.workflowId, workflowId);
-  assert.equal(create.body.sopMode, '');
-  assert.equal(create.body.clarification, undefined);
+  const create = app.router.calls.find((c) => c.path === '/api/issues')!;
+  const createBody = create.body as Record<string, unknown>;
+  assert.equal(createBody.title, 'Ship audit log');
+  assert.equal(createBody.description, 'Ship audit log\nKeep 90 days');
+  assert.deepEqual(createBody.repositoryIds, ['repo-1']);
+  assert.equal(createBody.workflowId, workflowId);
+  assert.equal(createBody.sopMode, '');
+  assert.equal(createBody.clarification, undefined);
   assert.ok(!app.router.calls.some((c) => c.path.endsWith('/dispatch')));
   assert.ok(!app.router.calls.some((c) => c.path.includes('chat-clarify')));
   assert.equal($('#requirementModal').classList.contains('open'), false);
-  assert.match($('#toastContainer').textContent, /可在详情里触发 LOOP/);
+  assert.match($('#toastContainer').textContent ?? '', /可在详情里触发 LOOP/);
   assert.ok(app.evaluate(`state.data.issues.some(issue=>issue.id==='issue-direct')`));
 });
 
 test('创建并去对话澄清 creates the issue and opens a new chat with the requirement @-mentioned', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const $ = (s) => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
   app.evaluate(`openRequirementWizard()`);
   describe(app, 'Add CSV export');
   $('[data-req-delivery="none"]').click();
   assert.equal($('[data-req-delivery="none"]').getAttribute('aria-checked'), 'true');
   assert.equal($('#reqWorkflowField').hidden, true, 'the LOOP picker hides when no LOOP is used');
-  assert.match($('#reqComposerHint').textContent, /定时任务也不会自动认领/);
-  app.router.post('/api/issues', (call) => ({ status: 200, body: { id: 'issue-chat', ...call.body } }));
+  assert.match($('#reqComposerHint').textContent ?? '', /定时任务也不会自动认领/);
+  app.router.post('/api/issues', (call) => ({ status: 200, body: { id: 'issue-chat', ...(call.body as Record<string, unknown>) } }));
   $('#reqCreateChat').click();
   await settle(4);
-  const create = app.router.calls.find((c) => c.path === '/api/issues');
-  assert.equal(create.body.title, 'Add CSV export');
-  assert.equal(create.body.sopMode, 'none');
-  assert.equal(create.body.workflowId, '');
-  assert.equal(create.body.playbookId, '');
+  const create = app.router.calls.find((c) => c.path === '/api/issues')!;
+  const createBody = create.body as Record<string, unknown>;
+  assert.equal(createBody.title, 'Add CSV export');
+  assert.equal(createBody.sopMode, 'none');
+  assert.equal(createBody.workflowId, '');
+  assert.equal(createBody.playbookId, '');
   assert.ok(!app.router.calls.some((c) => c.path.endsWith('/dispatch')), 'the chat handoff does not start a LOOP');
   assert.equal($('#requirementModal').classList.contains('open'), false);
-  assert.match($('#toastContainer').textContent, /在对话里继续澄清/);
+  assert.match($('#toastContainer').textContent ?? '', /在对话里继续澄清/);
   assert.equal(app.evaluate(`activeViewName()`), 'collaboration');
   assert.equal(app.evaluate(`localStorage.getItem('agentflow.activeProject')`), 'project-1');
 
   // The chat frame is mounted but not ready yet: the mention waits for it.
-  const frame = $('#chatNextFrame');
-  const posted = [];
-  frame.contentWindow.postMessage = (message) => posted.push(JSON.parse(JSON.stringify(message)));
+  const frame = $<HTMLIFrameElement>('#chatNextFrame');
+  const posted: Array<{ type?: string; [k: string]: unknown }> = [];
+  frame.contentWindow!.postMessage = (message: unknown) => posted.push(JSON.parse(JSON.stringify(message)) as { type?: string });
   assert.deepEqual(JSON.parse(JSON.stringify(app.evaluate(`pendingChatIssueMention`))), { issueId: 'issue-chat', projectId: 'project-1', intent: 'clarify' });
   app.window.dispatchEvent(new app.window.MessageEvent('message', {
     data: { type: 'agentflow-chat-ready' }, origin: app.window.location.origin, source: frame.contentWindow,
@@ -182,13 +186,13 @@ test('创建并去对话澄清 creates the issue and opens a new chat with the r
 test('Ctrl+Enter hands the requirement to the chat and TAPD sync failures are reported', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const $ = (s) => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
   app.evaluate(`openRequirementWizard()`);
   describe(app, 'Keyboard request');
-  app.router.post('/api/issues', (call) => ({ status: 200, body: { id: 'issue-key', ...call.body } }));
+  app.router.post('/api/issues', (call) => ({ status: 200, body: { id: 'issue-key', ...(call.body as Record<string, unknown>) } }));
   $('#chatInput').dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
   await settle(4);
-  assert.ok(app.router.calls.some((c) => c.path === '/api/issues' && c.body.description === 'Keyboard request'));
+  assert.ok(app.router.calls.some((c) => c.path === '/api/issues' && (c.body as { description?: string }).description === 'Keyboard request'));
   assert.equal(app.evaluate(`pendingChatIssueMention?.issueId`), 'issue-key');
 
   app.evaluate(`
@@ -197,16 +201,16 @@ test('Ctrl+Enter hands the requirement to the chat and TAPD sync failures are re
     openRequirementWizard();
   `);
   describe(app, 'TAPD task');
-  assert.equal($('[data-req-target="tapd"]').disabled, false);
+  assert.equal($<HTMLButtonElement>('[data-req-target="tapd"]').disabled, false);
   $('[data-req-target="tapd"]').click();
   assert.equal($('[data-req-target="tapd"]').getAttribute('aria-checked'), 'true');
   await app.evaluate(`createIssueFromChat('invalid')`);
-  assert.match($('#toastContainer').textContent, /请选择平台或 TAPD/);
-  app.router.post('/api/issues', (call) => ({ status: 200, body: { id: 'issue-tapd', ...call.body } }));
+  assert.match($('#toastContainer').textContent ?? '', /请选择平台或 TAPD/);
+  app.router.post('/api/issues', (call) => ({ status: 200, body: { id: 'issue-tapd', ...(call.body as Record<string, unknown>) } }));
   app.router.post('/api/sync/create', { error: 'tapd down' }, 502);
   $('#reqCreate').click();
   await settle(4);
-  assert.ok(app.router.calls.some((c) => c.path === '/api/sync/create' && c.body.issueId === 'issue-tapd'));
-  assert.match($('#toastContainer').textContent, /TAPD 同步失败/);
+  assert.ok(app.router.calls.some((c) => c.path === '/api/sync/create' && (c.body as { issueId?: string }).issueId === 'issue-tapd'));
+  assert.match($('#toastContainer').textContent ?? '', /TAPD 同步失败/);
   assert.equal($('#requirementModal').classList.contains('open'), false);
 });

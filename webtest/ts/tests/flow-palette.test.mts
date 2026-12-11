@@ -1,25 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
-function fakeTransfer(initial = {}) {
-  const data = { ...initial };
+interface FakeTransfer {
+  readonly types: string[];
+  setData(type: string, value: string): void;
+  getData(type: string): string;
+  dropEffect: string;
+  effectAllowed: string;
+}
+
+function fakeTransfer(initial: Record<string, string> = {}): FakeTransfer {
+  const data: Record<string, string> = { ...initial };
   return {
     get types() { return Object.keys(data); },
-    setData(type, value) { data[type] = value; },
-    getData(type) { return data[type] || ''; },
+    setData(type: string, value: string) { data[type] = value; },
+    getData(type: string) { return data[type] || ''; },
     dropEffect: 'none',
     effectAllowed: 'all',
   };
 }
 
-function dragEvent(app, type, transfer, init = {}) {
+function dragEvent(app: LoadedApp, type: string, transfer: FakeTransfer, init: MouseEventInit = {}) {
   const event = new app.window.MouseEvent(type, { bubbles: true, cancelable: true, ...init });
   Object.defineProperty(event, 'dataTransfer', { value: transfer });
   return event;
 }
 
-function editableFlow(app) {
+function editableFlow(app: LoadedApp) {
   app.evaluate(`
     switchView('flow');
     state.workflow={...clone(state.data.workflows[0]),id:'palette-flow',projectId:state.projectFilter,
@@ -34,24 +42,24 @@ test('flow palette collapses, adds nodes by click, keyboard and drag-and-drop', 
   t.after(app.close);
   editableFlow(app);
   const doc = app.document;
-  const nodeCount = () => app.evaluate(`state.workflow.nodes.length`);
+  const nodeCount = () => app.evaluate<number>(`state.workflow.nodes.length`);
 
-  const collapse = doc.getElementById('flowPaletteCollapse');
+  const collapse = doc.getElementById('flowPaletteCollapse')!;
   collapse.click();
-  assert.ok(doc.getElementById('flowPalette').classList.contains('collapsed'));
+  assert.ok(doc.getElementById('flowPalette')!.classList.contains('collapsed'));
   assert.equal(app.window.localStorage.getItem('agentflow.flowPaletteCollapsed'), '1');
   assert.equal(collapse.dataset.tip, '展开节点库');
   collapse.click();
-  assert.equal(doc.getElementById('flowPalette').classList.contains('collapsed'), false);
+  assert.equal(doc.getElementById('flowPalette')!.classList.contains('collapsed'), false);
 
-  const search = doc.getElementById('flowPaletteQ');
+  const search = doc.getElementById('flowPaletteQ') as HTMLInputElement;
   search.value = 'zz-no-such-node';
   search.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.equal(doc.getElementById('flowPaletteEmpty').hidden, false);
+  assert.equal(doc.getElementById('flowPaletteEmpty')!.hidden, false);
   search.value = '';
   search.dispatchEvent(new app.window.Event('input', { bubbles: true }));
 
-  const item = doc.querySelector('#flowPaletteBody .fd-pal-item[data-add]');
+  const item = doc.querySelector<HTMLElement>('#flowPaletteBody .fd-pal-item[data-add]')!;
   assert.ok(item, 'palette renders node items');
   let before = nodeCount();
   item.click();
@@ -64,10 +72,10 @@ test('flow palette collapses, adds nodes by click, keyboard and drag-and-drop', 
 
   const transfer = fakeTransfer();
   item.dispatchEvent(dragEvent(app, 'dragstart', transfer));
-  const mime = app.evaluate(`flowPalette.MIME`);
-  assert.equal(JSON.parse(transfer.getData(mime)).type, item.dataset.add);
+  const mime = app.evaluate<string>(`flowPalette.MIME`);
+  assert.equal((JSON.parse(transfer.getData(mime)) as { type?: string }).type, item.dataset.add);
 
-  const canvas = doc.getElementById('canvas');
+  const canvas = doc.getElementById('canvas')!;
   canvas.dispatchEvent(dragEvent(app, 'dragover', transfer));
   assert.ok(canvas.classList.contains('dragover'));
   canvas.dispatchEvent(dragEvent(app, 'dragleave', transfer));
@@ -87,7 +95,7 @@ test('flow palette collapses, adds nodes by click, keyboard and drag-and-drop', 
   item.dispatchEvent(dragEvent(app, 'dragstart', readonlyTransfer));
   app.evaluate(`state.workflow.projectId=state.projectFilter;delete state.workflow.generic;`);
 
-  doc.querySelector('#flowPaletteBody [data-pal-agents]')?.click();
+  doc.querySelector<HTMLElement>('#flowPaletteBody [data-pal-agents]')?.click();
   await settle(4);
 });
 
@@ -97,19 +105,19 @@ test('LOOP switcher lists, filters, switches and opens the template wizard', asy
   editableFlow(app);
   const doc = app.document;
 
-  const groups = app.evaluate(`flowPalette.switcherGroups().map(g=>g.items.length)`);
+  const groups = app.evaluate<number[]>(`flowPalette.switcherGroups().map(g=>g.items.length)`);
   assert.equal(groups.length, 3);
   assert.ok(groups[0] >= 1, 'the open workflow is listed under the project');
 
-  doc.getElementById('flowIdent').click();
+  doc.getElementById('flowIdent')!.click();
   assert.equal(app.evaluate(`flowPalette.isSwitcherOpen()`), true);
-  assert.equal(doc.getElementById('flowSwitch').getAttribute('aria-expanded'), 'true');
-  assert.match(doc.getElementById('flowSwitchList').innerHTML, /data-switch-workflow/);
+  assert.equal(doc.getElementById('flowSwitch')!.getAttribute('aria-expanded'), 'true');
+  assert.match(doc.getElementById('flowSwitchList')!.innerHTML, /data-switch-workflow/);
 
-  const q = doc.getElementById('flowSwitchQ');
+  const q = doc.getElementById('flowSwitchQ') as HTMLInputElement;
   q.value = 'zz-no-such-sop';
   q.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.match(doc.getElementById('flowSwitchList').textContent, /没有匹配的 LOOP/);
+  assert.match(doc.getElementById('flowSwitchList')!.textContent ?? '', /没有匹配的 LOOP/);
   q.value = '';
   q.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   q.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
@@ -118,13 +126,13 @@ test('LOOP switcher lists, filters, switches and opens the template wizard', asy
   q.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   assert.equal(app.evaluate(`flowPalette.isSwitcherOpen()`), false);
 
-  doc.getElementById('flowIdent').click();
+  doc.getElementById('flowIdent')!.click();
   doc.body.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true }));
   assert.equal(app.evaluate(`flowPalette.isSwitcherOpen()`), false);
   assert.equal(app.evaluate(`flowPalette.closeSwitcher()`), false);
 
   app.evaluate(`flowPalette.setSwitcher(true)`);
-  const other = [...doc.querySelectorAll('#flowSwitchList [data-switch-workflow]')]
+  const other = [...doc.querySelectorAll<HTMLElement>('#flowSwitchList [data-switch-workflow]')]
     .find((el) => el.dataset.switchWorkflow !== 'palette-flow');
   if (other) other.click();
   await settle(6);

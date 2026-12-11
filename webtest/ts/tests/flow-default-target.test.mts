@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp } from '../lib/load-app.mjs';
+import { loadApp, type LoadedApp } from '../lib/load-app.mjs';
 
-async function loadRoutingDesigner(t) {
+async function loadRoutingDesigner(t: test.TestContext) {
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`
@@ -20,13 +20,13 @@ async function loadRoutingDesigner(t) {
   return app;
 }
 
-const clearCondition = (app) => {
-  const control = app.document.querySelector('[data-route-edge="small-edge"] [data-route-field="type"]');
+const clearCondition = (app: LoadedApp) => {
+  const control = app.document.querySelector<HTMLSelectElement>('[data-route-edge="small-edge"] [data-route-field="type"]')!;
   control.value = '';
   control.dispatchEvent(new app.window.Event('change'));
 };
 
-const edits = [
+const edits: Array<[string, (app: LoadedApp) => unknown]> = [
   ['deleting the last conditional target node', app => app.evaluate(`removeNode('small')`)],
   ['changing the last conditional edge to unconditional', clearCondition],
   ['deleting the last conditional edge', app => app.evaluate(`deleteEdgeById('small-edge','route')`)],
@@ -40,20 +40,20 @@ for (const [name, edit] of edits) {
     const before = app.evaluate(`JSON.stringify({nodes:state.workflow.nodes,edges:state.workflow.edges})`);
     await edit(app);
     assert.equal(app.evaluate(`state.workflow.nodes[0].defaultTarget`), '');
-    const defaultTarget=app.document.querySelector('[data-p="defaultTarget"]');
+    const defaultTarget=app.document.querySelector<HTMLSelectElement>('[data-p="defaultTarget"]');
     if(defaultTarget)assert.equal(defaultTarget.value, '');
-    assert.doesNotMatch(app.document.querySelector('#edges').textContent, /默认/);
+    assert.doesNotMatch(app.document.querySelector('#edges')!.textContent ?? '', /默认/);
 
     assert.equal(app.evaluate(`flowHistory.undo()`), true);
     assert.equal(app.evaluate(`JSON.stringify({nodes:state.workflow.nodes,edges:state.workflow.edges})`), before);
-    assert.equal(app.document.querySelector('[data-p="defaultTarget"]').value, 'large');
+    assert.equal(app.document.querySelector<HTMLSelectElement>('[data-p="defaultTarget"]')!.value, 'large');
     assert.equal(app.evaluate(`flowHistory.redo()`), true);
     assert.equal(app.evaluate(`state.workflow.nodes[0].defaultTarget`), '');
 
-    app.router.put('/api/workflows', call => ({ ...call.body, revision: 1 }));
+    app.router.put('/api/workflows', call => ({ ...(call.body as Record<string, unknown>), revision: 1 }));
     await app.evaluate(`saveWorkflow()`);
-    const request = app.router.calls.find(call => call.path === '/api/workflows' && call.method === 'PUT');
-    assert.equal(request.body.nodes[0].defaultTarget, '');
+    const request = app.router.calls.find(call => call.path === '/api/workflows' && call.method === 'PUT')!;
+    assert.equal((request.body as { nodes: Array<{ defaultTarget?: string }> }).nodes[0].defaultTarget, '');
     assert.equal(app.evaluate(`state.workflowDirty`), false);
   });
 }
@@ -68,16 +68,16 @@ for (const [name, edit] of edits.slice(0, 3)) {
     `);
     await edit(app);
     assert.equal(app.evaluate(`state.workflow.nodes[0].defaultTarget`), 'large');
-    assert.equal(app.document.querySelector('[data-p="defaultTarget"]').value, 'large');
+    assert.equal(app.document.querySelector<HTMLSelectElement>('[data-p="defaultTarget"]')!.value, 'large');
   });
 }
 
 test('choosing the last conditional edge as the default clears the default branch', async (t) => {
   const app = await loadRoutingDesigner(t);
-  const control = app.document.querySelector('[data-p="defaultTarget"]');
+  const control = app.document.querySelector<HTMLSelectElement>('[data-p="defaultTarget"]')!;
   control.value = 'small';
   control.dispatchEvent(new app.window.Event('input'));
   assert.equal(app.evaluate(`state.workflow.edges[0].condition`), undefined);
   assert.equal(app.evaluate(`state.workflow.nodes[0].defaultTarget`), '');
-  assert.equal(app.document.querySelector('[data-p="defaultTarget"]').value, '');
+  assert.equal(app.document.querySelector<HTMLSelectElement>('[data-p="defaultTarget"]')!.value, '');
 });

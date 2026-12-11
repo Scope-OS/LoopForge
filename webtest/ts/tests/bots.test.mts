@@ -18,8 +18,8 @@ test('bot model picker preserves an unavailable saved executor as a disabled opt
     botUI.items=[bot];botOpenEditor(bot);
   `);
   await settle();
-  const executor = app.document.querySelector('#botModelPicker [data-feature-executor]');
-  const model = app.document.querySelector('#botModelPicker [data-feature-model]');
+  const executor = app.document.querySelector<HTMLSelectElement>('#botModelPicker [data-feature-executor]')!;
+  const model = app.document.querySelector<HTMLSelectElement>('#botModelPicker [data-feature-model]')!;
   assert.deepEqual([...executor.options].map(option => [option.value, option.disabled]), [['codex', false], ['codebuddy', true]]);
   assert.equal(executor.value, 'codebuddy');
   assert.equal(model.value, 'cb-flash');
@@ -29,7 +29,7 @@ test('bot model picker preserves an unavailable saved executor as a disabled opt
   executor.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   assert.equal(model.value, 'codex:codex-model');
   assert.equal(model.disabled, false);
-  assert.equal(executor.querySelector('[value=codebuddy]').disabled, true);
+  assert.equal(executor.querySelector<HTMLOptionElement>('[value=codebuddy]')!.disabled, true);
 });
 
 test('bot editor validates, creates, selects a target, sends a test, and renders records', async (t) => {
@@ -40,7 +40,7 @@ test('bot editor validates, creates, selects a target, sends a test, and renders
     botId: 'wx-1', model: 'glm-5.3-flash-ioa', enabled: true, interactionEnabled: false,
     secretConfigured: true, health: 'ready', target: null,
   };
-  app.router.post('/api/notification-bots', (call) => ({ ...bot, ...call.body }));
+  app.router.post('/api/notification-bots', (call) => ({ ...bot, ...(call.body as Record<string, unknown>) }));
   app.router.get('/api/notification-bots/bot-new/sessions', {
     sessions: [
       { id: 'chat-1', name: '研发群', type: 'group', lastMessageTime: 'today' },
@@ -48,9 +48,12 @@ test('bot editor validates, creates, selects a target, sends a test, and renders
     ],
     total: 2,
   });
-  app.router.put('/api/notification-bots/bot-new', (call) => ({
-    ...bot, ...call.body, target: call.body.targetId ? { id: call.body.targetId, name: '研发群', type: 'group' } : null,
-  }));
+  app.router.put('/api/notification-bots/bot-new', (call) => {
+    const body = call.body as Record<string, unknown>;
+    return {
+      ...bot, ...body, target: body.targetId ? { id: body.targetId, name: '研发群', type: 'group' } : null,
+    };
+  });
   app.router.post('/api/notification-bots/bot-new/test', { targetName: '研发群' });
   app.router.post('/api/notification-deliveries/delivery-1/retry', { ok: true });
   app.router.delete('/api/notification-bots/bot-new', { ok: true });
@@ -60,30 +63,31 @@ test('bot editor validates, creates, selects a target, sends a test, and renders
   });
   app.router.get('/api/notification-deliveries', []);
   app.evaluate(`botUI.projectId=state.projectFilter;botUI.items=[];botUI.loading=false;renderBots();botOpenEditor(null)`);
-  const host = () => app.document.querySelector('#botsContent');
-  const form = host().querySelector('#botForm');
-  form.elements.name.value = 'Release Bot';
-  form.elements.botId.value = 'wx-1';
-  form.elements.secret.value = 'secret-value';
+  const host = () => app.document.querySelector('#botsContent')!;
+  const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement;
+  const form = host().querySelector<HTMLFormElement>('#botForm')!;
+  field(form, 'name').value = 'Release Bot';
+  field(form, 'botId').value = 'wx-1';
+  field(form, 'secret').value = 'secret-value';
   form.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  assert.equal(app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots').body.name, 'Release Bot');
+  assert.equal((app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots')!.body as { name?: string }).name, 'Release Bot');
   assert.equal(app.evaluate(`botUI.step`), 2);
 
-  host().querySelector('#botRefreshSessions').click();
+  host().querySelector<HTMLElement>('#botRefreshSessions')!.click();
   await settle(8);
-  assert.match(host().textContent, /研发群/);
-  const target = host().querySelector('input[value="chat-1"]');
+  assert.match(host().textContent ?? '', /研发群/);
+  const target = host().querySelector<HTMLInputElement>('input[value="chat-1"]')!;
   target.checked = true;
   target.dispatchEvent(new app.window.Event('change', { bubbles: true }));
-  host().querySelector('#botSaveTarget').click();
+  host().querySelector<HTMLElement>('#botSaveTarget')!.click();
   await settle(8);
   assert.equal(app.evaluate(`botUI.step`), 3);
-  assert.equal(app.router.calls.find(c => c.method === 'PUT' && c.path.endsWith('/bot-new')).body.targetId, 'chat-1');
-  host().querySelector('#botSendTest').click();
+  assert.equal((app.router.calls.find(c => c.method === 'PUT' && c.path.endsWith('/bot-new'))!.body as { targetId?: string }).targetId, 'chat-1');
+  host().querySelector<HTMLElement>('#botSendTest')!.click();
   await settle(8);
-  assert.match(host().textContent, /测试通知已发送到 研发群/);
+  assert.match(host().textContent ?? '', /测试通知已发送到 研发群/);
 
   app.evaluate(`
     botUI.tab='records';
@@ -93,15 +97,15 @@ test('bot editor validates, creates, selects a target, sends a test, and renders
       lastError:'network down',createdAt:'2026-10-20T10:00:00Z'}];
     renderBots();
   `);
-  assert.match(host().textContent, /发送失败/);
-  assert.match(host().textContent, /network down/);
-  host().querySelector('[data-delivery-retry="delivery-1"]').click();
+  assert.match(host().textContent ?? '', /发送失败/);
+  assert.match(host().textContent ?? '', /network down/);
+  host().querySelector<HTMLElement>('[data-delivery-retry="delivery-1"]')!.click();
   await settle(4);
   assert.equal(app.evaluate(`botUI.deliveries[0].status`), 'pending');
   app.evaluate(`botUI.recordsTab='interactions';botUI.interactionBotId='bot-new';renderBots()`);
   await app.evaluate(`loadBotInteractions()`);
   await settle(4);
-  assert.match(host().textContent, /hello|world/);
+  assert.match(host().textContent ?? '', /hello|world/);
   await app.evaluate(`botDeleteRequest(botUI.items[0],null,botUI.projectId,botUI.revision)`);
   assert.equal(app.evaluate(`botUI.items.length`), 0);
 });
@@ -109,7 +113,14 @@ test('bot editor validates, creates, selects a target, sends a test, and renders
 test('bot pure helpers enforce permissions, filtering, and status labels', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const values = app.evaluate(`({
+  const values = app.evaluate<{
+    filtered: string[];
+    type: string;
+    failed: string;
+    message: string;
+    target: string;
+    allowed: boolean;
+  }>(`({
     filtered:filteredBotSessions([{name:'研发群'},{name:'销售群'}],'研发').map(x=>x.name),
     type:botTypeLabel('group'),
     failed:botStatusLabel('failed'),
@@ -133,47 +144,49 @@ test('feishu bot is created read-only and confirms its enterprise', async (t) =>
     botId: 'cli_app', model: 'glm-5.3-flash-ioa', enabled: true, interactionEnabled: true, writeApproval: 'readonly',
     secretConfigured: true, health: 'ready', configVersion: 1, tenantState: 'awaiting_confirmation',
   };
-  app.router.post('/api/notification-bots', (call) => ({ ...created, ...call.body, secret: undefined }));
+  app.router.post('/api/notification-bots', (call) => ({ ...created, ...(call.body as Record<string, unknown>), secret: undefined }));
   app.router.get('/api/notification-bots/bot-fs/tenant', {
     tenantState: 'awaiting_confirmation', configVersion: 1,
     candidate: { tenantKey: 'tenant-1', receivedAt: '2026-11-18T03:00:00Z', credentialVersion: 1 },
     queried: { tenantKey: 'tenant-1', tenantName: '测试企业' },
   });
-  app.router.post('/api/notification-bots/bot-fs/tenant/confirm', (call) => ({ ...created, configVersion: 2, tenantState: 'locked', tenantKey: call.body.tenantKey, tenantName: '测试企业' }));
+  app.router.post('/api/notification-bots/bot-fs/tenant/confirm', (call) => ({ ...created, configVersion: 2, tenantState: 'locked', tenantKey: (call.body as { tenantKey?: string }).tenantKey, tenantName: '测试企业' }));
   app.router.get('/api/notification-deliveries', []);
   app.evaluate(`botUI.projectId=state.projectFilter;botUI.items=[];botUI.loading=false;renderBots();botOpenEditor(null)`);
-  const host = () => app.document.querySelector('#botsContent');
-  let form = host().querySelector('#botForm');
-  form.elements.channel.value = 'feishu';
-  form.elements.channel.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  const host = () => app.document.querySelector('#botsContent')!;
+  const field = (f: HTMLFormElement, name: string) => f.elements.namedItem(name) as HTMLInputElement;
+  const selectField = (f: HTMLFormElement, name: string) => f.elements.namedItem(name) as HTMLSelectElement;
+  let form = host().querySelector<HTMLFormElement>('#botForm')!;
+  selectField(form, 'channel').value = 'feishu';
+  selectField(form, 'channel').dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
-  form = host().querySelector('#botForm');
-  assert.match(host().textContent, /App ID/);
-  assert.match(host().textContent, /只读查询/);
+  form = host().querySelector<HTMLFormElement>('#botForm')!;
+  assert.match(host().textContent ?? '', /App ID/);
+  assert.match(host().textContent ?? '', /只读查询/);
   // Feishu/DingTalk: read-only or web confirmation, never automatic writes.
-  assert.deepEqual([...form.elements.writeApproval.options].map(o => o.value), ['readonly', 'confirm']);
-  assert.equal(form.elements.writeApproval.value, 'readonly');
-  form.elements.writeApproval.value = 'confirm';
-  assert.equal(host().querySelector('option[value="dingtalk"]').disabled, false);
-  form.elements.name.value = 'Feishu Bot';
-  form.elements.botId.value = 'cli_app';
-  form.elements.secret.value = 'app-secret';
+  assert.deepEqual([...selectField(form, 'writeApproval').options].map(o => o.value), ['readonly', 'confirm']);
+  assert.equal(selectField(form, 'writeApproval').value, 'readonly');
+  selectField(form, 'writeApproval').value = 'confirm';
+  assert.equal(host().querySelector<HTMLOptionElement>('option[value="dingtalk"]')!.disabled, false);
+  field(form, 'name').value = 'Feishu Bot';
+  field(form, 'botId').value = 'cli_app';
+  field(form, 'secret').value = 'app-secret';
   form.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  const post = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots').body;
+  const post = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots')!.body as { channel?: string; writeApproval?: string };
   assert.equal(post.channel, 'feishu');
   assert.equal(post.writeApproval, 'confirm');
   assert.equal(app.evaluate(`botUI.step`), 2);
   await settle(6);
-  assert.match(host().textContent, /tenant-1/);
-  assert.match(host().textContent, /与平台查询一致/);
-  host().querySelector('#botTenantConfirm').click();
+  assert.match(host().textContent ?? '', /tenant-1/);
+  assert.match(host().textContent ?? '', /与平台查询一致/);
+  host().querySelector<HTMLElement>('#botTenantConfirm')!.click();
   await settle(8);
-  const confirm = app.router.calls.find(c => c.path === '/api/notification-bots/bot-fs/tenant/confirm').body;
+  const confirm = app.router.calls.find(c => c.path === '/api/notification-bots/bot-fs/tenant/confirm')!.body as { tenantKey?: string; configVersion?: number };
   assert.equal(confirm.tenantKey, 'tenant-1');
   assert.equal(confirm.configVersion, 1);
-  assert.match(host().textContent, /企业已确认/);
+  assert.match(host().textContent ?? '', /企业已确认/);
 });
 
 test('wecom group webhook is created without a bot ID or members and goes straight to a test', async (t) => {
@@ -184,36 +197,38 @@ test('wecom group webhook is created without a bot ID or members and goes straig
     botId: 'webhook-0011223344556677', model: 'glm-5.3-flash-ioa', enabled: true, interactionEnabled: false, writeApproval: 'readonly',
     secretConfigured: true, health: 'ready', configVersion: 1, target: { id: 'webhook', name: 'Webhook 所在群聊', type: 'group' },
   };
-  app.router.post('/api/notification-bots', (call) => ({ ...created, ...call.body, botId: created.botId, secret: undefined }));
+  app.router.post('/api/notification-bots', (call) => ({ ...created, ...(call.body as Record<string, unknown>), botId: created.botId, secret: undefined }));
   app.router.post('/api/notification-bots/bot-wh/test', { targetName: 'Webhook 所在群聊' });
   app.router.get('/api/notification-deliveries', []);
   app.evaluate(`botUI.projectId=state.projectFilter;botUI.items=[];botUI.loading=false;renderBots();botOpenEditor(null)`);
-  const host = () => app.document.querySelector('#botsContent');
-  let form = host().querySelector('#botForm');
-  form.elements.channel.value = 'wecom_webhook';
-  form.elements.channel.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  const host = () => app.document.querySelector('#botsContent')!;
+  const field = (f: HTMLFormElement, name: string) => f.elements.namedItem(name) as HTMLInputElement;
+  const selectField = (f: HTMLFormElement, name: string) => f.elements.namedItem(name) as HTMLSelectElement;
+  let form = host().querySelector<HTMLFormElement>('#botForm')!;
+  selectField(form, 'channel').value = 'wecom_webhook';
+  selectField(form, 'channel').dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
-  form = host().querySelector('#botForm');
-  assert.equal(form.elements.botId, undefined);
-  assert.equal(form.elements.interactionEnabled, undefined);
-  assert.match(host().textContent, /Webhook 地址/);
-  form.elements.name.value = 'Ops Webhook';
-  form.elements.secret.value = 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=example-webhook-key-0000';
+  form = host().querySelector<HTMLFormElement>('#botForm')!;
+  assert.equal(form.elements.namedItem('botId'), null);
+  assert.equal(form.elements.namedItem('interactionEnabled'), null);
+  assert.match(host().textContent ?? '', /Webhook 地址/);
+  field(form, 'name').value = 'Ops Webhook';
+  field(form, 'secret').value = 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=example-webhook-key-0000';
   form.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  const post = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots').body;
+  const post = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots')!.body as { channel?: string; interactionEnabled?: boolean };
   assert.equal(post.channel, 'wecom_webhook');
   assert.equal(post.interactionEnabled, false);
   assert.equal(app.evaluate(`botUI.step`), 2);
   assert.equal(host().querySelector('#botMentionForm'), null);
-  assert.deepEqual([...host().querySelectorAll('[data-bot-step]')].map(el => el.dataset.botStep), ['1', '2']);
-  assert.match(host().textContent, /发送测试/);
+  assert.deepEqual([...host().querySelectorAll<HTMLElement>('[data-bot-step]')].map(el => el.dataset.botStep), ['1', '2']);
+  assert.match(host().textContent ?? '', /发送测试/);
 
-  host().querySelector('#botSendTest').click();
+  host().querySelector<HTMLElement>('#botSendTest')!.click();
   await settle(8);
   assert.ok(app.router.calls.some(c => c.method === 'POST' && c.path === '/api/notification-bots/bot-wh/test'));
-  assert.match(host().textContent, /测试通知已发送到 Webhook 所在群聊/);
+  assert.match(host().textContent ?? '', /测试通知已发送到 Webhook 所在群聊/);
 });
 
 test('records offer confirm and resend for unknown deliveries', async (t) => {
@@ -231,16 +246,16 @@ test('records offer confirm and resend for unknown deliveries', async (t) => {
   app.evaluate(`botUI.projectId=state.projectFilter;botUI.items=[${JSON.stringify(bot)}];botUI.loading=false;botUI.tab='records';botUI.recordsTab='interactions';botUI.interactionBotId='bot-a';renderBots()`);
   await app.evaluate(`loadBotInteractions()`);
   await settle(4);
-  const host = app.document.querySelector('#botsContent');
-  assert.match(host.textContent, /送达待核对/);
-  assert.match(host.textContent, /会话回复授权已过期/);
+  const host = app.document.querySelector('#botsContent')!;
+  assert.match(host.textContent ?? '', /送达待核对/);
+  assert.match(host.textContent ?? '', /会话回复授权已过期/);
   assert.ok(host.querySelector('[data-interaction-confirm="i-unknown"]'));
   assert.ok(host.querySelector('[data-interaction-resend="i-unknown"]'));
   assert.equal(host.querySelector('[data-interaction-resend="i-expired"]'), null);
-  host.querySelector('[data-interaction-confirm="i-unknown"]').click();
+  host.querySelector<HTMLElement>('[data-interaction-confirm="i-unknown"]')!.click();
   await settle(6);
   const call = app.router.calls.find(c => c.path === '/api/bot-interactions/i-unknown/confirm');
-  assert.ok(call && call.body.actionKey.length >= 16);
+  assert.ok(call && (call.body as { actionKey: string }).actionKey.length >= 16);
 });
 
 test('dingtalk bot requires a CorpId and shows automatic enterprise confirmation', async (t) => {
@@ -251,41 +266,45 @@ test('dingtalk bot requires a CorpId and shows automatic enterprise confirmation
     botId: 'ding-app', model: 'glm-5.3-flash-ioa', enabled: true, interactionEnabled: true, writeApproval: 'readonly',
     secretConfigured: true, health: 'ready', configVersion: 1, tenantState: 'awaiting_confirmation', tenantExpected: 'ding-corp',
   };
-  app.router.post('/api/notification-bots', (call) => ({ ...created, tenantExpected: call.body.tenantKey }));
+  app.router.post('/api/notification-bots', (call) => ({ ...created, tenantExpected: (call.body as { tenantKey?: string }).tenantKey }));
   app.router.get('/api/notification-bots/bot-dt/tenant', { tenantState: 'awaiting_confirmation', configVersion: 1, queried: { tenantKey: '', tenantName: '' } });
   app.router.get('/api/notification-deliveries', []);
   app.evaluate(`botUI.projectId=state.projectFilter;botUI.items=[];botUI.loading=false;renderBots();botOpenEditor(null)`);
-  const host = () => app.document.querySelector('#botsContent');
-  let form = host().querySelector('#botForm');
-  form.elements.channel.value = 'dingtalk';
-  form.elements.channel.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  const host = () => app.document.querySelector('#botsContent')!;
+  const field = (f: HTMLFormElement, name: string) => f.elements.namedItem(name) as HTMLInputElement;
+  const selectField = (f: HTMLFormElement, name: string) => f.elements.namedItem(name) as HTMLSelectElement;
+  let form = host().querySelector<HTMLFormElement>('#botForm')!;
+  selectField(form, 'channel').value = 'dingtalk';
+  selectField(form, 'channel').dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
-  form = host().querySelector('#botForm');
-  assert.match(host().textContent, /Client ID/);
-  assert.ok(form.elements.tenantKey, 'CorpId field');
-  form.elements.name.value = 'DingTalk Bot';
-  form.elements.botId.value = 'ding-app';
-  form.elements.secret.value = 'secret';
+  form = host().querySelector<HTMLFormElement>('#botForm')!;
+  assert.match(host().textContent ?? '', /Client ID/);
+  assert.ok(form.elements.namedItem('tenantKey'), 'CorpId field');
+  field(form, 'name').value = 'DingTalk Bot';
+  field(form, 'botId').value = 'ding-app';
+  field(form, 'secret').value = 'secret';
   form.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(4);
   assert.equal(app.router.calls.filter(c => c.method === 'POST' && c.path === '/api/notification-bots').length, 0, 'saved without CorpId');
-  form = host().querySelector('#botForm');
-  form.elements.tenantKey.value = 'ding-corp';
-  assert.ok(form.elements.cardTemplateId, 'card template field');
-  form.elements.cardTemplateId.value = ' tpl-1.schema ';
+  form = host().querySelector<HTMLFormElement>('#botForm')!;
+  field(form, 'tenantKey').value = 'ding-corp';
+  assert.ok(form.elements.namedItem('cardTemplateId'), 'card template field');
+  field(form, 'cardTemplateId').value = ' tpl-1.schema ';
   form.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  const post = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots').body;
+  const post = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots')!.body as {
+    channel?: string; tenantKey?: string; cardTemplateId?: string; writeApproval?: string;
+  };
   assert.equal(post.channel, 'dingtalk');
   assert.equal(post.tenantKey, 'ding-corp');
   assert.equal(post.cardTemplateId, 'tpl-1.schema');
   assert.equal(post.writeApproval, 'readonly');
   assert.equal(app.evaluate(`botUI.step`), 2);
   await settle(6);
-  assert.match(host().textContent, /ding-corp/);
-  assert.match(host().textContent, /自动确认/);
+  assert.match(host().textContent ?? '', /ding-corp/);
+  assert.match(host().textContent ?? '', /自动确认/);
   assert.equal(host().querySelector('#botTenantConfirm'), null, 'no manual confirm for DingTalk');
 });
 
@@ -307,7 +326,7 @@ test('dingtalk notification recipient is saved after a trial and pending deliver
   let puts = 0;
   app.router.put('/api/notification-bots/bot-dt', (call) => {
     puts++;
-    if (!call.body.pendingTargetAction) return { status: 409, body: { error: '原接收人还有 2 条待发通知，请选择取消或改发到新接收人', code: 'pending_deliveries', pending: 2 } };
+    if (!(call.body as { pendingTargetAction?: string }).pendingTargetAction) return { status: 409, body: { error: '原接收人还有 2 条待发通知，请选择取消或改发到新接收人', code: 'pending_deliveries', pending: 2 } };
     return { ...bot, configVersion: 5, target: { ...member, verifiedAt: '2026-11-19T03:00:00Z' } };
   });
   app.router.post('/api/notification-deliveries/d-unknown/confirm', {});
@@ -315,30 +334,30 @@ test('dingtalk notification recipient is saved after a trial and pending deliver
   await settle(4);
   app.evaluate(`botGoStep(3)`);
   await settle(4);
-  const host = () => app.document.querySelector('#botsContent');
-  assert.match(host().textContent, /通知接收人/);
-  assert.match(host().textContent, /试发成功/);
-  host().querySelector('#botRefreshSessions').click();
+  const host = () => app.document.querySelector('#botsContent')!;
+  assert.match(host().textContent ?? '', /通知接收人/);
+  assert.match(host().textContent ?? '', /试发成功/);
+  host().querySelector<HTMLElement>('#botRefreshSessions')!.click();
   await settle(6);
-  const radio = host().querySelector('input[name="targetId"][value="staff-1"]');
+  const radio = host().querySelector<HTMLInputElement>('input[name="targetId"][value="staff-1"]')!;
   assert.ok(radio, 'bound member listed');
   radio.checked = true;
   radio.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(2);
-  host().querySelector('#botSaveTarget').click();
+  host().querySelector<HTMLElement>('#botSaveTarget')!.click();
   await settle(10);
   const calls = app.router.calls.filter(c => c.method === 'PUT' && c.path === '/api/notification-bots/bot-dt');
   assert.equal(calls.length, 2);
-  assert.equal(calls[0].body.targetId, 'staff-1');
-  assert.equal(calls[0].body.pendingTargetAction, '');
-  assert.equal(calls[1].body.pendingTargetAction, 'migrate');
+  assert.equal((calls[0].body as { targetId?: string }).targetId, 'staff-1');
+  assert.equal((calls[0].body as { pendingTargetAction?: string }).pendingTargetAction, '');
+  assert.equal((calls[1].body as { pendingTargetAction?: string }).pendingTargetAction, 'migrate');
   assert.equal(app.evaluate(`botUI.selected.target.id`), 'staff-1');
-  assert.match(host().textContent, /试发消息已发送到/);
+  assert.match(host().textContent ?? '', /试发消息已发送到/);
   // Records: an unknown delivery can be confirmed as received.
   app.evaluate(`botUI.tab='records';botUI.recordsTab='deliveries';botUI.deliveries=[{id:'d-unknown',botId:'bot-dt',status:'send_unknown',eventType:'failed',targetName:'旧成员',createdAt:'2026-11-19T02:00:00Z'}];renderBots()`);
   await settle(4);
   assert.ok(host().querySelector('[data-delivery-retry="d-unknown"]'), 'resend offered');
-  host().querySelector('[data-delivery-confirm="d-unknown"]').click();
+  host().querySelector<HTMLElement>('[data-delivery-confirm="d-unknown"]')!.click();
   await settle(6);
   assert.ok(app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-deliveries/d-unknown/confirm'));
   assert.equal(puts, 2);
@@ -360,17 +379,17 @@ test('expired dingtalk replies offer a proactive resend only for verified sender
   app.evaluate(`afConfirm=()=>Promise.resolve(true);botUI.projectId=state.projectFilter;botUI.items=[${JSON.stringify(bot)}];botUI.loading=false;botUI.tab='records';botUI.recordsTab='interactions';botUI.interactionBotId='bot-dt';renderBots()`);
   await app.evaluate(`loadBotInteractions()`);
   await settle(4);
-  const host = app.document.querySelector('#botsContent');
+  const host = app.document.querySelector('#botsContent')!;
   assert.ok(host.querySelector('[data-interaction-push-resend="i-ready"]'));
   assert.equal(host.querySelector('[data-interaction-push-resend="i-unverified"]'), null, 'no push resend without a verified target');
   assert.equal(host.querySelector('[data-interaction-resend="i-ready"]'), null, 'webhook resend hidden after expiry');
-  host.querySelector('[data-interaction-push-verify="staff-2"]').click();
+  host.querySelector<HTMLElement>('[data-interaction-push-verify="staff-2"]')!.click();
   await settle(6);
-  assert.equal(app.router.calls.find(c => c.path === '/api/notification-bots/bot-dt/targets/verify').body.targetId, 'staff-2');
-  app.document.querySelector('#botsContent [data-interaction-push-resend="i-ready"]').click();
+  assert.equal((app.router.calls.find(c => c.path === '/api/notification-bots/bot-dt/targets/verify')!.body as { targetId?: string }).targetId, 'staff-2');
+  app.document.querySelector<HTMLElement>('#botsContent [data-interaction-push-resend="i-ready"]')!.click();
   await settle(6);
   const call = app.router.calls.find(c => c.path === '/api/bot-interactions/i-ready/push-resend');
-  assert.ok(call && call.body.actionKey.length >= 16);
+  assert.ok(call && (call.body as { actionKey: string }).actionKey.length >= 16);
 });
 
 test('records hide manual actions for text removed by the retention cleanup', async (t) => {
@@ -387,14 +406,14 @@ test('records hide manual actions for text removed by the retention cleanup', as
   app.evaluate(`botUI.projectId=state.projectFilter;botUI.items=[${JSON.stringify(bot)}];botUI.loading=false;botUI.tab='records';botUI.recordsTab='interactions';botUI.interactionBotId='bot-r';renderBots()`);
   await app.evaluate(`loadBotInteractions()`);
   await settle(4);
-  const host = app.document.querySelector('#botsContent');
-  assert.match(host.textContent, /正文已按保留期清理/);
+  const host = app.document.querySelector('#botsContent')!;
+  assert.match(host.textContent ?? '', /正文已按保留期清理/);
   assert.equal(host.querySelector('[data-interaction-resend="i-purged"]'), null);
   assert.ok(host.querySelector('[data-interaction-resend="i-live"]'));
   app.evaluate(`botUI.recordsTab='deliveries';botUI.deliveries=[{id:'d-purged',botId:'bot-r',status:'failed',eventType:'failed',targetName:'群',contentSource:'purged',createdAt:'2026-01-01T00:00:00Z'}];renderBots()`);
   await settle(4);
   assert.ok(app.document.querySelector('#botsContent [data-delivery-row="d-purged"]'), 'delivery row rendered');
-  assert.match(app.document.querySelector('#botsContent').textContent, /正文已按保留期清理/);
+  assert.match(app.document.querySelector('#botsContent')!.textContent ?? '', /正文已按保留期清理/);
   assert.equal(app.document.querySelector('#botsContent [data-delivery-retry="d-purged"]'), null);
 });
 
@@ -406,20 +425,25 @@ test('new bot form picks an executor and model and submits the concrete model', 
     models: [{ id: 'glm-test', name: 'GLM Test', family: 'glm' }, { id: 'codex:gpt-x', name: 'GPT X', family: 'gpt', engine: 'codex' }],
     engines: [{ id: 'codebuddy', name: 'CodeBuddy', configured: true }, { id: 'codex', name: 'Codex', configured: true }],
   });
-  app.router.post('/api/notification-bots', (call) => ({ id: 'bot-fs2', projectId: 'project-1', ownerId: 'user-1', name: call.body.name, channel: 'feishu', botId: call.body.botId, model: call.body.model, enabled: true, interactionEnabled: true, writeApproval: 'readonly', secretConfigured: true, configVersion: 1, tenantState: 'awaiting_confirmation' }));
+  app.router.post('/api/notification-bots', (call) => {
+    const body = call.body as { name?: string; botId?: string; model?: string };
+    return { id: 'bot-fs2', projectId: 'project-1', ownerId: 'user-1', name: body.name, channel: 'feishu', botId: body.botId, model: body.model, enabled: true, interactionEnabled: true, writeApproval: 'readonly', secretConfigured: true, configVersion: 1, tenantState: 'awaiting_confirmation' };
+  });
   app.router.get('/api/notification-bots/bot-fs2/tenant', { tenantState: 'awaiting_confirmation', configVersion: 1, queried: {} });
   app.router.get('/api/notification-deliveries', []);
   await app.evaluate(`window.AgentFlowAssistantModels.load()`);
   app.evaluate(`botUI.projectId=state.projectFilter;botUI.items=[];botUI.loading=false;renderBots();botOpenEditor(null)`);
   await settle(4);
-  const host = () => app.document.querySelector('#botsContent');
-  let form = host().querySelector('#botForm');
-  form.elements.channel.value = 'feishu';
-  form.elements.channel.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+  const host = () => app.document.querySelector('#botsContent')!;
+  const field = (f: HTMLFormElement, name: string) => f.elements.namedItem(name) as HTMLInputElement;
+  const selectField = (f: HTMLFormElement, name: string) => f.elements.namedItem(name) as HTMLSelectElement;
+  let form = host().querySelector<HTMLFormElement>('#botForm')!;
+  selectField(form, 'channel').value = 'feishu';
+  selectField(form, 'channel').dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
-  assert.match(host().textContent, /执行器与模型/);
-  const executor = () => host().querySelector('#botModelPicker [data-feature-executor]');
-  const model = () => host().querySelector('#botModelPicker [data-feature-model]');
+  assert.match(host().textContent ?? '', /执行器与模型/);
+  const executor = () => host().querySelector<HTMLSelectElement>('#botModelPicker [data-feature-executor]')!;
+  const model = () => host().querySelector<HTMLSelectElement>('#botModelPicker [data-feature-model]')!;
   assert.deepEqual([...executor().options].map(o => o.value), ['codebuddy', 'codex']);
   assert.equal(model().value, 'codebuddy:glm-test', 'the provider default is preselected');
   executor().value = 'codex';
@@ -427,13 +451,13 @@ test('new bot form picks an executor and model and submits the concrete model', 
   await settle(2);
   assert.deepEqual([...model().options].map(o => o.value), ['codex:gpt-x']);
   assert.equal(model().value, 'codex:gpt-x');
-  form = host().querySelector('#botForm');
-  form.elements.name.value = '飞书 Bot';
-  form.elements.botId.value = 'cli_x';
-  form.elements.secret.value = 's';
+  form = host().querySelector<HTMLFormElement>('#botForm')!;
+  field(form, 'name').value = '飞书 Bot';
+  field(form, 'botId').value = 'cli_x';
+  field(form, 'secret').value = 's';
   form.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(8);
-  const post = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots');
-  assert.equal(post.body.model, 'codex:gpt-x');
+  const post = app.router.calls.find(c => c.method === 'POST' && c.path === '/api/notification-bots')!;
+  assert.equal((post.body as { model?: string }).model, 'codex:gpt-x');
 });

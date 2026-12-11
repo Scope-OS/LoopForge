@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
 const now = new Date().toISOString();
 const clusters = Array.from({ length: 12 }, (_, i) => ({
@@ -14,9 +14,9 @@ const routes = [
   { method: 'GET', path: '/api/evolution/findings?projectId=project-1', body: [finding] },
   { method: 'GET', path: '/api/evolution/findings/f/runs?cluster=c-11', body: { complete: true, total: 0, items: [] } },
 ];
-async function open(app) { await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`); await settle(4); }
-function filterTasks(app,key,value) {
-  const filter=app.document.querySelector(`[data-evo-task-filter="${key}"]`);
+async function open(app: LoadedApp) { await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`); await settle(4); }
+function filterTasks(app: LoadedApp, key: string, value: string) {
+  const filter=app.document.querySelector<HTMLSelectElement>(`[data-evo-task-filter="${key}"]`)!;
   filter.value=value;
   filter.dispatchEvent(new app.window.Event('change',{bubbles:true}));
 }
@@ -30,17 +30,17 @@ test('task details have a separate page and returning preserves pagination, filt
     { method: 'GET', path: '/api/evolution/findings?projectId=project-1', body: assets },
     { method: 'GET', path: '/api/evolution/findings/f-11/runs?cluster=c-11', body: { complete: true, total: 0, items: [] } },
   ] }); t.after(app.close);
-  const $ = s => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
   await open(app);
   assert.match($('[data-evo-asset-group="asset:agent:a"] .evo-home-problem').textContent, /Error 0.*Reviewer/s);
   assert.deepEqual([...app.document.querySelectorAll('.evo-workspace-stat h2')].map(el=>el.textContent), ['待处理问题','迭代中','已发布']);
   assert.equal($('[data-evo-list-section="tasks"]').getAttribute('aria-pressed'),'true');
   assert.equal(app.document.querySelectorAll('.evo-home-row').length, 10);
-  assert.equal($('#evoDetailPage'), null);
+  assert.equal(app.document.querySelector('#evoDetailPage'), null);
   assert.ok($('[data-evo-task-search]'));
   assert.equal($('[data-evo-task-filter="sort"]').getAttribute('aria-label'), '改进任务排序');
-  assert.equal($('#evolutionBody [role="tab"]'), null);
-  const trend = app.evaluate('evoOverviewTrend(evoIssueRows())');
+  assert.equal(app.document.querySelector('#evolutionBody [role="tab"]'), null);
+  const trend = app.evaluate<{ points: Array<{ value: number }> }>('evoOverviewTrend(evoIssueRows())');
   assert.equal(trend.points.reduce((sum, p) => sum + p.value, 0), 1);
   $('[data-evo-unified-page="1"]').click();
   assert.equal(app.document.querySelectorAll('.evo-home-row').length, 3);
@@ -48,22 +48,22 @@ test('task details have a separate page and returning preserves pagination, filt
   assert.match(app.window.location.hash, /findings\/f-11\/c-11/);
   assert.ok($('#evolutionBody > #evoDetailPage'));
   assert.equal($('#evoValidationResults .evo-story-empty').textContent,'暂无');
-  assert.equal($('#evoValidationResults table'),null);
-  assert.equal($('#evoWorkspaceTasks'), null);
+  assert.equal(app.document.querySelector('#evoValidationResults table'),null);
+  assert.equal(app.document.querySelector('#evoWorkspaceTasks'), null);
   assert.equal($('#evoPageHead').hidden, true);
   assert.equal($('#evoMetrics').hidden, true);
   $('[data-evo-list-back]').click(); await settle(5);
   assert.equal(app.window.location.hash, '#/evolution');
-  assert.equal($('#evoDetailPage'), null);
+  assert.equal(app.document.querySelector('#evoDetailPage'), null);
   assert.equal($('#evoPageHead').hidden, false);
   assert.equal(app.document.querySelectorAll('.evo-home-row').length, 3);
-  assert.equal(app.document.activeElement.dataset.evoAssetGroup, 'asset:agent:a-11');
+  assert.equal((app.document.activeElement as HTMLElement).dataset.evoAssetGroup, 'asset:agent:a-11');
   assert.equal(app.document.querySelectorAll('.evo-home-tabs button').length, 3);
   filterTasks(app,'sort','recent');
   assert.equal($('.evo-home-row').dataset.evoAssetGroup,'asset:agent:a-11');
   filterTasks(app,'status','active');
   filterTasks(app,'sop','flow-1');
-  const search=$('[data-evo-task-search]');
+  const search=$<HTMLInputElement>('[data-evo-task-search]');
   search.value='delivery flow';
   search.dispatchEvent(new app.window.Event('input',{bubbles:true}));
   assert.equal($('[data-evo-task-search]'),search);
@@ -71,45 +71,45 @@ test('task details have a separate page and returning preserves pagination, filt
   assert.match($('.evo-home-asset').textContent,/LOOP · Delivery Flow/);
   $('.evo-home-row').click(); await settle(4);
   $('[data-evo-list-back]').click(); await settle(5);
-  assert.equal($('[data-evo-task-filter="sort"]').value, 'recent');
-  assert.equal($('[data-evo-task-filter="status"]').value, 'active');
-  assert.equal($('[data-evo-task-filter="sop"]').value, 'flow-1');
-  assert.equal($('[data-evo-task-search]').value,'delivery flow');
+  assert.equal($<HTMLSelectElement>('[data-evo-task-filter="sort"]').value, 'recent');
+  assert.equal($<HTMLSelectElement>('[data-evo-task-filter="status"]').value, 'active');
+  assert.equal($<HTMLSelectElement>('[data-evo-task-filter="sop"]').value, 'flow-1');
+  assert.equal($<HTMLInputElement>('[data-evo-task-search]').value,'delivery flow');
 });
 
 test('refresh does not diagnose and repeated diagnosis is guarded; legacy diagnosis is kept in details', async t => {
   const legacy = { ...finding, triage: null, clusters: [{ id: 'old', label: 'Old failure', count: 2, runs: 2 }] };
   const app = await loadApp({ routes: [...routes, { method: 'GET', path: '/api/evolution/findings?projectId=project-1', body: [legacy] }] }); t.after(app.close);
-  const $ = s => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
   await open(app);
-  assert.equal($('.evo-overview-trend'), null);
+  assert.equal(app.document.querySelector('.evo-overview-trend'), null);
   $('[data-evo-tab="assets"]').click();
   assert.match($('.evo-overview-trend').textContent, /暂无趋势数据/);
-  assert.equal($('.evo-overview-trend > svg'), null);
+  assert.equal(app.document.querySelector('.evo-overview-trend > svg'), null);
   $('[data-evo-list-back]').click(); await settle(4);
   $('#evoRefresh').click(); await settle(4);
   assert.equal(app.router.calls.filter(c => c.method === 'POST' && c.path.endsWith('/diagnose')).length, 0);
-  let resolve;
+  let resolve!: (value: unknown) => void;
   app.router.post('/api/evolution/diagnose', () => new Promise(r => { resolve = r; }));
   $('#evoDiagnose').click(); await settle(2);
   $('#evoDiagnose').click();
   assert.equal(app.router.calls.filter(c => c.method === 'POST' && c.path.endsWith('/diagnose')).length, 1);
-  assert.equal($('#evoDiagnose').disabled, true);
+  assert.equal($<HTMLButtonElement>('#evoDiagnose').disabled, true);
   resolve({ findings: [], runs: 3 }); await settle(5);
-  assert.equal($('#evoDiagnose').disabled, false);
+  assert.equal($<HTMLButtonElement>('#evoDiagnose').disabled, false);
   $('[data-evo-asset-group="asset:agent:a"]').click(); await settle(3);
   assert.match($('#evoFindingTitle').textContent, /Old failure/);
-  $('#evoSourceDetails').open = true;
-  $('#evoDiagnosisDetails').open = true;
+  $<HTMLDetailsElement>('#evoSourceDetails').open = true;
+  $<HTMLDetailsElement>('#evoDiagnosisDetails').open = true;
   assert.match($('#evoDiagnosisDetails').textContent, /旧版诊断/);
 });
 
 test('read errors expose retry without disguising failed requests as empty results', async t => {
   const app = await loadApp({ routes: [...routes, { method: 'GET', path: '/api/evolution/overview?projectId=project-1', status: 503, body: { error: 'temporary failure' } }] }); t.after(app.close);
   await open(app);
-  assert.match(app.document.querySelector('#evolutionBody').textContent, /读取失败.*temporary failure/);
+  assert.match(app.document.querySelector('#evolutionBody')!.textContent ?? '', /读取失败.*temporary failure/);
   app.router.get('/api/evolution/overview?projectId=project-1', overview);
-  app.document.querySelector('[data-evo-reload]').click(); await settle(5);
+  app.document.querySelector<HTMLElement>('[data-evo-reload]')!.click(); await settle(5);
   assert.ok(app.document.querySelector('.evo-home-row'));
 });
 
@@ -127,7 +127,7 @@ test('asset grouping deduplicates proposal appearances and merges findings witho
     { method: 'GET', path: '/api/evolution/proposals/p-history', body: history },
     { method: 'GET', path: '/api/evolution/assets/agent/a/versions', body: { liveHash: 'base', currentVersion: 1 } },
   ] }); t.after(app.close);
-  const $ = s => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
   await open(app);
   assert.equal(app.document.querySelectorAll('[data-evo-asset-group]').length, 2);
   assert.match($('[data-evo-asset-group="asset:agent:a"] .evo-home-summary').textContent, /当前修改/);
@@ -140,20 +140,20 @@ test('asset grouping deduplicates proposal appearances and merges findings witho
   assert.equal($('#evoStorySourceExample').hidden,false);
   assert.match($('#evoStorySourceExample').textContent,/Error 0/);
   $('#evoSourceDetails > summary').click();
-  assert.equal($('#evoSourceDetails').open, true);
+  assert.equal($<HTMLDetailsElement>('#evoSourceDetails').open, true);
   assert.equal(app.document.querySelectorAll('#evoProblemRecords [data-evo-related-finding]').length, 12);
-  assert.equal($('#evoProblemRecords [data-evo-related-finding="f-second"]'), null);
-  assert.equal($('[data-evo-related-finding="f-rule"]'), null);
-  assert.equal($('#evoWorkspaceTasks'), null);
+  assert.equal(app.document.querySelector('#evoProblemRecords [data-evo-related-finding="f-second"]'), null);
+  assert.equal(app.document.querySelector('[data-evo-related-finding="f-rule"]'), null);
+  assert.equal(app.document.querySelector('#evoWorkspaceTasks'), null);
   $('[data-evo-list-back]').click(); await settle(4);
   filterTasks(app,'status','doing');
-  assert.equal($('#evoDetailPage'), null);
+  assert.equal(app.document.querySelector('#evoDetailPage'), null);
   assert.equal(app.document.querySelectorAll('.evo-home-row').length, 0);
   $('[data-evo-list-section="released"]').click();
   $('[data-evo-proposal="p-history"]').click(); await settle(5);
   assert.equal(app.window.location.hash,'#/evolution/proposals/p-history');
   $('[data-evo-list-back]').click(); await settle(4);
-  assert.equal(app.document.activeElement.dataset.evoProposal,'p-history');
+  assert.equal((app.document.activeElement as HTMLElement).dataset.evoProposal,'p-history');
   $('[data-evo-list-section="rolled_back"]').click();
   assert.equal($('.evo-home-row').dataset.evoProposal,'p-rollback');
   assert.equal(app.router.calls.some(c => c.method !== 'GET'), false);
@@ -166,7 +166,7 @@ test('empty home explains explicit diagnosis results without a verification guid
     {method:'GET',path:'/api/evolution/findings?projectId=project-1',body:[]},
     {method:'POST',path:'/api/evolution/diagnose',body:{runs:0,findings:[]}},
   ]}); t.after(app.close);
-  const $ = s => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
   await open(app);
   assert.match($('#evolutionBody').textContent,/暂无改进记录/);
   assert.equal($('.evo-home-columns'),null);
@@ -199,7 +199,7 @@ test('new unqueued feedback is counted as a follow-up without changing the curre
   await open(app);
   assert.equal(app.evaluate('evoFollowupCount(evoUnifiedRows()[0])'),1);
   app.evaluate(`evoOpenQueue('agent','a')`);await settle(2);
-  assert.match(app.document.querySelector('#kbDrawerBody').textContent,/产物缺少 reason 字段/);
+  assert.match(app.document.querySelector('#kbDrawerBody')!.textContent ?? '',/产物缺少 reason 字段/);
   assert.equal(app.router.calls.some(c=>c.method!=='GET'),false);
 });
 
@@ -216,7 +216,7 @@ test('clicking a history cell opens a short summary and restores focus when clos
   };
   const replayRoutes = replays.flatMap((replay, index) => {
     const lines = [`ERROR summary ${index}`, `--- FAIL: Test${index}`];
-    const run = (id, position) => ({
+    const run = (id: string, position: number) => ({
       id, executionContext: { projectId: 'project-1' }, input: JSON.stringify({ lines }),
       nodes: { check: { output: JSON.stringify({ evidence: { line: position, text: lines[position - 1] } }) } },
     });
@@ -232,7 +232,7 @@ test('clicking a history cell opens a short summary and restores focus when clos
     { method: 'GET', path: `/api/evolution/proposals/${proposal.id}`, body: proposal },
   ] });
   t.after(app.close);
-  const $ = selector => app.document.querySelector(selector);
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => app.document.querySelector<T>(selector)!;
   await open(app);
   $('[data-evo-asset-group="asset:agent:a"]').click();
   await settle(7);
@@ -240,7 +240,7 @@ test('clicking a history cell opens a short summary and restores focus when clos
   assert.match($('.evo-detail-track [aria-current="step"]').textContent, /小范围试用[\s\S]+待确认试用/);
   assert.match($('#evoStoryEffects').textContent,/2\/2 条可对比[\s\S]+50%[\s\S]+100%/);
   assert.doesNotMatch($('#evoValidationResults').textContent,/试用|流量/);
-  assert.equal($('#evoRolloutDetails'),null);
+  assert.equal(app.document.querySelector('#evoRolloutDetails'),null);
   assert.doesNotMatch($('#evoDetailBody').textContent,/来源记录与诊断|试用、发布与观察/);
   $('.evo-detail-track [aria-current="step"] button').click();
   await settle(5);
@@ -252,9 +252,9 @@ test('clicking a history cell opens a short summary and restores focus when clos
   $('[data-evo-diff-context]').click();
   const cells = [...$('#evoFullChange .evo-diff-numbered .ctx:last-child').querySelectorAll('.evo-diff-number')];
   assert.deepEqual(cells.map(el => el.textContent), ['3', '4']);
-  assert.equal($('#evoEvidenceDialog').open,false);
+  assert.equal($<HTMLDetailsElement>('#evoEvidenceDialog').open,false);
   assert.equal(app.router.calls.some(call=>call.path.endsWith('/compare')),false);
-  assert.equal($('#evoValidationDetails'),null);
+  assert.equal(app.document.querySelector('#evoValidationDetails'),null);
   assert.equal(app.document.querySelectorAll('[data-evo-story-row]').length,2);
   $('[data-evo-sample-filter="fixed"]').click();
   assert.equal(app.document.querySelectorAll('[data-evo-story-row]').length,1);
@@ -263,25 +263,25 @@ test('clicking a history cell opens a short summary and restores focus when clos
   assert.equal(app.document.querySelectorAll('[data-evo-story-row]').length,2);
   $('[data-evo-story-row="problem"] td:last-child').click();
   await settle(5);
-  assert.equal($('#evoEvidenceDialog').open,true);
-  assert.equal($('#evoEvidenceDetails').open,false);
+  assert.equal($<HTMLDetailsElement>('#evoEvidenceDialog').open,true);
+  assert.equal($<HTMLDetailsElement>('#evoEvidenceDetails').open,false);
   assert.match($('#evoStoryBehavior').textContent,/日志定位从第 1 行移到第 2 行：--- FAIL: Test0/);
   assert.doesNotMatch($('#evoStoryBehavior').textContent,/ERROR summary/);
   $('#evoEvidenceDetails > summary').click();
-  assert.equal($('#evoEvidenceDetails').open,true);
+  assert.equal($<HTMLDetailsElement>('#evoEvidenceDetails').open,true);
   assert.match($('#evoEvidenceBody').textContent,/ERROR summary 0/);
   $('[data-evo-evidence-close]').click();
-  assert.equal($('#evoEvidenceDialog').open,false);
-  assert.equal(app.document.activeElement.dataset.evoStoryReplay,'problem');
+  assert.equal($<HTMLDetailsElement>('#evoEvidenceDialog').open,false);
+  assert.equal((app.document.activeElement as HTMLElement).dataset.evoStoryReplay,'problem');
   $('[data-evo-story-replay="regression"]').click();
   await settle(5);
-  assert.equal($('#evoEvidenceDetails').open,false);
+  assert.equal($<HTMLDetailsElement>('#evoEvidenceDetails').open,false);
   assert.match($('#evoStoryBehavior').textContent,/结构化输出保持一致/);
   assert.doesNotMatch($('#evoEvidenceBody').textContent,/Test0/);
   assert.match($('#evoEvidenceTitle').textContent,/回归样本/);
   assert.match($('.evo-detail-track [aria-current="step"]').textContent,/待确认试用/);
   assert.equal($('[data-evo-story-replay="regression"]').getAttribute('aria-pressed'),'true');
-  assert.equal(app.document.activeElement.dataset.evoEvidenceClose,'');
+  assert.equal((app.document.activeElement as HTMLElement).dataset.evoEvidenceClose,'');
   assert.equal(app.document.querySelectorAll('[data-evo-story-row]').length,2);
   assert.equal(app.router.calls.some(call => call.method !== 'GET'), false);
 });
@@ -296,18 +296,18 @@ test('SOP detection settings save one project switch and the selected model', as
   ] });
   t.after(app.close);
   await open(app);
-  app.document.querySelector('#evoPageHead [data-evo-tab="assets"]').click();
+  app.document.querySelector<HTMLElement>('#evoPageHead [data-evo-tab="assets"]')!.click();
   await settle(6);
-  const form = app.document.querySelector('#evoSOPDetection');
-  const toggle = form.querySelector('[role=switch]');
-  const model = form.querySelector('[data-feature-model]');
-  const save = form.querySelector('[type=submit]');
+  const form = app.document.querySelector('#evoSOPDetection')!;
+  const toggle = form.querySelector<HTMLInputElement>('[role=switch]')!;
+  const model = form.querySelector<HTMLSelectElement>('[data-feature-model]')!;
+  const save = form.querySelector<HTMLButtonElement>('[type=submit]')!;
   assert.equal(form.querySelectorAll('[role=switch]').length, 1);
   assert.equal(toggle.checked, false);
-  assert.equal(model.closest('fieldset').disabled, true);
+  assert.equal(model.closest('fieldset')!.disabled, true);
   assert.equal(save.disabled, true);
   toggle.click();
-  assert.equal(model.closest('fieldset').disabled, false);
+  assert.equal(model.closest('fieldset')!.disabled, false);
   model.value = 'codebuddy:deepseek-v4';
   model.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   assert.equal(save.disabled, false);
@@ -315,5 +315,5 @@ test('SOP detection settings save one project switch and the selected model', as
   await settle(4);
   const call = app.router.calls.find(item => item.method === 'PUT' && item.path === '/api/evolution/sop-detection');
   assert.deepEqual(call?.body, { enabled: true, model: 'codebuddy:deepseek-v4' });
-  assert.equal(form.querySelector('[role=status]').textContent, '已保存');
+  assert.equal(form.querySelector('[role=status]')!.textContent, '已保存');
 });

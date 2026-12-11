@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
 const now = '2026-11-13T08:00:00Z';
 const triage = {
@@ -56,10 +56,10 @@ const versions = {
   ],
 };
 
-function confirmPrompt(app, value = '') {
-  const input = app.document.querySelector('#confirmPromptInput');
+function confirmPrompt(app: LoadedApp, value = '') {
+  const input = app.document.querySelector<HTMLInputElement>('#confirmPromptInput');
   if (input) input.value = value;
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
 }
 
 test('evolution center renders asset list, inspection, proposals, versions, policies and samples', async (t) => {
@@ -81,8 +81,8 @@ test('evolution center renders asset list, inspection, proposals, versions, poli
     { method: 'DELETE', path: '/api/runs/run-9/pin-sample', body: { ok: true } },
   ] });
   t.after(app.close);
-  const $ = (sel) => app.document.querySelector(sel);
-  const call = (method, path) => app.router.calls.find((c) => c.method === method && c.path === path);
+  const $ = <T extends HTMLElement = HTMLElement>(sel: string) => app.document.querySelector<T>(sel)!;
+  const call = (method: string, path: string) => app.router.calls.find((c) => c.method === method && c.path === path);
 
   await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`);
   await settle(4);
@@ -92,18 +92,18 @@ test('evolution center renders asset list, inspection, proposals, versions, poli
   const fixRow = $('[data-evo-asset-group="asset:agent:agent-1"]');
   assert.match(fixRow.textContent, /编译失败 第 # 行/);
   assert.equal(fixRow.querySelector('.evo-ci'), null);
-  assert.equal($('#evoDetailPage'), null);
+  assert.equal(app.document.querySelector('#evoDetailPage'), null);
   assert.ok($('[data-evo-asset-group="asset:agent:agent-2"]'));
   assert.ok($('[data-evo-asset-group="asset:rule:rule-1"]'));
-  const status = $('[data-evo-task-filter="status"]');
-  function filter(value) {
+  const status = $<HTMLSelectElement>('[data-evo-task-filter="status"]');
+  function filter(value: string) {
     status.value=value;
     status.dispatchEvent(new app.window.Event('change',{bubbles:true}));
   }
   filter('doing');
   assert.equal(app.document.querySelectorAll('.evo-home-row').length,0);
   assert.equal(app.router.calls.some(c => c.method !== 'GET'), false);
-  const all = $('[data-evo-task-filter="status"]');
+  const all = $<HTMLSelectElement>('[data-evo-task-filter="status"]');
   all.value='all'; all.dispatchEvent(new app.window.Event('change',{bubbles:true}));
 
   $('[data-evo-asset-group="asset:agent:agent-1"]').click();
@@ -112,9 +112,9 @@ test('evolution center renders asset list, inspection, proposals, versions, poli
   assert.equal(fd.querySelector('[role="dialog"]'), null);
   assert.equal($('#evoPageHead').hidden, true);
   assert.equal(fd.querySelectorAll('.evo-detail-track li').length,6);
-  assert.equal(fd.querySelector('#evoEvidenceDialog').open,false);
-  $('#evoProblemEvidenceDetails').open=true;
-  $('#evoSourceDetails').open=true;
+  assert.equal(fd.querySelector<HTMLDetailsElement>('#evoEvidenceDialog')!.open,false);
+  $<HTMLDetailsElement>('#evoProblemEvidenceDetails').open=true;
+  $<HTMLDetailsElement>('#evoSourceDetails').open=true;
   assert.match(fd.textContent, /编译失败/);
   assert.match(fd.textContent, /98%/);
   assert.match(fd.textContent, /另有 2 次运行用的是旧版本/);
@@ -122,29 +122,29 @@ test('evolution center renders asset list, inspection, proposals, versions, poli
   assert.ok(!$('#kbDrawer').classList.contains('open'));
   assert.ok($('#evoDetailPage [data-evo-propose="evf-1"]').classList.contains('primary'));
   $('[data-evo-list-back]').click(); await settle(4);
-  assert.equal($('#evoDetailPage'), null);
-  assert.equal(app.document.activeElement.dataset.evoAssetGroup, 'asset:agent:agent-1');
+  assert.equal(app.document.querySelector('#evoDetailPage'), null);
+  assert.equal((app.document.activeElement as HTMLElement).dataset.evoAssetGroup, 'asset:agent:agent-1');
   $('[data-evo-asset-group="asset:agent:agent-1"]').click();
   await settle(2);
-  $('#evoProblemEvidenceDetails').open=true;
-  $('#evoSourceDetails').open=true;
-  $('#evoDiagnosisDetails').open = true;
+  $<HTMLDetailsElement>('#evoProblemEvidenceDetails').open=true;
+  $<HTMLDetailsElement>('#evoSourceDetails').open=true;
+  $<HTMLDetailsElement>('#evoDiagnosisDetails').open = true;
   $('[data-evo-snooze="evf-1"]').click();
   await settle(6);
-  assert.deepEqual(call('POST', '/api/evolution/findings/evf-1/snooze').body, { days: 7 });
-  $('#evoProblemEvidenceDetails').open=true;
-  $('#evoSourceDetails').open=true;
-  $('#evoDiagnosisDetails').open = true;
+  assert.deepEqual(call('POST', '/api/evolution/findings/evf-1/snooze')?.body, { days: 7 });
+  $<HTMLDetailsElement>('#evoProblemEvidenceDetails').open=true;
+  $<HTMLDetailsElement>('#evoSourceDetails').open=true;
+  $<HTMLDetailsElement>('#evoDiagnosisDetails').open = true;
   $('[data-evo-dismiss="evf-1"]').click();
   await settle(2);
   confirmPrompt(app, '外部依赖故障');
   await settle(6);
-  assert.deepEqual(call('POST', '/api/evolution/findings/evf-1/dismiss').body, { reason: '外部依赖故障' });
+  assert.deepEqual(call('POST', '/api/evolution/findings/evf-1/dismiss')?.body, { reason: '外部依赖故障' });
 
   $('[data-evo-asset-group="asset:agent:agent-1"]').click();
   $('[data-evo-propose="evf-1"]').click();
   await settle(6);
-  assert.deepEqual(call('POST', '/api/evolution/proposals').body, { projectId: 'project-1', findingId: 'evf-1' });
+  assert.deepEqual(call('POST', '/api/evolution/proposals')?.body, { projectId: 'project-1', findingId: 'evf-1' });
   app.evaluate(`evoCloseFinding();evoDrawerClose()`);
 
   app.router.get('/api/evolution/overview?projectId=project-1', { ...overview, validating: [{ ...validating, assetId: 'agent-4' }] });
@@ -173,7 +173,7 @@ test('evolution center renders asset list, inspection, proposals, versions, poli
   const changedReplay = drawer.querySelectorAll('.evo-replay')[2];
   assert.match(changedReplay.textContent, /给出阻断结论/);
   assert.match(changedReplay.textContent, /沿用原运行的 2 个上游节点/);
-  assert.match(drawer.querySelector('.evo-count-row').textContent, /结论改变 1/);
+  assert.match(drawer.querySelector('.evo-count-row')!.textContent ?? '', /结论改变 1/);
   $('[data-evo-stage="draft"]').click();
   assert.ok(drawer.querySelector('.evo-diff-line.add'), 'candidate lines are highlighted');
   assert.ok(!drawer.innerHTML.includes('<b>Run unit tests</b>'), 'candidate text is escaped');
@@ -181,7 +181,7 @@ test('evolution center renders asset list, inspection, proposals, versions, poli
   await settle(2);
   confirmPrompt(app, '看过了');
   await settle(6);
-  assert.deepEqual(call('POST', '/api/evolution/proposals/evp-1/approve').body, { note: '看过了', force: false });
+  assert.deepEqual(call('POST', '/api/evolution/proposals/evp-1/approve')?.body, { note: '看过了', force: false });
 
   app.evaluate(`evoCloseFinding();evoDrawerClose()`);
   $('#evoDiagnose').click();
@@ -194,7 +194,7 @@ test('evolution center renders asset list, inspection, proposals, versions, poli
   $('[data-evo-level="1"][data-id="agent-1"]').click();
   await settle(6);
   const policy = app.router.calls.find((c) => c.method === 'PUT' && c.path === '/api/evolution/policies/agent/agent-1');
-  assert.deepEqual(policy.body, { level: 1 });
+  assert.deepEqual(policy?.body, { level: 1 });
 
   $('[data-evo-asset="agent"][data-id="agent-1"]').click();
   await settle(4);
@@ -208,7 +208,7 @@ test('evolution center renders asset list, inspection, proposals, versions, poli
   confirmPrompt(app, '');
   await settle(6);
   const rollback = app.router.calls.find((c) => c.method === 'POST' && c.path === '/api/evolution/assets/agent/agent-1/rollback');
-  assert.deepEqual(rollback.body, { version: 1, note: '' });
+  assert.deepEqual(rollback?.body, { version: 1, note: '' });
 
   app.evaluate(`evoCloseFinding();evoDrawerClose()`);
   $('[data-evo-tab="assets"]').click();
@@ -232,24 +232,24 @@ test('issue modal isolates clusters, paginates, escapes text and rejects stale r
     { method: 'GET', path: '/api/evolution/findings/evf-1/runs?cluster=second', body: { items: [{ runId: 'other-run', status: 'reworked', detail: 'Missing e2e' }], complete: true, total: 1 } },
   ] });
   t.after(app.close);
-  const $ = s => app.document.querySelector(s);
-  const event = type => new app.window.Event(type, { bubbles: true });
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
+  const event = (type: string) => new app.window.Event(type, { bubbles: true });
   await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`);
   await settle(4);
   assert.equal(app.document.querySelectorAll('[data-evo-asset-group="asset:agent:agent-1"]').length, 1);
   assert.match($('#evoUnifiedList').textContent, /Compile/);
-  assert.equal($('#evoUnifiedList img'), null);
+  assert.equal(app.document.querySelector('#evoUnifiedList img'), null);
   $('[data-evo-asset-group="asset:agent:agent-1"]').click();
   await settle(4);
-  $('#evoProblemEvidenceDetails').open=true;
-  $('#evoSourceDetails').open=true;
-  $('#evoRunDetails').open = true;
-  assert.equal($('#evoDetailPage img'), null);
-  assert.equal($('#evoFindingRecords script'), null);
+  $<HTMLDetailsElement>('#evoProblemEvidenceDetails').open=true;
+  $<HTMLDetailsElement>('#evoSourceDetails').open=true;
+  $<HTMLDetailsElement>('#evoRunDetails').open = true;
+  assert.equal(app.document.querySelector('#evoDetailPage img'), null);
+  assert.equal(app.document.querySelector('#evoFindingRecords script'), null);
   assert.equal(app.document.querySelectorAll('#evoFindingRecords tbody tr').length, 10);
   $('[data-evo-record-page="1"]').click();
   assert.equal(app.document.querySelectorAll('#evoFindingRecords tbody tr').length, 2);
-  const status = $('[data-evo-record-status]');
+  const status = $<HTMLSelectElement>('[data-evo-record-status]');
   status.value = 'succeeded'; status.dispatchEvent(event('change'));
   assert.equal(app.document.querySelectorAll('#evoFindingRecords tbody tr').length, 1);
   assert.ok($('[data-evo-record-run="run-11"]'));
@@ -257,32 +257,33 @@ test('issue modal isolates clusters, paginates, escapes text and rejects stale r
   assert.match($('#evoFindingRecords').textContent, /没有符合条件/);
   assert.equal(app.document.body.style.overflow, '');
   $('[data-evo-list-back]').click(); await settle(4);
-  assert.equal($('#evoDetailPage'), null);
-  assert.equal(app.document.activeElement.dataset.evoAssetGroup, 'asset:agent:agent-1');
+  assert.equal(app.document.querySelector('#evoDetailPage'), null);
+  assert.equal((app.document.activeElement as HTMLElement).dataset.evoAssetGroup, 'asset:agent:agent-1');
 
-  let resolveFirst;
+  let resolveFirst!: (value: unknown) => void;
   app.router.get('/api/evolution/findings/evf-1/runs?cluster=first', () => new Promise(resolve => { resolveFirst = resolve; }));
   $('[data-evo-asset-group="asset:agent:agent-1"]').click();
   await settle(2);
-  $('#evoProblemEvidenceDetails').open=true;
-  $('#evoSourceDetails').open=true;
+  $<HTMLDetailsElement>('#evoProblemEvidenceDetails').open=true;
+  $<HTMLDetailsElement>('#evoSourceDetails').open=true;
   $('[data-evo-related-finding="evf-1"][data-cluster="second"]').click();
   await settle(3);
   resolveFirst({ items: records, complete: true, total: 12 });
   await settle(3);
   assert.match($('#evoFindingTitle').textContent, /Missing e2e/);
   assert.ok($('[data-evo-record-run="other-run"]'));
-  assert.equal($('[data-evo-record-run="run-0"]'), null, 'late response must not overwrite another cluster');
+  assert.equal(app.document.querySelector('[data-evo-record-run="run-0"]'), null, 'late response must not overwrite another cluster');
   app.evaluate(`showRunDetail=(id)=>{window.__openedRun=id}`);
   $('[data-evo-record-run="other-run"]').click();
-  assert.equal(app.window.__openedRun, 'other-run');
-  assert.equal($('#evoDetailPage'), null);
+  const win = app.window as unknown as { __openedRun?: string; __evoHost?: HTMLElement; __evoReplay?: HTMLElement };
+  assert.equal(win.__openedRun, 'other-run');
+  assert.equal(app.document.querySelector('#evoDetailPage'), null);
   assert.notEqual(app.document.body.style.overflow, 'hidden');
 
   app.evaluate(`switchView('evolution');evoOpenFinding('evf-1','second')`);
   await settle(3);
-  $('#evoProblemEvidenceDetails').open=true;
-  $('#evoSourceDetails').open=true;
+  $<HTMLDetailsElement>('#evoProblemEvidenceDetails').open=true;
+  $<HTMLDetailsElement>('#evoSourceDetails').open=true;
   app.router.get('/api/evolution/findings/evf-1/runs?cluster=second', { status: 500, body: { error: 'temporary failure' } });
   app.evaluate(`evoLoadFindingRuns(evo.modal)`);
   await settle(3);
@@ -295,31 +296,32 @@ test('issue modal isolates clusters, paginates, escapes text and rejects stale r
   app.router.get('/api/evolution/overview?projectId=project-2', { projectId: 'project-2', findings: [], health: [] });
   app.router.get('/api/evolution/findings?projectId=project-2', []);
   await app.evaluate(`state.projectFilter='project-2';renderEvolutionView()`);
-  assert.equal($('#evoDetailPage'), null, 'project change closes modal');
+  assert.equal(app.document.querySelector('#evoDetailPage'), null, 'project change closes modal');
 });
 
 test('evolution center asks for a project and decorates run details', async (t) => {
   const app = await loadApp();
   t.after(app.close);
   await app.evaluate(`state.projectFilter='';renderEvolutionView()`);
-  assert.match(app.document.querySelector('#evolutionBody').textContent, /请先在顶部选择项目/);
+  assert.match(app.document.querySelector('#evolutionBody')!.textContent ?? '', /请先在顶部选择项目/);
 
+  const win = app.window as unknown as { __evoHost?: HTMLElement; __evoReplay?: HTMLElement };
   const host = app.document.createElement('div');
   host.innerHTML = '<div class="run-header-actions"></div><div class="run-header-meta"></div>';
-  app.window.__evoHost = host;
+  win.__evoHost = host;
   app.evaluate(`evoDecorateRunDetail(window.__evoHost,{id:'run-1',status:'failed',executionContext:{projectId:'project-1'}})`);
   assert.ok(host.querySelector('[data-evo-feedback="run-1"]'));
   assert.ok(host.querySelector('[data-evo-pin="run-1"]'));
-  host.querySelector('[data-evo-pin="run-1"]').click();
+  host.querySelector<HTMLElement>('[data-evo-pin="run-1"]')!.click();
   await settle(2);
   confirmPrompt(app, '守住');
   await settle(6);
   const pin = app.router.calls.find((c) => c.method === 'POST' && c.path === '/api/runs/run-1/pin-sample');
-  assert.deepEqual(pin.body, { note: '守住' });
+  assert.deepEqual(pin?.body, { note: '守住' });
 
   const replay = app.document.createElement('div');
   replay.innerHTML = '<div class="run-header-actions"></div><div class="run-header-meta"></div>';
-  app.window.__evoReplay = replay;
+  win.__evoReplay = replay;
   app.evaluate(`evoDecorateRunDetail(window.__evoReplay,{id:'run-2',status:'succeeded',executionContext:{projectId:'project-1',purpose:'evolution_replay'}})`);
   assert.ok(replay.querySelector('.evo-replay-chip'));
   assert.equal(replay.querySelector('[data-evo-pin]'), null);
@@ -339,7 +341,7 @@ test('evolution settings keep shared assets report-only and L3 disabled until de
   t.after(app.close);
   await app.evaluate(`(async()=>{state.projectFilter='project-1';switchView('evolution');await renderEvolutionView();evo.tab='assets';evoRender()})()`);
   await settle(4);
-  const button = (id, level) => app.document.querySelector(`[data-evo-level="${level}"][data-id="${id}"]`);
+  const button = (id: string, level: number) => app.document.querySelector<HTMLButtonElement>(`[data-evo-level="${level}"][data-id="${id}"]`)!;
   assert.equal(button('private', 3).disabled, true);
   assert.equal(button('private', 2).disabled, false);
   assert.equal(button('private', 2).classList.contains('active'), true);

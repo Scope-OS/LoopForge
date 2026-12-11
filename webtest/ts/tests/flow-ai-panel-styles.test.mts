@@ -22,7 +22,7 @@ async function studioStyles() {
 test('every studio animation name has a @keyframes definition', async () => {
   const sheets = await studioStyles();
   const defined = new Set(sheets.flatMap(({ css }) => [...css.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1])));
-  const missing = [];
+  const missing: string[] = [];
   for (const { file, css } of sheets) {
     for (const [, value] of css.matchAll(/animation(?:-name)?\s*:\s*([^;}]+)/g)) {
       for (const token of value.split(/[\s,]+/)) {
@@ -41,7 +41,7 @@ test('AI orchestrator panel stacks header, build status and the embedded chat', 
   for (const id of ['aiOrchestratorReset', 'closeAIOrchestrator', 'aiBuildStatus', 'aiOrchestratorFrame']) {
     assert.match(html, new RegExp(`id="${id}"`), `${id} missing from the panel`);
   }
-  const rule = (selector) => {
+  const rule = (selector: string) => {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const found = [...css.matchAll(new RegExp(`${escaped}\\{([^}]*)\\}`, 'g'))].map((m) => m[1]).join(';');
     assert.ok(found, `no rule for ${selector}`);

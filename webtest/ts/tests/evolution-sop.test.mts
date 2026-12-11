@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
 const now = '2026-11-26T00:30:00Z';
 
-function makeSopSummary(overrides = {}) {
+function makeSopSummary(overrides: Record<string, unknown> = {}) {
   return {
     workflowId: 'wf-bug',
     workflowName: 'Bug 自动修复',
@@ -26,7 +26,7 @@ function makeSopSummary(overrides = {}) {
   };
 }
 
-function makeDetail(overrides = {}) {
+function makeDetail(overrides: Record<string, unknown> = {}) {
   return {
     ...makeSopSummary(),
     versions: [
@@ -97,8 +97,8 @@ function makeDetail(overrides = {}) {
   };
 }
 
-function mockCanvas2D(app) {
-  const ops = [];
+function mockCanvas2D(app: LoadedApp) {
+  const ops: string[] = [];
   const ctx = {
     setTransform() {},
     clearRect() { ops.push('clear'); },
@@ -110,20 +110,20 @@ function mockCanvas2D(app) {
     stroke() { ops.push('stroke'); },
     fill() { ops.push('fill'); },
     fillRect() {},
-    fillText(t) { ops.push(`text:${t}`); },
-    measureText: (t) => ({ width: String(t || '').length * 7 }),
+    fillText(t: unknown) { ops.push(`text:${t}`); },
+    measureText: (t: unknown) => ({ width: String(t || '').length * 7 }),
     save() {},
     restore() {},
     setLineDash() {},
   };
-  app.window.HTMLCanvasElement.prototype.getContext = () => ctx;
+  app.window.HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as typeof app.window.HTMLCanvasElement.prototype.getContext;
   return ops;
 }
 
-function confirmModal(app, promptValue = '') {
-  const input = app.document.querySelector('#confirmPromptInput');
+function confirmModal(app: LoadedApp, promptValue = '') {
+  const input = app.document.querySelector<HTMLInputElement>('#confirmPromptInput');
   if (input) input.value = promptValue;
-  app.document.querySelector('#confirmOkBtn')?.click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')?.click();
 }
 
 test('SOP workbench home: filters, search, preferences priority dialog, polling guard, and settings access', async (t) => {
@@ -159,7 +159,7 @@ test('SOP workbench home: filters, search, preferences priority dialog, polling 
     ],
   });
   t.after(app.close);
-  const $ = s => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
 
   await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`);
   await settle(5);
@@ -176,8 +176,8 @@ test('SOP workbench home: filters, search, preferences priority dialog, polling 
   assert.equal(app.evaluate('evoSOPFormatSec(135)'), '2m 15s');
   assert.equal(app.evaluate('evoSOPMetricValue(null, "score")'), null);
   assert.equal(app.evaluate('evoSOPMetricValue({runs:1}, "unknown")'), null);
-  assert.match(app.evaluate('evoSOPDeltaHTML(10, 10, true)'), /持平/);
-  assert.match(app.evaluate('evoSOPPrefsText(["tokens","tools","duration"])'), /\+1/);
+  assert.match(app.evaluate<string>('evoSOPDeltaHTML(10, 10, true)'), /持平/);
+  assert.match(app.evaluate<string>('evoSOPPrefsText(["tokens","tools","duration"])'), /\+1/);
 
   // Home rows, filters & search
   assert.equal(app.document.querySelectorAll('.evo-sop-row').length, 3);
@@ -186,7 +186,7 @@ test('SOP workbench home: filters, search, preferences priority dialog, polling 
   $('[data-evo-sop-filter="all"]').click();
   assert.equal(app.document.querySelectorAll('.evo-sop-row').length, 3);
 
-  const search = $('[data-evo-sop-search]');
+  const search = $<HTMLInputElement>('[data-evo-sop-search]');
   search.focus();
   assert.equal(app.evaluate('evoPollInteractionPaused()'), true, 'focused search must pause polling redraws');
   search.value = '不存在的关键词';
@@ -202,11 +202,11 @@ test('SOP workbench home: filters, search, preferences priority dialog, polling 
   assert.equal(app.evaluate('evo.composing'), false);
 
   // Toggle switch saves policy
-  const sw = $('[data-evo-sop-toggle="wf-doc"]');
+  const sw = $<HTMLInputElement>('[data-evo-sop-toggle="wf-doc"]');
   sw.checked = true;
   sw.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(5);
-  assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/evolution/sops/wf-doc/policy' && c.body.enabled === true));
+  assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/evolution/sops/wf-doc/policy' && (c.body as { enabled?: boolean } | null)?.enabled === true));
 
   // Toggle switch error path restores UI cleanly
   app.router.put('/api/evolution/sops/wf-doc/policy', { status: 400, body: { error: '模型无效' } });
@@ -217,13 +217,13 @@ test('SOP workbench home: filters, search, preferences priority dialog, polling 
   // Preference priority dialog: open, presets, move, toggle, drag reorder, batch, model, submit
   $('[data-evo-sop-pref-open="wf-bug"]').click();
   await settle(4);
-  const dlg = $('#evoSopPrefDialog');
+  const dlg = $<HTMLDialogElement>('#evoSopPrefDialog');
   assert.equal(dlg.open, true);
   assert.equal(app.evaluate('evoPollInteractionPaused()'), true, 'open preference dialog must pause polling');
 
   // Move tools up to P1
   $('[data-evo-sop-pref-move="up"][data-pref-key="tools"]').click();
-  assert.deepEqual(Array.from(app.evaluate('evoSOPState.prefTarget.preferences')), ['tools', 'tokens']);
+  assert.deepEqual(Array.from(app.evaluate<string[]>('evoSOPState.prefTarget.preferences')), ['tools', 'tokens']);
 
   // Drag reorder back (tokens before tools)
   const fromRow = $('#evoSopPrefOptions [data-pref-key="tokens"]');
@@ -233,10 +233,10 @@ test('SOP workbench home: filters, search, preferences priority dialog, polling 
   toRow.dispatchEvent(new app.window.Event('dragleave', { bubbles: true }));
   toRow.dispatchEvent(new app.window.Event('drop', { bubbles: true, cancelable: true }));
   fromRow.dispatchEvent(new app.window.Event('dragend', { bubbles: true }));
-  assert.deepEqual(Array.from(app.evaluate('evoSOPState.prefTarget.preferences')), ['tokens', 'tools']);
+  assert.deepEqual(Array.from(app.evaluate<string[]>('evoSOPState.prefTarget.preferences')), ['tokens', 'tools']);
 
   // Uncheck all -> submit blocked with warn toast
-  for (let cb = $('#evoSopPrefOptions input[type="checkbox"]:checked'); cb; cb = $('#evoSopPrefOptions input[type="checkbox"]:checked')) {
+  for (let cb = app.document.querySelector<HTMLInputElement>('#evoSopPrefOptions input[type="checkbox"]:checked'); cb; cb = app.document.querySelector<HTMLInputElement>('#evoSopPrefOptions input[type="checkbox"]:checked')) {
     cb.checked = false;
     cb.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   }
@@ -247,16 +247,17 @@ test('SOP workbench home: filters, search, preferences priority dialog, polling 
   // Apply preset, pick batch preset & custom input, toggle model mode to default, and save
   $('[data-evo-sop-pref-preset="quality"]').click();
   $('[data-evo-sop-preset="20"]').click();
-  $('#evoSopBatchCustom').value = '20';
+  $<HTMLInputElement>('#evoSopBatchCustom').value = '20';
   $('#evoSopBatchCustom').dispatchEvent(new app.window.Event('input', { bubbles: true }));
   $('[data-evo-sop-model-mode="default"]').click();
   $('#evoSopPrefForm').dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(5);
   assert.equal(dlg.open, false);
   const savedPut = app.router.calls.find(c => c.method === 'PUT' && c.path === '/api/evolution/sops/wf-bug/policy');
-  assert.deepEqual(savedPut?.body?.preferences, ['clean', 'tokens']);
-  assert.equal(savedPut?.body?.batchSize, 20);
-  assert.equal(savedPut?.body?.model, '');
+  const savedBody = savedPut?.body as { preferences?: string[]; batchSize?: number; model?: string } | undefined;
+  assert.deepEqual(savedBody?.preferences, ['clean', 'tokens']);
+  assert.equal(savedBody?.batchSize, 20);
+  assert.equal(savedBody?.model, '');
 
   // Open & close via close button
   $('[data-evo-sop-pref-open="wf-bug"]').click();
@@ -270,7 +271,7 @@ test('SOP workbench home: filters, search, preferences priority dialog, polling 
   $('#evoPageHead [data-evo-tab="assets"]').click();
   await settle(4);
   assert.ok($('.evo-settings-title'));
-  assert.equal($('#evoSOPDetection'), null);
+  assert.equal(app.document.querySelector('#evoSOPDetection'), null);
   await app.evaluate(`evo.overview.sopDetection={enabled:true,model:'codex:gpt-5'};evoRender()`);
   assert.ok($('#evoSOPDetection'));
   $('[data-evo-list-back]').click();
@@ -305,7 +306,7 @@ test('SOP workbench detail: canvas trend, versions rollback labels, gray publish
   });
   t.after(app.close);
   const ops = mockCanvas2D(app);
-  const $ = s => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
 
   await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`);
   await settle(5);
@@ -360,7 +361,7 @@ test('SOP workbench detail: canvas trend, versions rollback labels, gray publish
   }));
   await app.evaluate('evoSOPLoadDetail(evoSOPState.view)');
   await settle(4);
-  assert.equal($('[data-evo-sop-publish="evp-gray"]').disabled, true);
+  assert.equal($<HTMLButtonElement>('[data-evo-sop-publish="evp-gray"]').disabled, true);
 
   // Verify optimize pending (passed) -> start gray action
   app.router.get('/api/evolution/sops/wf-bug?projectId=project-1', makeDetail({
@@ -373,17 +374,20 @@ test('SOP workbench detail: canvas trend, versions rollback labels, gray publish
   await settle(2);
   confirmModal(app);
   await settle(5);
-  assert.ok(app.router.calls.some(c => c.method === 'POST' && c.path === '/api/evolution/proposals/evp-opt/approve' && c.body?.mode === 'canary'));
+  assert.ok(app.router.calls.some(c => c.method === 'POST' && c.path === '/api/evolution/proposals/evp-opt/approve' && (c.body as { mode?: string } | null)?.mode === 'canary'));
 
   // Verify drafting, validating, reflect-refine rounds, sleeping + wake, pending-unpassed, monitor-failed, monitor-ready, monitor-waiting, paused, and empty data callouts
   app.router.post('/api/evolution/sops/wf-bug/wake', () => ({ workflowId: 'wf-bug', enabled: true, consecutiveNoGain: 0, sleepStage: 0 }));
-  app.router.put('/api/evolution/budget', ({ body }) => ({
-    dailyTokenLimit: body.dailyTokenLimit,
-    monthlyTokenLimit: body.monthlyTokenLimit,
-    dailyUsedTokens: 12000,
-    monthlyUsedTokens: 45000,
-    exceeded: false,
-  }));
+  app.router.put('/api/evolution/budget', ({ body }) => {
+    const budget = (body ?? {}) as { dailyTokenLimit?: number; monthlyTokenLimit?: number };
+    return {
+      dailyTokenLimit: budget.dailyTokenLimit,
+      monthlyTokenLimit: budget.monthlyTokenLimit,
+      dailyUsedTokens: 12000,
+      monthlyUsedTokens: 45000,
+      exceeded: false,
+    };
+  });
   const variants = [
     { enabled: false, stage: 'monitor', activeProposal: null },
     { stage: 'sleeping', activeProposal: null, consecutiveNoGain: 3, sleepStage: 1, sleepingUntil: '2026-11-28T00:00:00Z', sleepReason: '连续 3 次优化未产生有效收益，已自动休眠 1 天' },
@@ -451,19 +455,22 @@ test('SOP workbench detail: canvas trend, versions rollback labels, gray publish
   // Back to list and test project budget dialog save
   $('[data-evo-sop-back]').click();
   await settle(4);
-  assert.equal($('#evoSopDetailPage'), null);
+  assert.equal(app.document.querySelector('#evoSopDetailPage'), null);
   $('[data-evo-budget-open]').click();
   assert.match($('#evoBudgetDailyUsed').textContent, /今日已用 0$/);
   // Budgets are plain token counts: values between the old 10k/100k steps must pass browser validation.
-  $('#evoBudgetDaily').value = '25000';
-  $('#evoBudgetMonthly').value = '150000';
-  assert.equal($('#evoBudgetDaily').validity.stepMismatch, false, 'daily budget 25000 must not be blocked by step validation');
-  assert.equal($('#evoBudgetMonthly').validity.stepMismatch, false, 'monthly budget 150000 must not be blocked by step validation');
-  assert.equal($('#evoBudgetForm').checkValidity(), true);
+  $<HTMLInputElement>('#evoBudgetDaily').value = '25000';
+  $<HTMLInputElement>('#evoBudgetMonthly').value = '150000';
+  assert.equal($<HTMLInputElement>('#evoBudgetDaily').validity.stepMismatch, false, 'daily budget 25000 must not be blocked by step validation');
+  assert.equal($<HTMLInputElement>('#evoBudgetMonthly').validity.stepMismatch, false, 'monthly budget 150000 must not be blocked by step validation');
+  assert.equal($<HTMLFormElement>('#evoBudgetForm').checkValidity(), true);
   app.router.put('/api/evolution/budget?projectId=project-1', () => ({ dailyTokenLimit: 25000, monthlyTokenLimit: 150000, dailyUsedTokens: 0, monthlyUsedTokens: 0 }));
   $('#evoBudgetForm').dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(4);
-  assert.ok(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/evolution/budget' && c.body?.dailyTokenLimit === 25000 && c.body?.monthlyTokenLimit === 150000));
+  assert.ok(app.router.calls.some(c => {
+    const b = c.body as { dailyTokenLimit?: number; monthlyTokenLimit?: number } | null;
+    return c.method === 'PUT' && c.path === '/api/evolution/budget' && b?.dailyTokenLimit === 25000 && b?.monthlyTokenLimit === 150000;
+  }));
   // Nothing used yet reads 0, not the "no data" dash.
   const budgetButton = $('[data-evo-budget-open]');
   assert.equal(budgetButton.textContent, '日预算 0/25.0k');
@@ -521,7 +528,7 @@ test('evolution SOP: three-layer scorer trace, semantic judge, auto-release guar
   });
   t.after(app.close);
   mockCanvas2D(app);
-  const $ = (s) => app.document.querySelector(s);
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.document.querySelector<T>(s)!;
 
   await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`);
   await settle(5);
@@ -552,7 +559,7 @@ test('evolution SOP: three-layer scorer trace, semantic judge, auto-release guar
   assert.ok($('#evoSopAssertDialog'));
 
   // Empty prompt shows validation error.
-  $('#evoSopAssertPrompt').value = '';
+  $<HTMLInputElement>('#evoSopAssertPrompt').value = '';
   $('[data-evo-sop-assert-gen]').click();
   await settle(2);
   assert.equal($('#evoSopAssertError').hidden, false);
@@ -589,7 +596,7 @@ test('evolution SOP: three-layer scorer trace, semantic judge, auto-release guar
   // Enter that commits an IME candidate (pinyin) must not send the half-typed sentence.
   const generateCalls = () => app.router.calls.filter(c => c.method === 'POST' && c.path === '/api/evolution/sops/wf-bug/assertions/generate').length;
   const before = generateCalls();
-  $('#evoSopAssertPrompt').value = '必须生成';
+  $<HTMLInputElement>('#evoSopAssertPrompt').value = '必须生成';
   $('#evoSopAssertPrompt').dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
   $('#evoSopAssertPrompt').dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }));
   await settle(4);
@@ -597,7 +604,7 @@ test('evolution SOP: three-layer scorer trace, semantic judge, auto-release guar
 
   // Enter key triggers generation; empty candidates & error response both surface errors cleanly.
   app.router.post('/api/evolution/sops/wf-bug/assertions/generate', () => ({ source: 'rule', candidates: [] }));
-  $('#evoSopAssertPrompt').value = '任意一句';
+  $<HTMLInputElement>('#evoSopAssertPrompt').value = '任意一句';
   $('#evoSopAssertPrompt').dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   await settle(4);
   assert.match($('#evoSopAssertError').textContent, /未生成可用规则/);

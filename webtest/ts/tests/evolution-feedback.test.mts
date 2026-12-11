@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {loadApp,settle} from '../lib/load-app.mjs';
+import {loadApp,settle, type LoadedApp} from '../lib/load-app.mjs';
 
-function attachRun(app){
+function attachRun(app: LoadedApp){
   const host=app.document.createElement('div');
   host.innerHTML='<div class="run-header-actions"></div><div class="run-header-meta"></div>';
-  app.document.body.appendChild(host);app.window.__feedbackHost=host;
+  app.document.body.appendChild(host);(app.window as unknown as { __feedbackHost: HTMLElement }).__feedbackHost=host;
   app.evaluate(`state.projectFilter='project-1';state.selectedRunNode='code';evoDecorateRunDetail(window.__feedbackHost,{id:'feedback-run',status:'succeeded',executionContext:{projectId:'project-1'}})`);
   return host;
 }
-function submit(app,text){
-  app.document.querySelector('#confirmPromptMultiline').value=text;
-  app.document.querySelector('#confirmOkBtn').click();
+function submit(app: LoadedApp,text: string){
+  app.document.querySelector<HTMLTextAreaElement>('#confirmPromptMultiline')!.value=text;
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
 }
 
 test('feedback keeps its selected node and links to its actual problem without a separate check',async t=>{
@@ -24,33 +24,33 @@ test('feedback keeps its selected node and links to its actual problem without a
     {method:'GET',path:'/api/evolution/findings/feedback-finding/runs?cluster=feedback-cluster',body:{items:[],complete:true,total:0}},
   ]});t.after(app.close);
   const host=attachRun(app);
-  host.querySelector('[data-evo-feedback]').click();await settle(2);
+  host.querySelector<HTMLElement>('[data-evo-feedback]')!.click();await settle(2);
   app.evaluate(`state.selectedRunNode='different-node'`);
   submit(app,detail);await settle(5);
-  const request=app.router.calls.find(c=>c.path==='/api/runs/feedback-run/feedback');
+  const request=app.router.calls.find(c=>c.path==='/api/runs/feedback-run/feedback')!;
   assert.deepEqual(request.body,{nodeId:'code',detail});
-  assert.match(host.querySelector('.evo-feedback-result').textContent,/已加入RSI工作台/);
-  host.querySelector('.evo-feedback-result button').click();await settle(8);
+  assert.match(host.querySelector('.evo-feedback-result')!.textContent??'',/已加入RSI工作台/);
+  host.querySelector<HTMLElement>('.evo-feedback-result button')!.click();await settle(8);
   assert.equal(app.window.location.hash,'#/evolution/findings/feedback-finding/feedback-cluster');
-  assert.match(app.document.querySelector('#evoFindingTitle').textContent,/缺少 reason/);
-  app.document.querySelector('[data-evo-source-example="user_feedback"]').click();
-  assert.match(app.document.querySelector('#evoStorySourceExample').textContent,/缺少 reason/);
+  assert.match(app.document.querySelector('#evoFindingTitle')!.textContent??'',/缺少 reason/);
+  app.document.querySelector<HTMLElement>('[data-evo-source-example="user_feedback"]')!.click();
+  assert.match(app.document.querySelector('#evoStorySourceExample')!.textContent??'',/缺少 reason/);
   assert.equal(app.router.calls.filter(c=>c.path==='/api/evolution/diagnose').length,0,'opening the saved feedback is a read-only action');
 });
 
 test('recorded-only feedback explains why instead of promising a generated problem',async t=>{
   const app=await loadApp({routes:[{method:'POST',path:'/api/runs/feedback-run/feedback',body:{projectId:'project-1',message:'反馈已保存。该节点未绑定已保存角色。<img src=x>'}}]});t.after(app.close);
   const host=attachRun(app);
-  host.querySelector('[data-evo-feedback]').click();await settle(2);submit(app,'实际输出不符合预期');await settle(5);
-  const result=host.querySelector('.evo-feedback-result');
-  assert.match(result.textContent,/未绑定已保存角色/);
+  host.querySelector<HTMLElement>('[data-evo-feedback]')!.click();await settle(2);submit(app,'实际输出不符合预期');await settle(5);
+  const result=host.querySelector('.evo-feedback-result')!;
+  assert.match(result.textContent??'',/未绑定已保存角色/);
   assert.equal(result.querySelector('img'),null);
   assert.equal(result.querySelector('button'),null);
 });
 
 test('queued findings explain why dismiss is disabled until the queue entry is removed', async (t) => {
   const app = await loadApp(); t.after(app.close);
-  const result = app.evaluate(`(() => {
+  const result = app.evaluate<[boolean, string, boolean]>(`(() => {
     const f={id:'queued-finding',status:'open',assetKind:'agent',assetId:'writer',sampleRunIds:[]};
     const row={f,title:'Finding',key:'queued-finding',c:{count:1,runs:1},runs:[]};
     evo.overview={queue:[{findingId:f.id,status:'queued'}],findings:[f],proposals:[]};
@@ -68,7 +68,7 @@ test('English mode renders the run detail feedback and pin controls in English',
   const app = await loadApp({ lang: 'en' }); t.after(app.close);
   const isEn = app.evaluate(`document.documentElement.dataset.lang==='en' && window.lfT('中文','English')==='English'`);
   assert.equal(isEn, true, 'the app must boot in English mode for this test');
-  const labels = app.evaluate(`(() => {
+  const labels = app.evaluate<{ buttons: Array<{ label: string; title: string }>; chip: { label?: string; title?: string } }>(`(() => {
     const host=document.createElement('div');
     host.innerHTML='<div class="run-header-actions"></div><div class="run-header-meta"></div>';
     evoDecorateRunDetail(host,{id:'i18n-run',status:'succeeded',executionContext:{projectId:'project-1'}});
@@ -84,8 +84,8 @@ test('English mode renders the run detail feedback and pin controls in English',
   }
   assert.match(labels.buttons[0].label, /Report an issue/);
   assert.match(labels.buttons[1].label, /Pin as regression sample/);
-  assert.doesNotMatch(labels.chip.label, HAN);
-  assert.doesNotMatch(labels.chip.title, HAN);
+  assert.doesNotMatch(labels.chip.label ?? '', HAN);
+  assert.doesNotMatch(labels.chip.title ?? '', HAN);
 });
 
 test('English mode unpins a regression sample with an English toast', async (t) => {
@@ -104,7 +104,7 @@ test('English mode unpins a regression sample with an English toast', async (t) 
     btn.click();
   `);
   await settle(6);
-  const toasts = app.evaluate(`(()=>{window.toast=window.__origToast;return window.__unpinToasts})()`);
+  const toasts = app.evaluate<string[]>(`(()=>{window.toast=window.__origToast;return window.__unpinToasts})()`);
   assert.equal(toasts.length, 1);
   assert.equal(toasts[0], 'Sample removed');
 });
@@ -128,7 +128,7 @@ test('English mode localizes the server reasons when pinning a regression sample
     host.querySelector('[data-evo-pin]').click();
   `);
   await settle(8);
-  const toasts = app.evaluate('window.__pinToasts');
+  const toasts = app.evaluate<string[]>('window.__pinToasts');
   assert.equal(toasts.length, 1);
   assert.match(toasts[0], /Only successful business runs .* can be pinned as regression samples/);
   assert.doesNotMatch(toasts[0], /[\u3400-\u9fff]/);

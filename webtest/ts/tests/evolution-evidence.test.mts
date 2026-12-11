@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
 const now = new Date().toISOString();
 const finding = { id: 'f-evidence', projectId: 'project-1', assetKind: 'agent', assetId: 'reviewer', assetName: '评审角色', status: 'proposed', proposalId: 'p-evidence', summary: '缺少端到端验证', triage: { verdict: 'fix', score: 2.6, probWorse: .96, rate: .4, baselineRate: .1 }, clusters: [{ id: 'e2e', label: '上线前漏测', kind: 'node_failed', count: 5, runs: 3, lastSeenAt: now }] };
@@ -27,22 +27,23 @@ const routes = [
   { method: 'GET', path: '/api/runs/source-2', body: { ...source, id: 'source-2' } },
   { method: 'GET', path: '/api/runs/candidate-2', body: { ...candidate, id: 'candidate-2' } },
 ];
-async function open(app) { await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`); await settle(4); }
-async function detail(app) {
-  await open(app); app.document.querySelector('[data-evo-asset-group]').click(); await settle(6);
+async function open(app: LoadedApp) { await app.evaluate(`state.projectFilter='project-1';switchView('evolution');renderEvolutionView()`); await settle(4); }
+async function detail(app: LoadedApp) {
+  await open(app); app.document.querySelector<HTMLElement>('[data-evo-asset-group]')!.click(); await settle(6);
 }
-const $ = (app, s) => app.document.querySelector(s);
-function issueRecords(app) {
-  for (const id of ['evoProblemEvidenceDetails','evoSourceDetails','evoRunDetails']) $(app, '#'+id).open=true;
+function $<T extends HTMLElement = HTMLElement>(app: LoadedApp, s: string): T { return app.document.querySelector<T>(s)!; }
+function text(app: LoadedApp, s: string): string { return app.document.querySelector(s)?.textContent ?? ''; }
+function issueRecords(app: LoadedApp) {
+  for (const id of ['evoProblemEvidenceDetails','evoSourceDetails','evoRunDetails']) $<HTMLDetailsElement>(app, '#'+id).open=true;
 }
-function evidence(app,type,id) {
-  if ($(app, '#evoEvidenceDialog').open) $(app, '[data-evo-evidence-close]').click();
+function evidence(app: LoadedApp,type: string,id: string) {
+  if ($<HTMLDetailsElement>(app, '#evoEvidenceDialog').open) $(app, '[data-evo-evidence-close]').click();
   if (type==='run') issueRecords(app);
   $(app, `[data-evo-${type==='run'?'evidence-run':'story-replay'}="${id}"]`).click();
-  $(app, '#evoEvidenceDetails').open=true;
+  $<HTMLDetailsElement>(app, '#evoEvidenceDetails').open=true;
 }
-function selectNode(app,id) {
-  const select = $(app, '[data-evo-evidence-node]');
+function selectNode(app: LoadedApp,id: string) {
+  const select = $<HTMLSelectElement>(app, '[data-evo-evidence-node]');
   select.value=id;
   select.dispatchEvent(new app.window.Event('change',{bubbles:true}));
 }
@@ -179,12 +180,12 @@ test('historical zero and reworked scores are preserved and missing baselines ar
   await detail(app);
   for (const [score,label] of [[0,'失败'],[1,'返工后成功'],[2,'一次成功'],[null,'未记录'],[undefined,'未记录']]) {
     const r = { ...replay, sourceScore: score };
-    const html = await app.evaluate(`evoReplayJudgmentHTML(${JSON.stringify(r)}, {})`);
+    const html = await app.evaluate<string>(`evoReplayJudgmentHTML(${JSON.stringify(r)}, {})`);
     const el = app.document.createElement('div'); el.innerHTML = html;
     assert.match(el.textContent, new RegExp('验证时整次运行：'+label+' → 一次成功'));
     assert.match(el.textContent, /仅表示这条历史样本的运行评分改善/);
   }
-  const summary = await app.evaluate(`evoValidationSummary({summary:{total:1,finished:1,fixed:1,verdict:'通过：修好 1 条'}})`);
+  const summary = await app.evaluate<string>(`evoValidationSummary({summary:{total:1,finished:1,fixed:1,verdict:'通过：修好 1 条'}})`);
   assert.match(summary, /已修复 1 条/);
   assert.doesNotMatch(summary, /修好/);
 });
@@ -238,7 +239,7 @@ test('replay sides use execution context rather than matching workflow snapshots
 test('late comparison does not replace a newly selected sample or trigger output reads', async t => {
   const app = await loadApp({ routes }); t.after(app.close);
   await detail(app);
-  let resolve;
+  let resolve!: (value: unknown) => void;
   app.router.get(path, () => new Promise(r => { resolve = r; }));
   evidence(app, 'replay', 'rp-fixed'); await settle(2);
   evidence(app, 'run', 'other-run'); await settle(4);
@@ -250,7 +251,7 @@ test('late comparison does not replace a newly selected sample or trigger output
 test('late run output is discarded after changing project and cache is not shared', async t => {
   const app = await loadApp({ routes }); t.after(app.close);
   await detail(app);
-  let resolve;
+  let resolve!: (value: unknown) => void;
   app.router.get('/api/runs/other-run', () => new Promise(r => { resolve = r; }));
   evidence(app, 'run', 'other-run'); await settle(2);
   app.router.get('/api/evolution/overview?projectId=project-2', { projectId: 'project-2', pending: [], health: [] });
@@ -277,27 +278,27 @@ test('recommended review action opens a real regressed sample without publishing
 test('refresh preserves unconfirmed trial inputs and expanded diagnostics', async t => {
   const app = await loadApp({ routes }); t.after(app.close);
   await detail(app);
-  $(app, '#evoDiagnosisDetails').open = true;
+  $<HTMLDetailsElement>(app, '#evoDiagnosisDetails').open = true;
   $(app, '#evoDetailActions [data-evo-canary]').click();
-  $(app, '#evoCanaryPercent').value = '25';
-  $(app, '#evoCanaryMinRuns').value = '20';
+  $<HTMLInputElement>(app, '#evoCanaryPercent').value = '25';
+  $<HTMLInputElement>(app, '#evoCanaryMinRuns').value = '20';
   $(app, '#evoCanaryMinRuns').focus();
   await app.evaluate(`evoLoadDetailProposal(evo.modal)`); await settle(5);
-  assert.equal($(app, '#evoDetailCanary').open, true);
-  assert.equal($(app, '#evoCanaryPercent').value, '25');
-  assert.equal($(app, '#evoCanaryMinRuns').value, '20');
-  assert.equal(app.document.activeElement.id, 'evoCanaryMinRuns');
-  assert.equal($(app, '#evoDiagnosisDetails').open, true);
+  assert.equal($<HTMLDetailsElement>(app, '#evoDetailCanary').open, true);
+  assert.equal($<HTMLInputElement>(app, '#evoCanaryPercent').value, '25');
+  assert.equal($<HTMLInputElement>(app, '#evoCanaryMinRuns').value, '20');
+  assert.equal(app.document.activeElement?.id, 'evoCanaryMinRuns');
+  assert.equal($<HTMLDetailsElement>(app, '#evoDiagnosisDetails').open, true);
 });
 
 test('detail renders cases without loading run evidence until selected', async t => {
   const app = await loadApp({ routes }); t.after(app.close);
   await detail(app);
-  assert.equal($(app, '#evoEvidenceDialog').open,false);
+  assert.equal($<HTMLDetailsElement>(app, '#evoEvidenceDialog').open,false);
   assert.equal(app.document.querySelectorAll('[data-evo-story-row]').length,4);
   assert.equal(app.router.calls.some(c => c.path.startsWith('/api/runs/')||c.path.endsWith('/compare')),false);
   evidence(app,'replay','rp-regressed'); await settle(5);
-  assert.equal($(app, '#evoEvidenceDialog').open,true);
+  assert.equal($<HTMLDetailsElement>(app, '#evoEvidenceDialog').open,true);
   assert.equal($(app, '[data-evo-story-replay="rp-regressed"]').getAttribute('aria-pressed'),'true');
   assert.ok(app.router.calls.some(c=>c.path==='/api/runs/candidate-2'));
   assert.equal(app.router.calls.some(c => c.method !== 'GET'), false);
@@ -311,7 +312,7 @@ test('a single replay stays visible when problem evidence is opened and refreshe
   assert.match($(app, '.evo-output-pair section:last-child').textContent,/新输出/);
   evidence(app,'run','other-run'); await settle(4);
   await app.evaluate('evoLoadDetailProposal(evo.modal)'); await settle(5);
-  assert.equal($(app, '#evoEvidenceDialog').open,true);
+  assert.equal($<HTMLDetailsElement>(app, '#evoEvidenceDialog').open,true);
   assert.match($(app, '#evoEvidenceBody').textContent,/第二条报错/);
   assert.equal(app.document.querySelectorAll('[data-evo-story-row]').length,1);
 });
@@ -324,16 +325,16 @@ test('detail shows the true diff, six steps and one primary action', async t => 
   const title = $(app, '#evoFindingTitle');
   assert.match(title.textContent, /上线前漏测/);
   assert.ok(title.compareDocumentPosition($(app, '#evoStoryEffects')) & app.window.Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.equal($(app, '#evoProblemOverview'), null);
+  assert.equal(app.document.querySelector('#evoProblemOverview'), null);
   assert.ok($(app, '#evoValidationResults').compareDocumentPosition($(app, '#evoProblemEvidenceDetails')) & app.window.Node.DOCUMENT_POSITION_FOLLOWING);
   const ids = [...app.document.querySelectorAll('#evoDetailPage [id]')].map(el => el.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.match($(app, '#evoLinkedChange .evo-diff-preview-line.add').textContent,/检查关键路径 e2e/);
   assert.equal(app.document.querySelectorAll('.evo-detail-track li').length,6);
-  assert.equal($(app, '#evoEvidenceDialog').open,false);
-  assert.equal($(app, '#evoProblemEvidenceDetails').open,false);
+  assert.equal($<HTMLDetailsElement>(app, '#evoEvidenceDialog').open,false);
+  assert.equal($<HTMLDetailsElement>(app, '#evoProblemEvidenceDetails').open,false);
   assert.equal(app.document.querySelectorAll('#evoDetailActions .kb-btn.primary').length,1);
-  assert.equal($(app, '#evoDetailCanary').open,false);
+  assert.equal($<HTMLDetailsElement>(app, '#evoDetailCanary').open,false);
   assert.equal(app.router.calls.some(c => c.method !== 'GET'), false);
 });
 
@@ -352,10 +353,10 @@ test('release advice shows the saved evaluation and uses the current rollout and
   assert.match($(app, '#evoReleaseAdvice').textContent, /继续试用/);
   assert.match($(app, '.evo-release-score').textContent, /64.*90.*\+26/s);
   assert.match($(app, '#evoStoryRelease').textContent, /通过线 75 分/);
-  assert.equal($(app, '#evoReleaseEvalDetails').open, false);
-  $(app, '#evoReleaseEvalDetails').open = true;
+  assert.equal($<HTMLDetailsElement>(app, '#evoReleaseEvalDetails').open, false);
+  $<HTMLDetailsElement>(app, '#evoReleaseEvalDetails').open = true;
   assert.match($(app, '#evoReleaseEvalDetails tbody tr').textContent, /工具浪费.*20%.*60.*92/s);
-  assert.equal($(app, '#evoDetailActions [data-evo-approve]').disabled, true);
+  assert.equal($<HTMLButtonElement>(app, '#evoDetailActions [data-evo-approve]').disabled, true);
   assert.ok($(app, '.evo-story-layout .evo-story-main #evoValidationResults'));
   assert.ok($(app, '.evo-story-layout .evo-story-rail #evoStoryRelease'));
   assert.doesNotMatch($(app, '#evoDetailPage').textContent, /当前状态|试用摘要/);
@@ -364,17 +365,17 @@ test('release advice shows the saved evaluation and uses the current rollout and
   app.router.get(proposalPath, passed);
   await app.evaluate('evoLoadDetailProposal(evo.modal)'); await settle(4);
   assert.match($(app, '#evoReleaseAdvice').textContent, /建议发布/);
-  assert.equal($(app, '#evoDetailActions [data-evo-approve]').disabled, false);
-  assert.equal($(app, '#evoReleaseEvalDetails').open, true);
+  assert.equal($<HTMLButtonElement>(app, '#evoDetailActions [data-evo-approve]').disabled, false);
+  assert.equal($<HTMLDetailsElement>(app, '#evoReleaseEvalDetails').open, true);
 
   app.router.get(proposalPath, { ...passed, releaseEvaluation: { ...releaseEvaluation, scores: undefined } });
   await app.evaluate('evoLoadDetailProposal(evo.modal)'); await settle(4);
   assert.match($(app, '#evoStoryRelease').textContent, /暂无可对比评分/);
-  assert.equal($(app, '.evo-release-score'), null);
+  assert.equal(app.document.querySelector('.evo-release-score'), null);
   app.router.get('/api/evolution/assets/agent/reviewer/versions', { currentVersion: 2, liveHash: 'changed', drifted: true });
   await app.evaluate('evoLoadDetailProposal(evo.modal)'); await settle(4);
   assert.match($(app, '#evoReleaseAdvice').textContent, /暂不发布.*线上正文已变化/s);
-  assert.equal($(app, '#evoDetailActions [data-evo-approve]').disabled, true);
+  assert.equal($<HTMLButtonElement>(app, '#evoDetailActions [data-evo-approve]').disabled, true);
   $(app, '#evoStoryRelease [data-evo-run-eval]').click(); await settle(5);
   assert.equal(app.window.location.hash, '#/runs/source-1');
   assert.equal($(app, '[data-run-pane="eval"]').hidden, false);
@@ -383,7 +384,7 @@ test('release advice shows the saved evaluation and uses the current rollout and
 
 test('incomplete validation, trial and release are labeled with their own progress', async t => {
   const app = await loadApp({ routes }); t.after(app.close);
-  const cases = [
+  const cases: Array<[Record<string, unknown>, string, RegExp]> = [
     [{ status:'validating', summary:{total:4,finished:2} }, 'replay', /回放验证/],
     [{ status:'drafting' }, 'draft', /生成修改/],
     [{ status:'canary',canary:{status:'passed'} }, 'release', /待确认发布/],
@@ -391,9 +392,9 @@ test('incomplete validation, trial and release are labeled with their own progre
     [{ status:'rolled_back' }, 'watch', /已回滚/],
   ];
   for (const [state,key,expected] of cases) {
-    const html = await app.evaluate(`evoDetailTrackHTML(${JSON.stringify({...proposal,...state})})`);
+    const html = await app.evaluate<string>(`evoDetailTrackHTML(${JSON.stringify({...proposal,...state})})`);
     const el = app.document.createElement('div'); el.innerHTML=html;
-    assert.match(el.querySelector('[aria-current="step"]').textContent,expected,key);
+    assert.match(el.querySelector('[aria-current="step"]')!.textContent ?? '',expected,key);
   }
   assert.equal(app.router.calls.some(c => c.method !== 'GET'), false);
 });
@@ -402,10 +403,10 @@ test('a replay button opens its dialog and returns focus without starting a muta
   const app = await loadApp({ routes }); t.after(app.close);
   await detail(app);
   $(app, '[data-evo-story-replay="rp-fixed"]').focus();
-  app.document.activeElement.click(); await settle(5);
+  (app.document.activeElement as HTMLElement).click(); await settle(5);
   assert.equal(app.document.activeElement, $(app, '[data-evo-evidence-close]'));
-  app.document.activeElement.click();
-  assert.equal(app.document.activeElement.dataset.evoStoryReplay,'rp-fixed');
+  (app.document.activeElement as HTMLElement).click();
+  assert.equal((app.document.activeElement as HTMLElement).dataset.evoStoryReplay,'rp-fixed');
   assert.equal(app.router.calls.some(c => c.method !== 'GET'), false);
 });
 
@@ -448,10 +449,10 @@ test('refresh keeps the selected replay and raw record disclosure open', async t
   await detail(app);
   evidence(app,'replay','rp-fixed'); await settle(5);
   await app.evaluate('evoLoadDetailProposal(evo.modal)'); await settle(5);
-  assert.equal($(app, '#evoEvidenceDialog').open,true);
-  assert.equal($(app, '#evoEvidenceDetails').open,true);
+  assert.equal($<HTMLDetailsElement>(app, '#evoEvidenceDialog').open,true);
+  assert.equal($<HTMLDetailsElement>(app, '#evoEvidenceDetails').open,true);
   assert.match($(app, '#evoEvidenceBody').textContent,/新输出/);
   $(app, '[data-evo-evidence-close]').click();
-  assert.equal(app.document.activeElement.dataset.evoStoryReplay,'rp-fixed');
+  assert.equal((app.document.activeElement as HTMLElement).dataset.evoStoryReplay,'rp-fixed');
   assert.equal(app.router.calls.some(c => c.method !== 'GET'), false);
 });

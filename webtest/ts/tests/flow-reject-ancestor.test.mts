@@ -6,7 +6,16 @@ import { loadApp } from '../lib/load-app.mjs';
 test('the failure route only offers and accepts upstream nodes', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`(() => {
+  const result = app.evaluate<{
+    options: string[];
+    down: boolean;
+    self: boolean;
+    loose: boolean;
+    up: boolean;
+    connectDown: { ok: boolean; why: string };
+    diag: string[];
+    stale: { disabled: boolean; text: string } | null;
+  }>(`(() => {
     switchView('flow');
     state.workflow={id:'reject-flow',projectId:'project-1',name:'打回',status:'draft',version:1,sandboxProfileId:'sandbox-1',
       nodes:[
@@ -35,6 +44,6 @@ test('the failure route only offers and accepts upstream nodes', async (t) => {
   assert.equal(result.connectDown.ok, false);
   assert.match(result.connectDown.why, /上游/);
   assert.ok(result.diag.some(d => /上游/.test(d)), 'the structure check reports a downstream target');
-  assert.equal(result.stale.disabled, true, 'an old downstream target shows but cannot be picked again');
-  assert.match(result.stale.text, /不在上游/);
+  assert.equal(result.stale!.disabled, true, 'an old downstream target shows but cannot be picked again');
+  assert.match(result.stale!.text, /不在上游/);
 });

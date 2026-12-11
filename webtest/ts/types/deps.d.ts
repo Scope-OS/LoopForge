@@ -18,6 +18,7 @@ declare module 'jsdom' {
     DOMMatrixReadOnly: new (...args: unknown[]) => { m41: number; m42: number };
     HTMLDialogElement?: typeof HTMLDialogElement;
     Event: typeof Event;
+    File: typeof globalThis.File;
     EventTarget: { new(): EventTarget; prototype: EventTarget };
     URL: typeof URL;
     MessageEvent: typeof MessageEvent;
@@ -28,6 +29,8 @@ declare module 'jsdom' {
     PopStateEvent: typeof PopStateEvent;
     HashChangeEvent: typeof HashChangeEvent;
     HTMLElement: typeof HTMLElement;
+    HTMLCanvasElement: typeof HTMLCanvasElement;
+    Node: typeof Node;
     isSecureContext: boolean;
     close(): void;
   }

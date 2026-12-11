@@ -5,24 +5,24 @@ import { loadApp, settle } from '../lib/load-app.mjs';
 test('sharing names the team catalog and offers a direct revoke action', async t => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
-  let workflow = { id: 'share-test', name: 'Launch SOP', projectId: 'project-1', nodes: [], edges: [] };
+  let workflow: Record<string, unknown> = { id: 'share-test', name: 'Launch SOP', projectId: 'project-1', nodes: [], edges: [] };
   app.router.get('/api/workflows/share-test', () => workflow);
-  app.router.put('/api/workflows', call => workflow = call.body);
+  app.router.put('/api/workflows', call => workflow = call.body as Record<string, unknown>);
   app.evaluate(`state.projectFilter='project-1';state.data.workflows=[${JSON.stringify(workflow)}];renderSOPCatalog()`);
 
   const sharing = app.evaluate(`toggleShare('workflow','share-test')`);
   await settle(3);
-  assert.match(app.document.querySelector('#confirmMessage').textContent, /other projects.*Team shared/i);
-  app.document.querySelector('#confirmOkBtn').click();
+  assert.match(app.document.querySelector('#confirmMessage')!.textContent ?? '', /other projects.*Team shared/i);
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await sharing;
   assert.equal(workflow.shared, true);
   assert.ok(app.document.querySelector('[data-revoke-sop-share="share-test"]'));
-  const receipt = app.document.querySelector('.toast-item:last-child');
-  assert.match(receipt.textContent, /Launch SOP.*Team shared/);
-  receipt.querySelector('.toast-item-action').click();
+  const receipt = app.document.querySelector('.toast-item:last-child')!;
+  assert.match(receipt.textContent ?? '', /Launch SOP.*Team shared/);
+  receipt.querySelector<HTMLElement>('.toast-item-action')!.click();
   await settle(3);
-  assert.match(app.document.querySelector('#confirmTitle').textContent, /Unshare LOOP/);
-  app.document.querySelector('#confirmOkBtn').click();
+  assert.match(app.document.querySelector('#confirmTitle')!.textContent ?? '', /Unshare LOOP/);
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await settle(4);
   assert.equal(workflow.shared, false);
   assert.equal(app.document.querySelector('[data-revoke-sop-share="share-test"]'), null);
@@ -33,21 +33,21 @@ test('a shared read-only workflow offers to copy into the selected project in th
   t.after(app.close);
   const source = { id: 'foreign-copy', name: 'Release SOP', projectId: 'other', status: 'published',
     shared: true, revision: 1, nodes: [], edges: [] };
-  app.router.post('/api/workflows/foreign-copy/clone', call => ({ ...source, ...call.body, id: 'project-copy', shared: false, status: 'draft' }));
+  app.router.post('/api/workflows/foreign-copy/clone', call => ({ ...source, ...(call.body as Record<string, unknown>), id: 'project-copy', shared: false, status: 'draft' }));
   app.evaluate(`state.projectFilter='project-1';state.data.projects=[{id:'project-1',name:'Team Alpha'}];
     state.workflow=${JSON.stringify(source)};state.data.workflows=[state.workflow];renderFlowHeader()`);
-  const copy = app.document.querySelector('#flowCopyToProject');
+  const copy = app.document.querySelector<HTMLElement>('#flowCopyToProject')!;
   assert.equal(copy.hidden, false);
-  assert.match(copy.textContent, /Copy to this project and edit/);
-  assert.equal(app.document.querySelector('#publishWorkflow').hidden, true);
+  assert.match(copy.textContent ?? '', /Copy to this project and edit/);
+  assert.equal(app.document.querySelector<HTMLElement>('#publishWorkflow')!.hidden, true);
   copy.click();
-  assert.match(app.document.querySelector('#confirmMessage').textContent, /Team Alpha/);
-  app.document.querySelector('#confirmOkBtn').click();
+  assert.match(app.document.querySelector('#confirmMessage')!.textContent ?? '', /Team Alpha/);
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await settle(2);
-  app.document.querySelector('#confirmOkBtn').click();
+  app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();
   await settle(6);
-  const request = app.router.calls.find(call => call.path === '/api/workflows/foreign-copy/clone');
-  assert.equal(request.body.projectId, 'project-1');
+  const request = app.router.calls.find(call => call.path === '/api/workflows/foreign-copy/clone')!;
+  assert.equal((request.body as { projectId?: string }).projectId, 'project-1');
   assert.equal(app.evaluate('state.workflow.id'), 'project-copy');
   assert.equal(copy.hidden, true);
 });
@@ -56,7 +56,7 @@ test('draft configuration locates its gate and the AI drawer fits the workflow a
   const app = await loadApp();
   t.after(app.close);
   app.router.post('/api/runs/preflight', call => ({
-    workflowId: call.body.workflowId, responsibleUser: 'Test owner', repositories: [],
+    workflowId: (call.body as { workflowId?: string }).workflowId, responsibleUser: 'Test owner', repositories: [],
   }));
   app.evaluate(`
     switchView('flow');
@@ -74,16 +74,16 @@ test('draft configuration locates its gate and the AI drawer fits the workflow a
     setFlowView('check');
   `);
   await settle(6);
-  const request = app.router.calls.find(call => call.method === 'POST' && call.path === '/api/runs/preflight');
-  assert.equal(request.body.draft.nodes[1].name, 'Review');
+  const request = app.router.calls.find(call => call.method === 'POST' && call.path === '/api/runs/preflight')!;
+  assert.equal((request.body as { draft: { nodes: Array<{ name: string }> } }).draft.nodes[1].name, 'Review');
   assert.equal(app.router.calls.some(call => call.method === 'PUT' && call.path === '/api/workflows'), false);
-  const gate = app.document.querySelector('[data-check-node="gate"]');
-  assert.match(gate.closest('.flow-check-item').textContent, /上游连接Plan.*确认后继续Deliver/s);
+  const gate = app.document.querySelector<HTMLElement>('[data-check-node="gate"]')!;
+  assert.match(gate.closest('.flow-check-item')!.textContent ?? '', /上游连接Plan.*确认后继续Deliver/s);
   gate.click();
   await settle(6);
   assert.equal(app.evaluate('state.selectedNode'), 'gate');
   assert.ok(app.evaluate('flowViewport.zoom >= .7'));
-  assert.match(app.document.querySelector('#properties .flow-gate-connections').textContent, /Plan.*Deliver/s);
+  assert.match(app.document.querySelector('#properties .flow-gate-connections')!.textContent ?? '', /Plan.*Deliver/s);
 
   app.evaluate(`
     Object.defineProperty($('#aiOrchestrator'),'offsetWidth',{value:368});
@@ -128,7 +128,7 @@ test('flow designer adds, duplicates, connects, rejects, renames, arranges, and 
     arrange();setFlowView('check');setFlowView('canvas');
     startNodeRename('plan');
   `);
-  const rename = app.document.querySelector('.fd-rename');
+  const rename = app.document.querySelector<HTMLInputElement>('.fd-rename')!;
   // Enter that commits a pinyin candidate must keep the rename open with the half-typed text.
   rename.value = '需求 xq';
   rename.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
@@ -140,7 +140,7 @@ test('flow designer adds, duplicates, connects, rejects, renames, arranges, and 
   app.evaluate(`openNodeDrawer('gate');closeNodeDrawer();removeNode(${JSON.stringify(copyId)})`);
   await settle(6);
   assert.equal(app.evaluate(`state.workflow.nodes.find(n=>n.id==='plan').name`), 'Plan updated');
-  assert.ok(app.evaluate(`flowDiagnostics().length`) > 2);
+  assert.ok(app.evaluate<number>(`flowDiagnostics().length`) > 2);
 });
 
 test('flow node metadata, properties, artifact editors, menus, and edge deletion are interactive', async (t) => {
@@ -161,12 +161,12 @@ test('flow node metadata, properties, artifact editors, menus, and edge deletion
       sandboxProfileId:state.data.sandboxes[0]?.id||'local'};
     state.selectedNode='agent-node';renderCanvas();renderProperties();
   `);
-  const menuButton = app.document.querySelector('[data-id="agent-node"] [data-node-menu]');
+  const menuButton = app.document.querySelector<HTMLElement>('[data-id="agent-node"] [data-node-menu]');
   app.evaluate('setAIOrchestratorOpen(true)');
   menuButton?.click();
-  app.document.querySelector('#flowNodeMenu [data-a="edit"]')?.click();
-  assert.equal(app.document.querySelector('#aiOrchestrator').hidden, true);
-  assert.equal(app.document.querySelector('#openBoundAgent').getAttribute('href'), '#/agents/agent-1');
+  app.document.querySelector<HTMLElement>('#flowNodeMenu [data-a="edit"]')?.click();
+  assert.equal(app.document.querySelector<HTMLElement>('#aiOrchestrator')!.hidden, true);
+  assert.equal(app.document.querySelector('#openBoundAgent')!.getAttribute('href'), '#/agents/agent-1');
   app.evaluate(`
     nodeMeta(state.workflow.nodes[0]);nodeMeta(state.workflow.nodes[1]);nodeMeta(state.workflow.nodes[2]);
     artifactRowsHTML(state.workflow.nodes[0]);
@@ -178,7 +178,7 @@ test('flow node metadata, properties, artifact editors, menus, and edge deletion
   await settle(4);
   assert.equal(app.evaluate(`state.workflow.edges.length`), 0);
   assert.equal(app.evaluate(`state.workflow.nodes[0].rejectTo`), '');
-  assert.match(app.document.querySelector('#properties').textContent, /Agent|角色|节点/);
+  assert.match(app.document.querySelector('#properties')!.textContent ?? '', /Agent|角色|节点/);
 });
 
 test('approval nodes expose join rules for a real merge without conditional edge configuration', async (t) => {
@@ -196,7 +196,7 @@ test('approval nodes expose join rules for a real merge without conditional edge
       sandboxProfileId:state.data.sandboxes[0]?.id||'local'};
     state.selectedNode='gate';renderCanvas();renderProperties();
   `);
-  assert.equal(app.document.querySelector('#properties').textContent.includes('分支与汇合'), true);
+  assert.equal((app.document.querySelector('#properties')!.textContent ?? '').includes('分支与汇合'), true);
   assert.ok(app.document.querySelector('#properties [data-p="joinRule"]'));
   assert.equal(app.document.querySelector('[data-route-edge]'), null);
 });
