@@ -3,18 +3,22 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
+import { JSDOM, type JSDOMWindow } from 'jsdom';
 import { WEB_ROOT, loadApp, settle } from '../lib/load-app.mjs';
+
+interface EnglishWindow extends JSDOMWindow {
+  lfTranslate: (zh: string) => string;
+}
 
 const HAN = /[㐀-鿿「」，。：（）、；！？]/;
 
 // A page in English mode: i18n.js rewrites the Chinese copy with i18n-en.js.
-async function englishPage() {
+async function englishPage(): Promise<EnglishWindow> {
   const dom = new JSDOM('<html data-lang="en"><body></body></html>', { runScripts: 'outside-only', url: 'http://127.0.0.1/' });
   for (const file of ['i18n-en.js', 'i18n.js']) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file }).runInContext(dom.getInternalVMContext());
   }
-  return dom.window;
+  return dom.window as unknown as EnglishWindow;
 }
 
 // Copy the LOOP designer, Runs list and Requirements list render in Chinese.
@@ -88,9 +92,9 @@ test('the palette search empty state keeps the query as typed', async (t) => {
     state.workflowDirty=false;renderCanvas();renderProperties();flowPalette.bind();flowPalette.render();
   `);
   const doc = app.document;
-  const empty = doc.getElementById('flowPaletteEmpty');
+  const empty = doc.getElementById('flowPaletteEmpty')!;
   assert.ok(empty.hasAttribute('data-i18n-data'), 'the query in the empty state is user text');
-  const search = doc.getElementById('flowPaletteQ');
+  const search = doc.getElementById('flowPaletteQ') as HTMLInputElement;
   search.value = '代码审查';
   search.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   assert.equal(empty.hidden, false);
@@ -100,7 +104,7 @@ test('the palette search empty state keeps the query as typed', async (t) => {
 test('a role gate without commands reads "Human approval" in the check order', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
-  const html = app.evaluate(`(() => {
+  const html = app.evaluate<string>(`(() => {
     const agent = {...clone(state.data.agents[0]), id: 'gate-role', verification: [{id: 'g1', name: 'Sign-off', commands: []}]};
     state.data.agents.push(agent);
     return nodeGatePane({id: 'n1', name: 'Plan', type: 'agent', agentId: 'gate-role', artifactOutputs: []});
@@ -132,25 +136,25 @@ test('the LOOP wizard localizes built-in sandbox labels and keeps project copy i
   `);
   assert.notEqual(window.lfTranslate(name), name);
   assert.notEqual(window.lfTranslate(description), description);
-  const wizard = app.document.querySelector('#sopCreateModal');
+  const wizard = app.document.querySelector('#sopCreateModal')!;
   window.document.body.innerHTML = wizard.outerHTML;
   await settle();
-  const card = (id) => window.document.querySelector(`input[value="${id}"]`).closest('.template-choice');
-  assert.equal(card('generic-backend-delivery').querySelector('p').textContent, starterDescription);
-  assert.equal(card('project-template').querySelector('b').textContent, name);
-  assert.equal(card('project-template').querySelector('p').textContent, description);
-  assert.equal(card('project-template').querySelector('small').textContent, 'Recommended · 1 step');
-  const option = (id) => window.document.querySelector(`#sopCreateSandbox option[value="${id}"]`).textContent;
+  const card = (id: string) => window.document.querySelector(`input[value="${id}"]`)!.closest('.template-choice')!;
+  assert.equal(card('generic-backend-delivery').querySelector('p')!.textContent, starterDescription);
+  assert.equal(card('project-template').querySelector('b')!.textContent, name);
+  assert.equal(card('project-template').querySelector('p')!.textContent, description);
+  assert.equal(card('project-template').querySelector('small')!.textContent, 'Recommended · 1 step');
+  const option = (id: string) => window.document.querySelector(`#sopCreateSandbox option[value="${id}"]`)!.textContent;
   assert.equal(option('generic-docker'), 'Docker sandbox · Shared');
   assert.equal(option('project-sandbox'), 'Docker 验证');
 
   app.evaluate(`document.querySelector('#sopTemplateChoices input[value="project-template"]').click(); setSOPWizardStep(3)`);
-  const summary = window.document.querySelector('#sopCreateSummary');
-  summary.innerHTML = wizard.querySelector('#sopCreateSummary').innerHTML;
+  const summary = window.document.querySelector('#sopCreateSummary')!;
+  summary.innerHTML = wizard.querySelector('#sopCreateSummary')!.innerHTML;
   await settle();
   const [loopName, , source, sandbox] = summary.querySelectorAll('b');
   assert.equal(loopName.textContent, '交付 · AI 验证');
   assert.equal(source.textContent, `Based on “${name}”`);
   assert.equal(sandbox.textContent, 'Docker sandbox');
-  assert.equal(summary.lastElementChild.querySelector('b').textContent, '1 step · 0 dependencies');
+  assert.equal(summary.lastElementChild!.querySelector('b')!.textContent, '1 step · 0 dependencies');
 });

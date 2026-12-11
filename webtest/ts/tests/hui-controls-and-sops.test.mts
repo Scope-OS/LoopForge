@@ -2,11 +2,48 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadApp, settle } from '../lib/load-app.mjs';
 
+interface HuiFileLike { name: string; size?: number; type?: string }
+interface HuiUploadControl {
+  zone: HTMLElement;
+  take(files: HuiFileLike[]): boolean;
+}
+interface HuiDateControl {
+  trigger: HTMLElement;
+  panel: HTMLElement;
+  isOpen(): boolean;
+  open(): void;
+}
+interface HuiSelectControl {
+  trigger: HTMLElement;
+  panel: HTMLElement;
+  isOpen(): boolean;
+  open(): void;
+}
+interface HuiControlsWindow {
+  HuiUpload: {
+    enhance(input: HTMLInputElement): HuiUploadControl;
+    accepts(accept: string, file: HuiFileLike): boolean;
+    destroy(input: HTMLInputElement): void;
+  };
+  HuiDate: {
+    enhance(input: HTMLInputElement): HuiDateControl;
+    format(date: Date): string;
+    parse(value: string): Date | null;
+    destroy(input: HTMLInputElement): void;
+  };
+  HuiSelect: {
+    enhance(select: HTMLSelectElement): HuiSelectControl;
+    closeAll(): void;
+    destroy(select: HTMLSelectElement): void;
+  };
+  DataTransfer: new () => { items: { add(f: HuiFileLike): void }; files: HuiFileLike[] };
+}
+
 test('issue dispatch preflight works before its workflow is loaded into the catalog', async (t) => {
   const app = await loadApp();
   t.after(app.close);
 
-  const preview = await app.evaluate(`(async () => {
+  const preview = await app.evaluate<{ checks: number; readiness: boolean[]; steps: string }>(`(async () => {
     state.data.workflows = [];
     const host = document.createElement('section');
     document.body.append(host);
@@ -49,15 +86,16 @@ test('HuiUpload enhances file inputs, validates drag/drop, lists files, and clea
   form.append(label);
   app.document.body.append(form);
 
-  const api = app.window.HuiUpload.enhance(input);
+  const win = app.window as unknown as HuiControlsWindow;
+  const api = win.HuiUpload.enhance(input);
   assert.ok(api?.zone);
-  assert.equal(app.window.HuiUpload.enhance(input), api);
+  assert.equal(win.HuiUpload.enhance(input), api);
 
   // Test accepts helper directly
-  assert.equal(app.window.HuiUpload.accepts('.json, image/*, text/plain', { name: 'a.json', type: '' }), true);
-  assert.equal(app.window.HuiUpload.accepts('.json, image/*, text/plain', { name: 'b.png', type: 'image/png' }), true);
-  assert.equal(app.window.HuiUpload.accepts('.json, image/*, text/plain', { name: 'c.txt', type: 'text/plain' }), true);
-  assert.equal(app.window.HuiUpload.accepts('.json', { name: 'c.exe', type: 'application/octet-stream' }), false);
+  assert.equal(win.HuiUpload.accepts('.json, image/*, text/plain', { name: 'a.json', type: '' }), true);
+  assert.equal(win.HuiUpload.accepts('.json, image/*, text/plain', { name: 'b.png', type: 'image/png' }), true);
+  assert.equal(win.HuiUpload.accepts('.json, image/*, text/plain', { name: 'c.txt', type: 'text/plain' }), true);
+  assert.equal(win.HuiUpload.accepts('.json', { name: 'c.exe', type: 'application/octet-stream' }), false);
 
   // Dragover and dragleave
   api.zone.dispatchEvent(new app.window.Event('dragenter', { bubbles: true, cancelable: true }));
@@ -67,18 +105,20 @@ test('HuiUpload enhances file inputs, validates drag/drop, lists files, and clea
 
   // Reject multiple files on single file input
   assert.equal(api.take([{ name: '1.json', size: 10 }, { name: '2.json', size: 20 }]), false);
-  assert.match(api.zone.querySelector('.hui-upload-error').textContent, /只能选择一个文件/);
+  assert.match(api.zone.querySelector('.hui-upload-error')!.textContent ?? '', /只能选择一个文件/);
 
   // Reject bad file type
   assert.equal(api.take([{ name: 'bad.exe', size: 100, type: 'application/x-msdownload' }]), false);
-  assert.match(api.zone.querySelector('.hui-upload-error').textContent, /不支持的文件类型/);
+  assert.match(api.zone.querySelector('.hui-upload-error')!.textContent ?? '', /不支持的文件类型/);
 
   // Provide DataTransfer stub so take() succeeds and renders file sizes (B, KB, MB) and >5 items
   input.multiple = true;
-  app.window.DataTransfer = class {
+  win.DataTransfer = class {
+    items: { add(f: HuiFileLike): void };
+    files: HuiFileLike[];
     constructor() {
-      const list = [];
-      this.items = { add(f) { list.push(f); } };
+      const list: HuiFileLike[] = [];
+      this.items = { add(f: HuiFileLike) { list.push(f); } };
       this.files = list;
     }
   };
@@ -92,23 +132,23 @@ test('HuiUpload enhances file inputs, validates drag/drop, lists files, and clea
   ];
   Object.defineProperty(input, 'files', { configurable: true, writable: true, value: [] });
   assert.equal(api.take(sixFiles), true);
-  assert.match(api.zone.querySelector('.hui-upload-files').textContent, /MB/);
-  assert.match(api.zone.querySelector('.hui-upload-files').textContent, /等 6 个文件/);
+  assert.match(api.zone.querySelector('.hui-upload-files')!.textContent ?? '', /MB/);
+  assert.match(api.zone.querySelector('.hui-upload-files')!.textContent ?? '', /等 6 个文件/);
 
   // Folder mode rejects drop
   const folderInput = app.document.createElement('input');
   folderInput.type = 'file';
   folderInput.setAttribute('webkitdirectory', '');
   app.document.body.append(folderInput);
-  const folderApi = app.window.HuiUpload.enhance(folderInput);
+  const folderApi = win.HuiUpload.enhance(folderInput);
   assert.equal(folderApi.take([{ name: 'a.json', size: 10 }]), false);
-  assert.match(folderApi.zone.textContent, /选择文件夹/);
+  assert.match(folderApi.zone.textContent ?? '', /选择文件夹/);
 
   // Reset and destroy
   form.dispatchEvent(new app.window.Event('reset'));
   await settle(2);
-  app.window.HuiUpload.destroy(input);
-  app.window.HuiUpload.destroy(folderInput);
+  win.HuiUpload.destroy(input);
+  win.HuiUpload.destroy(folderInput);
 });
 
 test('HuiDate opens calendar, navigates months and keyboard grid, selects today/clear, and destroys', async (t) => {
@@ -125,40 +165,41 @@ test('HuiDate opens calendar, navigates months and keyboard grid, selects today/
   label.append(input);
   app.document.body.append(label);
 
-  const api = app.window.HuiDate.enhance(input);
+  const win = app.window as unknown as HuiControlsWindow;
+  const api = win.HuiDate.enhance(input);
   assert.ok(api?.trigger);
-  assert.equal(app.window.HuiDate.format(new Date(2026, 9, 5)), '2026-10-05');
-  assert.equal(app.window.HuiDate.parse('invalid'), null);
-  assert.equal(app.window.HuiDate.parse('2026-02-31'), null);
+  assert.equal(win.HuiDate.format(new Date(2026, 9, 5)), '2026-10-05');
+  assert.equal(win.HuiDate.parse('invalid'), null);
+  assert.equal(win.HuiDate.parse('2026-02-31'), null);
 
   // Open via trigger click
   api.trigger.click();
   assert.equal(api.isOpen(), true);
-  assert.match(api.panel.textContent, /2026 年 10 月/);
+  assert.match(api.panel.textContent ?? '', /2026 年 10 月/);
 
   // Navigate prev / next month
-  const [prevBtn, nextBtn] = api.panel.querySelectorAll('.hui-date-nav');
+  const [prevBtn, nextBtn] = api.panel.querySelectorAll<HTMLElement>('.hui-date-nav');
   prevBtn.click();
-  assert.match(api.panel.textContent, /2026 年 9 月/);
+  assert.match(api.panel.textContent ?? '', /2026 年 9 月/);
   nextBtn.click();
-  assert.match(api.panel.textContent, /2026 年 10 月/);
+  assert.match(api.panel.textContent ?? '', /2026 年 10 月/);
 
   // Keyboard navigation on day cell
-  const focusedDay = api.panel.querySelector('.hui-date-day[tabindex="0"]');
+  const focusedDay = api.panel.querySelector<HTMLElement>('.hui-date-day[tabindex="0"]');
   focusedDay?.focus();
   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Tab']) {
     api.panel.dispatchEvent(new app.window.KeyboardEvent('keydown', { key, bubbles: true }));
   }
 
   // Click a day cell to select
-  const dayCell = api.panel.querySelector('.hui-date-day:not([disabled])');
+  const dayCell = api.panel.querySelector<HTMLElement>('.hui-date-day:not([disabled])')!;
   dayCell.click();
   assert.equal(api.isOpen(), false);
 
   // Reopen via ArrowDown on trigger, click Today and Clear
   api.trigger.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   assert.equal(api.isOpen(), true);
-  const [clearBtn, todayBtn] = api.panel.querySelectorAll('.hui-date-action');
+  const [clearBtn, todayBtn] = api.panel.querySelectorAll<HTMLElement>('.hui-date-action');
   todayBtn.click();
   api.open();
   clearBtn.click();
@@ -171,7 +212,7 @@ test('HuiDate opens calendar, navigates months and keyboard grid, selects today/
 
   // Label click focuses trigger
   label.click();
-  app.window.HuiDate.destroy(input);
+  win.HuiDate.destroy(input);
 });
 
 test('HuiSelect supports trigger mode, inline mode, search filter, keyboard navigation, and LOOP catalog interactions', async (t) => {
@@ -196,13 +237,14 @@ test('HuiSelect supports trigger mode, inline mode, search filter, keyboard navi
   `;
   app.document.body.append(select);
 
-  const api = app.window.HuiSelect.enhance(select);
+  const win = app.window as unknown as HuiControlsWindow;
+  const api = win.HuiSelect.enhance(select);
   assert.ok(api?.trigger);
   api.trigger.click();
   assert.equal(api.isOpen(), true);
 
   // Filter options via search input
-  const search = api.panel.querySelector('.hui-select-search input');
+  const search = api.panel.querySelector<HTMLInputElement>('.hui-select-search input')!;
   search.value = 'deepseek';
   search.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   search.focus();
@@ -229,8 +271,8 @@ test('HuiSelect supports trigger mode, inline mode, search filter, keyboard navi
   app.document.body.append(inlineSelect);
   inlineSelect.dispatchEvent(new app.window.MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
   inlineSelect.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-  app.window.HuiSelect.closeAll();
-  app.window.HuiSelect.destroy(select);
+  win.HuiSelect.closeAll();
+  win.HuiSelect.destroy(select);
 
   // LOOP catalog card menu, actions, and motion helpers
   app.evaluate(`
@@ -238,10 +280,10 @@ test('HuiSelect supports trigger mode, inline mode, search filter, keyboard navi
     state.sopScope = 'project';
     renderSOPCatalog();
   `);
-  const moreBtn = app.document.querySelector('[data-sop-menu]');
+  const moreBtn = app.document.querySelector<HTMLElement>('[data-sop-menu]');
   if (moreBtn) {
     moreBtn.click();
-    const menu = app.document.querySelector('#sopActionPopover');
+    const menu = app.document.querySelector<HTMLElement>('#sopActionPopover')!;
     assert.equal(menu.hidden, false);
     for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape']) {
       menu.dispatchEvent(new app.window.KeyboardEvent('keydown', { key, bubbles: true }));
@@ -255,7 +297,7 @@ test('HuiSelect supports trigger mode, inline mode, search filter, keyboard navi
     state.data.workflows.push({ id: 'gen-wf', name: 'Generic LOOP', generic: true, status: 'published', version: 1, nodes: [{ id: 'n1', type: 'agent' }] });
     renderSOPCatalog();
   `);
-  const genMore = app.document.querySelector('[data-sop-menu="gen-wf"]');
+  const genMore = app.document.querySelector<HTMLElement>('[data-sop-menu="gen-wf"]');
   genMore?.click();
   await settle(4);
 });
@@ -263,7 +305,7 @@ test('HuiSelect supports trigger mode, inline mode, search filter, keyboard navi
 test('custom LOOP cards only require keys for pinned executors', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const chips = app.evaluate(`(() => {
+  const chips = app.evaluate<{ inherited: string; explicit: string }>(`(() => {
     const workflow = { id:'review', nodes:[{id:'check', type:'agent', agentId:'reviewer'}] };
     state.data.agents = [{id:'reviewer'}];
     const inherited = sopRunRequirementChips(workflow);

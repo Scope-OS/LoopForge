@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
+import { JSDOM, type JSDOMWindow } from 'jsdom';
 import { loadApp, settle, WEB_ROOT } from '../lib/load-app.mjs';
+
+interface EnglishWindow extends JSDOMWindow {
+  lfTranslate: (zh: string) => string;
+  lfTranslateExact: (zh: string) => string;
+  lfTranslateRoot: (root: Node) => void;
+}
 
 const HAN = /[㐀-鿿]/;
 // Pages also count full-width punctuation: a stray 。 after a name is still Chinese copy.
@@ -23,13 +29,14 @@ test('built-in project names and new role presets render in English before editi
   const options = [...app.document.querySelectorAll('#projectSwitcher option')];
   assert.equal(options[0].textContent, 'LOOP · LoopForge demo project');
   assert.equal(options[1].textContent, 'QA · 交班项目');
-  const grid = app.document.querySelector('#agentPresetHost');
-  assert.doesNotMatch(grid.textContent, HAN);
-  grid.querySelector('[data-agent-preset="coordinator"]').click();
-  const form = app.document.querySelector('#agentForm');
-  assert.equal(form.elements.name.value, 'Delivery coordinator');
-  assert.match(form.elements.description.value, /Checks the pull request/);
-  assert.match(app.evaluate('state.agentDraft.prompt'), /Verify the pull request/);
+  const grid = app.document.querySelector('#agentPresetHost')!;
+  assert.doesNotMatch(grid.textContent ?? '', HAN);
+  grid.querySelector<HTMLElement>('[data-agent-preset="coordinator"]')!.click();
+  const form = app.document.querySelector<HTMLFormElement>('#agentForm')!;
+  const fields = form.elements as unknown as Record<string, HTMLInputElement>;
+  assert.equal(fields.name.value, 'Delivery coordinator');
+  assert.match(fields.description.value, /Checks the pull request/);
+  assert.match(app.evaluate<string>('state.agentDraft.prompt'), /Verify the pull request/);
 });
 
 test('English role cards and editors preserve names and descriptions supplied by the project', async (t) => {
@@ -39,14 +46,14 @@ test('English role cards and editors preserve names and descriptions supplied by
     state.data.agents=[{id:'generic-project-refund-review',projectId:state.projectFilter,name:'需求定型',description:'需求定型',prompt:'需求定型',version:1}];
     switchView('agents');
   `);
-  const card = app.document.querySelector('[data-agent-id="generic-project-refund-review"]');
+  const card = app.document.querySelector<HTMLElement>('[data-agent-id="generic-project-refund-review"]')!;
   assert.ok(card);
   card.click();
   await settle(3);
-  assert.equal(card.querySelector('b').textContent, '需求定型');
-  assert.equal(card.querySelector('small').textContent, '需求定型');
-  assert.equal(app.document.querySelector('#agentWizardTitle').textContent, 'Edit 需求定型');
-  assert.equal(app.document.querySelector('#agentForm').elements.name.value, '需求定型');
+  assert.equal(card.querySelector('b')!.textContent, '需求定型');
+  assert.equal(card.querySelector('small')!.textContent, '需求定型');
+  assert.equal(app.document.querySelector('#agentWizardTitle')!.textContent, 'Edit 需求定型');
+  assert.equal((app.document.querySelector<HTMLFormElement>('#agentForm')!.elements as unknown as Record<string, HTMLInputElement>).name.value, '需求定型');
 });
 
 test('English shared sandbox detail translates the display name and built-in LOOP reference', async (t) => {
@@ -60,18 +67,18 @@ test('English shared sandbox detail translates the display name and built-in LOO
     state.assetQuery='Docker sandbox';
     renderAssets();
   `);
-  const card = app.document.querySelector('[data-asset-id="generic-docker"]');
+  const card = app.document.querySelector<HTMLElement>('[data-asset-id="generic-docker"]')!;
   assert.ok(card, 'the localized name is searchable');
   card.click();
   await settle(3);
-  const field = app.document.querySelector('#assetFieldName');
+  const field = app.document.querySelector<HTMLInputElement>('#assetFieldName')!;
   assert.equal(field.disabled, true);
   assert.equal(field.value, 'Docker sandbox');
-  assert.match(app.document.querySelector('[data-asset-refs]').textContent, /Platform check · script & approval/);
+  assert.match(app.document.querySelector('[data-asset-refs]')!.textContent ?? '', /Platform check · script & approval/);
   assert.equal(app.evaluate('state.data.sandboxes[0].name'), 'Docker 隔离沙箱');
 });
 
-async function englishWindow() {
+async function englishWindow(): Promise<EnglishWindow> {
   const dom = new JSDOM('<!doctype html><html data-lang="en"><body></body></html>', {
     runScripts: 'outside-only', url: 'http://127.0.0.1/',
   });
@@ -79,28 +86,28 @@ async function englishWindow() {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file })
       .runInContext(dom.getInternalVMContext());
   }
-  return dom.window;
+  return dom.window as unknown as EnglishWindow;
 }
 
 // Generic captions the component sets in the page language when it renders or opens
 // (setRepoDrawerCaptions, the SkillHub toolbar); a dictionary entry would rewrite names.
 const COMPONENT_CAPTIONS = '#repoDrawerBranchHead,#repoDrawerRename,#skillhubCategory,#skillhubSort';
 
-function leftover(document) {
-  const left = [];
+function leftover(document: Document): string[] {
+  const left: string[] = [];
   // pre and .markdown-body are skipped by i18n.js on purpose: commands, diffs and rendered Markdown stay as written.
   const skip = '[data-i18n-skip],script,style,noscript,pre,.markdown-body,' + COMPONENT_CAPTIONS;
-  const walk = (node) => {
+  const walk = (node: Node) => {
     if (node.nodeType === 8) return;
     if (node.nodeType === 3) {
       const parent = node.parentElement;
       if (!parent || parent.closest(skip)) return;
-      if (CJK.test(node.nodeValue || '')) left.push(node.nodeValue.trim());
+      if (CJK.test(node.nodeValue || '')) left.push((node.nodeValue ?? '').trim());
       return;
     }
-    if (node.nodeType !== 1 || node.closest?.(skip)) return;
+    if (node.nodeType !== 1 || (node as Element).closest?.(skip)) return;
     for (const name of ATTRS) {
-      const value = node.getAttribute(name);
+      const value = (node as Element).getAttribute(name);
       if (value && CJK.test(value)) left.push(`${name}=${value.trim()}`);
     }
     for (const child of node.childNodes) walk(child);
@@ -111,21 +118,22 @@ function leftover(document) {
 }
 
 // A standalone page as an English user opens it: boot.js reads the saved language.
-async function standalonePage(name, script, hash, reply, lang = 'en') {
+async function standalonePage(name: string, script: string, hash: string, reply: (path: string) => unknown, lang = 'en') {
   const html = await readFile(path.join(WEB_ROOT, name), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: `http://127.0.0.1/${name}${hash}` });
   const { window } = dom;
   window.localStorage.setItem('loopforge.lang', lang);
   window.fetch = async (url) => {
-    const body = reply(new URL(url, 'http://127.0.0.1/').pathname);
-    return { ok: true, status: 200, json: async () => body };
+    const raw = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+    const body = reply(new URL(raw, 'http://127.0.0.1/').pathname);
+    return { ok: true, status: 200, json: async () => body } as Response;
   };
   for (const file of ['boot.js', 'i18n-en.js', 'i18n.js', script]) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file })
       .runInContext(dom.getInternalVMContext());
   }
   await new Promise((resolve) => setTimeout(resolve, 60));
-  return window;
+  return window as unknown as EnglishWindow;
 }
 
 test('English mode leaves no Chinese in the static shell or the standalone pages', async () => {
@@ -170,7 +178,7 @@ test('the scheduled prompt editor translates shadow DOM even when controls are m
   const editor = host.attachShadow({ mode: 'open' });
   editor.innerHTML = '<label>提示词</label>';
   window.lfTranslateRoot(editor);
-  assert.equal(editor.querySelector('label').textContent, 'Prompt');
+  assert.equal(editor.querySelector('label')!.textContent, 'Prompt');
   const button = window.document.createElement('button');
   button.textContent = '＋ 引用项目资产';
   button.setAttribute('aria-label', '引用平台对象');
@@ -186,21 +194,21 @@ test('the chat binding and approval pages read as English and keep names as type
   const bind = await standalonePage('bot-bind.html', 'bot-bind.js', `#request=${'a'.repeat(64)}`,
     (p) => (p === '/api/auth/current' ? signedIn : pending));
   assert.deepEqual(leftover(bind.document), [], 'bot-bind: account confirmation');
-  assert.equal(bind.document.getElementById('account').textContent, '李四 · lisi');
-  bind.document.getElementById('claim').click();
+  assert.equal(bind.document.getElementById('account')!.textContent, '李四 · lisi');
+  bind.document.getElementById('claim')!.click();
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.deepEqual(leftover(bind.document), [], 'bot-bind: confirmation command');
   bind.close();
 
   const linked = await standalonePage('bot-bind.html', 'bot-bind.js', `#request=${'a'.repeat(64)}`,
     (p) => (p === '/api/auth/current' ? signedIn : { status: 'confirmed', loginName: 'lisi' }));
-  assert.match(linked.document.getElementById('content').textContent, /now linked to lisi\./);
+  assert.match(linked.document.getElementById('content')!.textContent ?? '', /now linked to lisi\./);
   assert.deepEqual(leftover(linked.document), [], 'bot-bind: linked');
   linked.close();
 });
 
 // The server writes these lines as fixed wording around names (internal/httpapi/bot_drafts.go).
-const approvalDraft = (overrides = {}) => ({
+const approvalDraft = (overrides: Record<string, unknown> = {}) => ({
   status: 'pending', botName: '研发助手', projectName: '支付项目', expiresAt: '2026-12-05T00:00:00Z',
   operations: ['1. 保存需求：分支（仓库：分支）（LOOP：分支）'],
   workflows: [{ id: 'w-zh', name: '分支' }, { id: 'w-en', name: 'Branch' }],
@@ -208,16 +216,16 @@ const approvalDraft = (overrides = {}) => ({
   newIssues: [{ index: 0, title: '分支', workflowId: '', defaultWorkflowName: '', repositoryId: '', defaultRepositoryName: '分支' }],
   ...overrides,
 });
-const approvalPage = (draft, lang) => standalonePage('bot-approve.html', 'bot-approve.js', `#draft=${'b'.repeat(32)}`,
+const approvalPage = (draft: Record<string, unknown>, lang: string) => standalonePage('bot-approve.html', 'bot-approve.js', `#draft=${'b'.repeat(32)}`,
   (p) => (p === '/api/auth/current' ? { user: { isGuest: false } } : draft), lang);
-const optionTexts = (document, selector) => [...document.querySelectorAll(`${selector} option`)].map((o) => [o.value, o.textContent]);
+const optionTexts = (document: Document, selector: string) => [...document.querySelectorAll<HTMLOptionElement>(`${selector} option`)].map((o) => [o.value, o.textContent]);
 
 test('the approval page keeps LOOP and repository names apart in English mode', async () => {
   const page = await approvalPage(approvalDraft(), 'en');
   const { document } = page;
   assert.deepEqual(optionTexts(document, 'select.wf'), [['', 'Project default LOOP (Source default)'], ['w-zh', '分支'], ['w-en', 'Branch']]);
   assert.deepEqual(optionTexts(document, 'select.repo'), [['', 'Project default repository (分支)'], ['r-zh', '分支'], ['r-en', 'Branch']]);
-  assert.equal(document.querySelector('ol li').textContent, 'Save requirement: 分支（仓库：分支）（LOOP：分支）');
+  assert.equal(document.querySelector('ol li')!.textContent, 'Save requirement: 分支（仓库：分支）（LOOP：分支）');
   assert.deepEqual(leftover(document), [], 'bot-approve: pending');
   page.close();
 });
@@ -240,7 +248,7 @@ test('the approval page translates the fixed result wording and keeps names as t
 test('a requirement title that looks like a repository note is shown as supplied', async () => {
   const line = '1. 保存需求：修复登录（仓库：旧仓库）（仓库：新仓库）';
   const page = await approvalPage(approvalDraft({ operations: [line] }), 'en');
-  assert.equal(page.document.querySelector('ol li').textContent, 'Save requirement: 修复登录（仓库：旧仓库）（仓库：新仓库）');
+  assert.equal(page.document.querySelector('ol li')!.textContent, 'Save requirement: 修复登录（仓库：旧仓库）（仓库：新仓库）');
   page.close();
 });
 
@@ -252,7 +260,7 @@ test('the manual run dialog keeps LOOP names apart in English mode', async (t) =
     {id:'w-en',projectId:state.projectFilter,name:'Branch',enabled:true,status:'published',nodes:[{id:'n',type:'agent'}]}];
     runnableWorkflowOptions=()=>state.data.workflows;openRunModal('w-zh')`);
   await settle(2);
-  const markup = app.document.querySelector('#runWorkflowChoice').innerHTML;
+  const markup = app.document.querySelector('#runWorkflowChoice')!.innerHTML;
   // Move the options into a page with the real translation observer.
   const window = await englishWindow();
   const select = window.document.createElement('select');
@@ -266,7 +274,7 @@ test('the manual run dialog keeps LOOP names apart in English mode', async (t) =
 test('the LOOP catalog translates scope counts and keeps the name in its accessible label', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
-  const rendered = app.evaluate(`(() => {
+  const rendered = app.evaluate<{ card: string; projectCount: string; genericCount: string }>(`(() => {
     const workflow = { id: 'project-workflow', projectId: state.projectFilter, name: '新建项目', nodes: [] };
     state.data.workflows = [workflow, { id: 'builtin-workflow', name: 'Release review', generic: true, nodes: [] }];
     state.sopScope = 'project';
@@ -284,14 +292,14 @@ test('the LOOP catalog translates scope counts and keeps the name in its accessi
   t.after(() => window.close());
   window.document.body.insertAdjacentHTML('beforeend', rendered.card);
   await settle(2);
-  assert.equal(window.document.querySelector('[data-sop="project-workflow"]').getAttribute('aria-label'), 'Open LOOP designer: 新建项目');
+  assert.equal(window.document.querySelector('[data-sop="project-workflow"]')!.getAttribute('aria-label'), 'Open LOOP designer: 新建项目');
 });
 
 test('every option that lists a name someone typed keeps it as typed', async () => {
   // A name in a picker must never meet a dictionary entry: two different LOOPs would read alike.
   const files = ['app/runners.js', 'app/issue-drawer.js', 'app/issues.js', 'app/evolution-home.js', 'app/sync-schedule.js', 'app/composer.js',
     'app/assets.js', 'app/observability-dashboard.js', 'evolution.js', 'app/flows.js', 'app/bots.js', 'app/projects.js', 'app/runs.js', 'app/agents.js'];
-  const unmarked = [];
+  const unmarked: string[] = [];
   for (const file of files) {
     const code = await readFile(path.join(WEB_ROOT, file), 'utf8');
     for (const m of code.matchAll(/<option\b([^>]*)>\$\{escapeHTML\((?:w|r|p|x|b|s|n|stale|executor)\??\.name/g)) {
@@ -304,7 +312,7 @@ test('every option that lists a name someone typed keeps it as typed', async () 
 test('a rule keeps typed LOOP names after selection and translates step counts', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
-  const markup = app.evaluate(`(() => {
+  const markup = app.evaluate<string>(`(() => {
     const host = document.createElement('div');
     host.id = 'ruleSOPPicker';
     host.dataset.ids = JSON.stringify(['selected']);
@@ -322,10 +330,10 @@ test('a rule keeps typed LOOP names after selection and translates step counts',
   picker.innerHTML = markup;
   window.document.body.append(picker);
   await settle(2);
-  const tag = picker.querySelector('[data-remove-rule-sop="selected"]');
-  assert.equal(tag.firstChild.nodeValue, '新建项目 · 1 step');
+  const tag = picker.querySelector<HTMLElement>('[data-remove-rule-sop="selected"]')!;
+  assert.equal(tag.firstChild!.nodeValue, '新建项目 · 1 step');
   assert.equal(tag.title, 'Click to remove');
-  assert.equal(picker.querySelector('option[value="available"]').textContent, '查看详情 · 2 steps');
+  assert.equal(picker.querySelector('option[value="available"]')!.textContent, '查看详情 · 2 steps');
 });
 
 test('generic single words are not dictionary entries, so a name made of one stays as typed', async () => {
@@ -350,7 +358,7 @@ test('the role prompt placeholder is translated after the browser decodes its li
   host.innerHTML = '<textarea placeholder="写清它是谁、做什么、按什么顺序、哪些事不能做。&#10;&#10;例如：你是 Issue 根因分析师，只分析不修改。读 Issue 和相关源码，把根因定位到具体文件和函数，写进 fix-plan.md。先复现，再缩小范围，最后给出修复步骤。不要改业务代码，也不要跑测试。"></textarea>';
   window.document.body.append(host);
   await settle(3);
-  const placeholder = host.querySelector('textarea').getAttribute('placeholder');
+  const placeholder = host.querySelector('textarea')!.getAttribute('placeholder') ?? '';
   assert.match(placeholder, /^Say who it is, what it does/);
   assert.match(placeholder, /\n\nExample: You are an issue root-cause analyst/);
   window.close();
@@ -372,13 +380,13 @@ test('a requirement title that matches a product label stays as typed', async (t
     <h4 data-i18n-data title="TAPD 集成">TAPD 集成</h4>`;
   window.lfTranslateRoot(host);
   window.document.body.append(host);
-  assert.equal(host.querySelector('.issue-title-cell b').textContent, '检查凭据');
-  assert.equal(host.querySelector('.issue-title-cell b').getAttribute('title'), '检查凭据');
-  assert.equal(host.querySelector('#issueDetailTitle').textContent, '同步到 TAPD');
+  assert.equal(host.querySelector('.issue-title-cell b')!.textContent, '检查凭据');
+  assert.equal(host.querySelector('.issue-title-cell b')!.getAttribute('title'), '检查凭据');
+  assert.equal(host.querySelector('#issueDetailTitle')!.textContent, '同步到 TAPD');
   const cards = [...host.querySelectorAll('h4')];
-  assert.equal(cards[0].textContent.trim(), 'PR 评审 · 自动预审');
+  assert.equal(cards[0].textContent!.trim(), 'PR 评审 · 自动预审');
   assert.equal(cards[0].getAttribute('title'), 'PR 评审 · 自动预审');
-  assert.equal(cards[1].textContent.trim(), 'TAPD 集成');
+  assert.equal(cards[1].textContent!.trim(), 'TAPD 集成');
   assert.equal(cards[1].getAttribute('title'), 'TAPD 集成');
 
   const app = await loadApp({ lang: 'en' });
@@ -387,10 +395,10 @@ test('a requirement title that matches a product label stays as typed', async (t
   assert.equal(app.evaluate(`evoProductName('工程与验证约束','rule','public-engineering')`), 'Engineering and verification rules');
   const titled = app.document.createElement('div');
   titled.className = 'issue-title-cell';
-  titled.innerHTML = app.evaluate(`issueTitleMarkup('【检查凭据】排查容器报错')`);
+  titled.innerHTML = app.evaluate<string>(`issueTitleMarkup('【检查凭据】排查容器报错')`);
   app.document.body.append(titled);
   const rollback = app.document.createElement('div');
-  rollback.innerHTML = app.evaluate(`evoSOPVersionsTableHTML([
+  rollback.innerHTML = app.evaluate<string>(`evoSOPVersionsTableHTML([
     { version: 'v2', current: false, rollbackVersion: 1, assetKind: 'agent', assetId: 'custom-role', assetName: '工程与验证约束', metrics: {} },
     { version: 'v2', current: false, rollbackVersion: 1, assetKind: 'rule', assetId: 'public-engineering', assetName: '工程与验证约束', metrics: {} },
     { version: 'v2', current: false, rollbackVersion: 1, assetKind: 'agent', assetId: 'body-role', assetName: '当前正文', metrics: {} }
@@ -407,31 +415,31 @@ test('a requirement title that matches a product label stays as typed', async (t
     title: node.getAttribute('title'),
     id: node.getAttribute('data-id'),
   }));
-  assert.equal(labels.find((item) => item.id === 'custom-role').text, 'Roll back “工程与验证约束” to v1');
-  assert.equal(labels.find((item) => item.id === 'custom-role').title, 'Roll “工程与验证约束” back to v1');
-  assert.equal(labels.find((item) => item.id === 'public-engineering').text, 'Roll back “Engineering and verification rules” to v1');
-  const bodyRole = labels.find((item) => item.id === 'body-role');
+  assert.equal(labels.find((item) => item.id === 'custom-role')!.text, 'Roll back “工程与验证约束” to v1');
+  assert.equal(labels.find((item) => item.id === 'custom-role')!.title, 'Roll “工程与验证约束” back to v1');
+  assert.equal(labels.find((item) => item.id === 'public-engineering')!.text, 'Roll back “Engineering and verification rules” to v1');
+  const bodyRole = labels.find((item) => item.id === 'body-role')!;
   assert.equal(bodyRole.text, 'Roll back “当前正文” to v1');
   assert.equal(bodyRole.title, 'Roll “当前正文” back to v1');
-  const chip = titled.querySelector('.issue-title-tag');
+  const chip = titled.querySelector('.issue-title-tag')!;
   assert.equal(chip.textContent, '检查凭据');
   assert.equal(chip.getAttribute('title'), '检查凭据');
-  assert.equal(titled.querySelector('b').textContent, '排查容器报错');
+  assert.equal(titled.querySelector('b')!.textContent, '排查容器报错');
 });
 
 test('the generic captions are translated where they render', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   app.evaluate('setRepoDrawerCaptions()');
-  assert.equal(app.document.getElementById('repoDrawerBranchHead').textContent, 'Branches');
-  assert.equal(app.document.getElementById('repoDrawerRename').textContent, 'Rename');
+  assert.equal(app.document.getElementById('repoDrawerBranchHead')!.textContent, 'Branches');
+  assert.equal(app.document.getElementById('repoDrawerRename')!.textContent, 'Rename');
   assert.equal(app.evaluate(`edgeConditionLabel({condition:{type:'route',values:[]}})`), 'Condition');
   assert.equal(app.evaluate(`botChannelLabel('feishu')`), 'Feishu');
   assert.match(await readFile(path.join(WEB_ROOT, 'app/skillhub.js'), 'utf8'), /setAttribute\('aria-label',\s*lfT\('分类',\s*'Category'\)\)[\s\S]*?setAttribute\('aria-label',\s*lfT\('排序',\s*'Sort'\)\)/);
   const zh = await loadApp({ lang: 'zh' });
   t.after(zh.close);
   zh.evaluate('setRepoDrawerCaptions()');
-  assert.equal(zh.document.getElementById('repoDrawerBranchHead').textContent, '分支');
+  assert.equal(zh.document.getElementById('repoDrawerBranchHead')!.textContent, '分支');
   assert.equal(zh.evaluate(`botChannelLabel('feishu')`), '飞书');
 });
 
@@ -442,13 +450,13 @@ test('notification Bot options take the chat type and state from the data', asyn
     {id:'c',name:'旧 Bot',enabled:false,target:null}]`;
   const en = await loadApp({ lang: 'en' });
   t.after(en.close);
-  assert.deepEqual(JSON.parse(en.evaluate(`JSON.stringify(${bots}.map(b=>notificationBotLabel(b,true)))`)), [
+  assert.deepEqual(JSON.parse(en.evaluate<string>(`JSON.stringify(${bots}.map(b=>notificationBotLabel(b,true)))`)), [
     '值班 Bot · Group: 研发值班（停用）', 'A · 群聊：B · Direct: Alice', '旧 Bot · No chat linked (disabled)',
   ]);
   const zh = await loadApp({ lang: 'zh' });
   t.after(zh.close);
   // Chinese keeps the exact label the editor always rendered.
-  assert.deepEqual(JSON.parse(zh.evaluate(`JSON.stringify(${bots}.map(b=>notificationBotLabel(b,true)))`)), [
+  assert.deepEqual(JSON.parse(zh.evaluate<string>(`JSON.stringify(${bots}.map(b=>notificationBotLabel(b,true)))`)), [
     '值班 Bot · 群聊：研发值班（停用）', 'A · 群聊：B · 单聊：Alice', '旧 Bot · 未绑定聊天（停用）',
   ]);
 });
@@ -457,7 +465,7 @@ test('each image removal button announces its own file name', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   app.evaluate(`reqAttachments.push({kind:'image',name:'分支.png',url:'blob:a',size:1},{kind:'image',name:'Branch.png',url:'blob:b',size:1});renderReqAttachments()`);
-  const markup = app.document.getElementById('reqImages').innerHTML;
+  const markup = app.document.getElementById('reqImages')!.innerHTML;
   const window = await englishWindow();
   const list = window.document.createElement('ul');
   list.innerHTML = markup;
@@ -480,7 +488,7 @@ test('every Bot setup screen reads as English for WeCom, Feishu and DingTalk', a
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   const panes = ['botCredentialPaneHTML', 'botTenantPaneHTML', 'botDingTalkTenantPaneHTML', 'botTargetPaneHTML', 'botPushTargetPaneHTML', 'botTestPaneHTML', 'botRowHTML', 'botCredentialPreparationHTML', 'botCorpFieldHTML', 'botChannelFieldHTML', 'botWriteFieldHTML'];
-  const left = app.evaluate(`(() => {
+  const left = app.evaluate<string>(`(() => {
     const HAN = /[\u3400-\u9fff]/, out = new Set();
     // Commands the bot has to receive as written.
     const commands = /“(绑定账号|开启新会话)”/g;
@@ -502,9 +510,9 @@ test('every Bot setup screen reads as English for WeCom, Feishu and DingTalk', a
   assert.deepEqual(JSON.parse(left), []);
   for (const channel of ['wecom', 'feishu', 'dingtalk']) {
     const form = app.document.createElement('div');
-    form.innerHTML = app.evaluate(`botCredentialPaneHTML({channel:${JSON.stringify(channel)},name:'Ops Bot'},true)`);
-    assert.equal(form.querySelector('option[value="readonly"]').textContent, 'Read-only queries');
-    if (channel === 'wecom') assert.match(form.querySelector('#botForm .bot-hint').textContent, /Send \/new to start a new conversation\./);
+    form.innerHTML = app.evaluate<string>(`botCredentialPaneHTML({channel:${JSON.stringify(channel)},name:'Ops Bot'},true)`);
+    assert.equal(form.querySelector('option[value="readonly"]')!.textContent, 'Read-only queries');
+    if (channel === 'wecom') assert.match(form.querySelector('#botForm .bot-hint')!.textContent ?? '', /Send \/new to start a new conversation\./);
   }
 });
 
@@ -512,7 +520,7 @@ test('English project cards and default LOOP options localize the built-in demo 
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   const panel = app.document.createElement('div');
-  panel.innerHTML = app.evaluate(`(() => {
+  panel.innerHTML = app.evaluate<string>(`(() => {
     const seed = {id:'welcome', name:'LoopForge 体验项目', workflowId:'welcome-workflow'};
     const user = {id:'user-project', name:'新建项目'};
     state.data.workflows = [{id:'welcome-workflow', name:'平台验收 · 脚本与审批'}];
@@ -520,8 +528,8 @@ test('English project cards and default LOOP options localize the built-in demo 
   })()`);
   const [demo, user] = panel.querySelectorAll('.pa-card');
   assert.equal(demo.getAttribute('aria-label'), 'Open project LoopForge demo project');
-  assert.equal(user.querySelector('h3 [data-i18n-skip]').textContent, '新建项目');
-  assert.equal(panel.querySelector('option:checked').textContent, 'Platform check · script & approval');
+  assert.equal(user.querySelector('h3 [data-i18n-skip]')!.textContent, '新建项目');
+  assert.equal(panel.querySelector('option:checked')!.textContent, 'Platform check · script & approval');
 });
 
 test('the model picker keeps custom display names as entered, including the opened popup', async (t) => {
@@ -549,7 +557,7 @@ test('the model picker keeps custom display names as entered, including the open
   await settle(3);
 
   // The popup is appended to body; aria-controls ties it to this picker.
-  const markup = app.evaluate(`(() => {
+  const markup = app.evaluate<string>(`(() => {
     const id = window.lfModelHost.querySelector('.hui-select-trigger').getAttribute('aria-controls');
     return window.lfModelHost.innerHTML + (document.getElementById(id)?.outerHTML || '');
   })()`);
@@ -570,7 +578,7 @@ test('the model picker rows and trigger keep custom display names as entered', a
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   const models = `[{id:'m-zh',name:'需求名称'},{id:'m-en',name:'Requirement name'}]`;
-  const markup = app.evaluate(`(() => {
+  const markup = app.evaluate<string>(`(() => {
     const host = document.createElement('div');
     host.innerHTML = '<div class="ai-model-toggle"><span class="ai-model-icon"></span><span data-model-label></span></div><div class="ai-model-menu"></div>';
     document.body.append(host);
@@ -584,7 +592,7 @@ test('the model picker rows and trigger keep custom display names as entered', a
   window.document.body.append(host);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual([...host.querySelectorAll('.ai-model-name')].map((n) => n.textContent), ['需求名称', 'Requirement name']);
-  assert.equal(host.querySelector('[data-model-label]').textContent, '需求名称');
+  assert.equal(host.querySelector('[data-model-label]')!.textContent, '需求名称');
   window.close();
 });
 
@@ -592,8 +600,8 @@ test('English requirement actions and the fallback model use product copy', asyn
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   app.evaluate('renderReqFooter()');
-  assert.equal(app.document.querySelector('#reqCreate').textContent, 'Create requirement');
-  assert.equal(app.window.lfTranslate('帮我澄清这个需求'), 'Help me clarify this requirement.');
+  assert.equal(app.document.querySelector('#reqCreate')!.textContent, 'Create requirement');
+  assert.equal((app.window as unknown as EnglishWindow).lfTranslate('帮我澄清这个需求'), 'Help me clarify this requirement.');
   const modelLabel = app.evaluate(`(() => {
     const button = document.createElement('button');
     button.innerHTML = '<span data-model-label></span>';
@@ -608,7 +616,7 @@ test('English approval cards translate every action name, effect, and state', as
   // action name, effect sentence, and card state must resolve without Chinese left.
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
-  const translate = app.window.lfTranslate;
+  const translate = (app.window as unknown as EnglishWindow).lfTranslate;
   const actions = [
     ['启动 LOOP', 'Start LOOP'], ['批准节点', 'Approve step'], ['退回节点', 'Send back step'],
     ['重试节点', 'Retry step'], ['取消运行', 'Cancel run'], ['暂停运行', 'Pause run'],
@@ -647,16 +655,16 @@ test('the trial-send toast keeps the recipient name as saved', async (t) => {
   app.evaluate(`botUI.projectId=state.projectFilter;botUI.loading=false;botUI.items=[${JSON.stringify(bot)}];
     botOpenEditor(botUI.items[0]);botUI.selected={...botUI.items[0],_targetChanged:true};botUI.step=3;renderBots()`);
   await settle(2);
-  app.document.querySelector('#botSaveTarget').click();
+  app.document.querySelector<HTMLElement>('#botSaveTarget')!.click();
   await settle(6);
-  const markup = app.document.querySelector('#toastContainer').innerHTML;
+  const markup = app.document.querySelector('#toastContainer')!.innerHTML;
   assert.match(markup, /Trial message sent\. Saved recipient/);
   const window = await englishWindow();
   const host = window.document.createElement('div');
   host.innerHTML = markup;
   window.document.body.append(host);
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(host.querySelector('.toast-item-msg').textContent, 'Trial message sent. Saved recipient 测试通知 · st***-1');
+  assert.equal(host.querySelector('.toast-item-msg')!.textContent, 'Trial message sent. Saved recipient 测试通知 · st***-1');
   window.close();
 });
 
@@ -673,7 +681,7 @@ test('a generated draft action heading is still translated', async () => {
 
 test('the chat side panel keeps names as typed', async () => {
   // Names reach these through props, so the markup has to carry the mark.
-  const checks = [
+  const checks: Array<[string, RegExp, number]> = [
     ['SidePanel.tsx', /<strong data-i18n-skip=\{artifact\.name === actionName\(draft\.tool\) \? undefined : ""\}>\{artifact\.name\}<\/strong>/g, 1],
     ['SidePanel.tsx', /<strong data-i18n-skip="">\{artifact\.name\}<\/strong>/g, 1],
     ['SidePanel.tsx', /<span data-i18n-skip="">\{repository\.name \|\| repository\.id\}<\/span>/g, 1],
@@ -689,8 +697,8 @@ test('a clarification answer is sent as the model wrote it in both languages', a
   const app = await loadApp({ dispatchReady: false });
   t.after(app.close);
   const questions = [{ question: '需求名称怎么定？', options: ['需求名称', '分支'] }];
-  const html = app.evaluate(`clarifyQuestionCardsHTML(${JSON.stringify(questions)}, null)`);
-  const collect = app.evaluate('collectIssueClarifyReply.toString()');
+  const html = app.evaluate<string>(`clarifyQuestionCardsHTML(${JSON.stringify(questions)}, null)`);
+  const collect = app.evaluate<string>('collectIssueClarifyReply.toString()');
   for (const lang of ['en', 'zh']) {
     // A page with the real translation observer running, as in the browser.
     const dom = new JSDOM(`<!doctype html><html data-lang="${lang}"><body></body></html>`, { runScripts: 'outside-only', url: 'http://127.0.0.1/' });
@@ -747,7 +755,7 @@ test('rendered English views leave no Chinese product copy', async (t) => {
     try { app.evaluate(`switchView(${JSON.stringify(view)})`); } catch { /* A view with empty fixture data can throw; the shell is still checked. */ }
     await settle(2);
   }
-  const left = app.evaluate(`(() => {
+  const left = app.evaluate<string[]>(`(() => {
     const HAN = /[㐀-鿿]/;
     const translate = window.lfTranslate;
     const skip = '[data-i18n-skip],[data-i18n-data],script,style,noscript,.monaco-editor,.xterm,.log-line,.run-log,.markdown-body,[contenteditable="true"],${COMPONENT_CAPTIONS}';

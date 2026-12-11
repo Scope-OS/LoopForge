@@ -13,33 +13,38 @@ test('GitHub connection displays a PIN, honors slow polling, and stores the conn
     const host=document.createElement('div');host.id='github-test';host.innerHTML=githubConnectHTML();document.body.append(host);
     window.githubTimers=[];window.setTimeout=(callback,delay)=>{window.githubTimers.push({callback,delay});return window.githubTimers.length};
   `);
-  const host = app.document.querySelector('#github-test');
+  const host = app.document.querySelector<HTMLElement>('#github-test')!;
   await app.evaluate('hydrateGitHubConnections(document)');
-  host.querySelector('[data-github-start]').click();
+  host.querySelector<HTMLElement>('[data-github-start]')!.click();
   await settle(5);
-  assert.match(host.textContent, /ABCD-EFGH/);
-  assert.equal(host.querySelector('a').href, 'https://github.com/login/device');
+  assert.match(host.textContent ?? '', /ABCD-EFGH/);
+  assert.equal(host.querySelector('a')!.href, 'https://github.com/login/device');
   assert.equal(app.router.calls.filter(call => call.path === '/api/auth/github/poll').length, 0);
-  assert.equal(app.window.githubTimers.at(-1).delay, 5000);
-  await app.window.githubTimers.at(-1).callback();
-  assert.match(host.textContent, /已连接 GitHub · my-github-account/);
+  const win = app.window as unknown as {
+    githubTimers: Array<{ callback: () => Promise<void>; delay: number }>;
+    githubSelected?: { full_name: string; default_branch: string };
+  };
+  assert.equal(win.githubTimers.at(-1)!.delay, 5000);
+  await win.githubTimers.at(-1)!.callback();
+  assert.match(host.textContent ?? '', /已连接 GitHub · my-github-account/);
   assert.equal(app.evaluate('userById(1).gitHubCredentialConfigured'), true);
-  assert.equal(host.querySelector('[data-github-start]').disabled, false);
-  const call = app.router.calls.find(call => call.path === '/api/auth/github/poll');
+  assert.equal(host.querySelector<HTMLButtonElement>('[data-github-start]')!.disabled, false);
+  const call = app.router.calls.find(call => call.path === '/api/auth/github/poll')!;
   assert.deepEqual(call.body, { flowId: 'opaque-flow' });
 });
 
-async function openDeviceCode(t, { secure, execResult = true }) {
+async function openDeviceCode(t: test.TestContext, { secure, execResult = true }: { secure: boolean; execResult?: boolean }) {
   const app = await loadApp();
   t.after(app.close);
   app.router.get('/api/auth/github', { enabled: true });
   app.router.post('/api/auth/github/device', { flowId: 'opaque-flow', userCode: 'ABCD-EFGH', expiresIn: 900, interval: 5 });
   Object.defineProperty(app.window, 'isSecureContext', { configurable: true, value: secure });
-  const clipboardWrites = [], execCalls = [];
-  Object.defineProperty(app.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (value) => { clipboardWrites.push(value); } } });
-  app.document.execCommand = (command) => {
-    const active = app.document.activeElement;
-    execCalls.push({ command, value: active?.value, selected: active?.value?.slice(active.selectionStart, active.selectionEnd), inStatus: !!active?.closest?.('[data-github-status]') });
+  const clipboardWrites: string[] = [];
+  const execCalls: Array<{ command: string; value?: string; selected?: string; inStatus: boolean }> = [];
+  Object.defineProperty(app.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (value: string) => { clipboardWrites.push(value); } } });
+  (app.document as unknown as { execCommand: (cmd: string) => boolean }).execCommand = (command: string) => {
+    const active = app.document.activeElement as HTMLInputElement | null;
+    execCalls.push({ command, value: active?.value, selected: active?.value?.slice(active.selectionStart ?? 0, active.selectionEnd ?? 0), inStatus: !!active?.closest?.('[data-github-status]') });
     return execResult;
   };
   app.evaluate(`
@@ -47,12 +52,12 @@ async function openDeviceCode(t, { secure, execResult = true }) {
     const host=document.createElement('div');host.id='github-copy-test';host.innerHTML=githubConnectHTML();document.body.append(host);
     window.setTimeout=()=>0;
   `);
-  const host = app.document.querySelector('#github-copy-test');
+  const host = app.document.querySelector<HTMLElement>('#github-copy-test')!;
   await app.evaluate('hydrateGitHubConnections(document)');
-  host.querySelector('[data-github-start]').click();
+  host.querySelector<HTMLElement>('[data-github-start]')!.click();
   await settle(5);
-  const copy = [...host.querySelectorAll('button')].find((button) => button.textContent === '复制授权码');
-  const link = host.querySelector('a[href="https://github.com/login/device"]');
+  const copy = [...host.querySelectorAll('button')].find((button) => button.textContent === '复制授权码')!;
+  const link = host.querySelector<HTMLAnchorElement>('a[href="https://github.com/login/device"]')!;
   link.addEventListener('click', (event) => event.preventDefault());
   return { app, host, copy, link, clipboardWrites, execCalls };
 }
@@ -79,8 +84,8 @@ test('GitHub device code is selected for manual copy when the browser refuses to
   copy.click();
   await settle(3);
   assert.equal(execCalls.length, 1);
-  assert.match(copy.textContent, /已选中/);
-  assert.equal(app.window.getSelection().toString(), 'ABCD-EFGH');
+  assert.match(copy.textContent ?? '', /已选中/);
+  assert.equal((app.window as unknown as { getSelection(): { toString(): string } }).getSelection().toString(), 'ABCD-EFGH');
 });
 
 test('GitHub device code uses the Clipboard API in secure contexts', async (t) => {
@@ -103,21 +108,22 @@ test('GitHub repository picker loads pages, filters names, and fills the actual 
     state.data.users=[{id:1,gitHubCredentialConfigured:true}];
     mountGitHubRepoPicker(host,repository=>{window.githubSelected=repository});
   `);
-  const host = app.document.querySelector('#github-picker-test');
-  host.querySelector('[data-github-load]').click();
+  const host = app.document.querySelector<HTMLElement>('#github-picker-test')!;
+  host.querySelector<HTMLElement>('[data-github-load]')!.click();
   await settle(5);
-  assert.match(host.textContent, /team\/private · 私有/);
-  host.querySelector('[data-github-more]').click();
+  assert.match(host.textContent ?? '', /team\/private · 私有/);
+  host.querySelector<HTMLElement>('[data-github-more]')!.click();
   await settle(5);
-  const search = host.querySelector('[data-github-search]');
+  const search = host.querySelector<HTMLInputElement>('[data-github-search]')!;
   search.value = 'me/';
   search.dispatchEvent(new app.window.Event('input'));
-  const select = host.querySelector('[data-github-repo]');
+  const select = host.querySelector<HTMLSelectElement>('[data-github-repo]')!;
   assert.equal(select.options.length, 2);
   select.options[1].selected = true;
   select.dispatchEvent(new app.window.Event('change'));
-  assert.equal(app.window.githubSelected.full_name, 'me/public');
-  assert.equal(app.window.githubSelected.default_branch, 'trunk');
+  const win = app.window as unknown as { githubSelected: { full_name: string; default_branch: string } };
+  assert.equal(win.githubSelected.full_name, 'me/public');
+  assert.equal(win.githubSelected.default_branch, 'trunk');
   assert.equal(host.querySelector('[data-github-more]'), null);
 });
 
@@ -129,13 +135,13 @@ test('GitHub setup keeps deployment configuration out of personal authorization'
     state.currentUser={id:1,loginName:'owner'};
     const host=document.createElement('div');host.id='github-error-test';host.innerHTML=githubConnectHTML();document.body.append(host);
   `);
-  const host = app.document.querySelector('#github-error-test');
+  const host = app.document.querySelector<HTMLElement>('#github-error-test')!;
   await app.evaluate('hydrateGitHubConnections(document)');
   await settle(5);
-  assert.doesNotMatch(host.textContent, /管理员|Client ID|configured-client/);
+  assert.doesNotMatch(host.textContent ?? '', /管理员|Client ID|configured-client/);
   assert.equal(host.querySelector('[data-github-client]'), null);
-  assert.equal(host.querySelector('[data-github-start]').disabled, false);
-  assert.equal(host.querySelector('[data-github-start]').hidden, false);
+  assert.equal(host.querySelector<HTMLButtonElement>('[data-github-start]')!.disabled, false);
+  assert.equal(host.querySelector<HTMLButtonElement>('[data-github-start]')!.hidden, false);
   assert.equal(app.router.calls.some(call=>call.path==='/api/auth/github/device'), false);
   assert.equal(app.router.calls.some(call=>call.path==='/api/auth/github/config'), false);
 });
@@ -146,11 +152,11 @@ test('GitHub settings has a single row and separates authorization from manual s
   app.evaluate(`state.currentUser={id:1,isGuest:false};state.data.users[0]={id:1};renderPersonalSettings();openCredentialWizard('gitToken')`);
   await settle(4);
   assert.equal(app.document.querySelector('#personalSettingsContent > .personal-settings-card'),null);
-  const wizard=app.document.querySelector('#credentialWizard');
+  const wizard=app.document.querySelector<HTMLElement>('#credentialWizard')!;
   assert.equal(wizard.querySelector('input[name="secret"]'),null);
-  assert.match(wizard.textContent,/已停用/);
-  assert.equal(wizard.querySelector('[data-github-start]').hidden,true);
-  wizard.querySelector('[data-github-method="manual"]').click();
+  assert.match(wizard.textContent ?? '',/已停用/);
+  assert.equal(wizard.querySelector<HTMLElement>('[data-github-start]')!.hidden,true);
+  wizard.querySelector<HTMLElement>('[data-github-method="manual"]')!.click();
   assert.ok(wizard.querySelector('input[name="secret"]'));
   assert.equal(wizard.querySelector('[data-github-connect]'),null);
 });

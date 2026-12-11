@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp } from '../lib/load-app.mjs';
+import { loadApp, type LoadedApp } from '../lib/load-app.mjs';
+
+function q<T extends HTMLElement = HTMLElement>(app: LoadedApp, selector: string): T {
+  return app.document.querySelector<T>(selector)!;
+}
+
+interface WorkflowCallBody {
+  id: string;
+  nodes: Array<{ id: string; name: string; position: { x: number; y: number }; artifactOutputs?: Array<{ name: string }> }>;
+  browserVerification?: boolean;
+}
 
 test('designer configures routing conditions and join behavior', async (t) => {
   const app = await loadApp(); t.after(app.close);
@@ -10,28 +20,28 @@ test('designer configures routing conditions and join behavior', async (t) => {
     {id:'large',name:'Large',type:'script',script:'echo large',position:{x:300,y:150}},
     {id:'join',name:'Join',type:'script',script:'echo join',position:{x:600,y:80}}
   ],edges:[{id:'small-edge',source:'route',target:'small',when:'success'},{id:'large-edge',source:'route',target:'large',when:'success'},{id:'sj',source:'small',target:'join',when:'success'},{id:'lj',source:'large',target:'join',when:'success'}]};state.selectedNode='route';renderCanvas();renderProperties()`);
-  let type=app.document.querySelector('[data-route-edge="small-edge"] [data-route-field="type"]');
+  let type=q<HTMLSelectElement>(app, '[data-route-edge="small-edge"] [data-route-field="type"]');
   type.value='route';type.dispatchEvent(new app.window.Event('change'));
-  const labels=app.document.querySelector('[data-route-edge="small-edge"] [data-route-field="values"]');
+  const labels=q<HTMLInputElement>(app, '[data-route-edge="small-edge"] [data-route-field="values"]');
   labels.value='small, medium';labels.dispatchEvent(new app.window.Event('change'));
-  assert.deepEqual(Array.from(app.evaluate(`state.workflow.edges[0].condition.values`)),['small','medium']);
-  assert.match(app.document.querySelector('#edges').textContent,/route: small/);
+  assert.deepEqual(Array.from(app.evaluate<string[]>(`state.workflow.edges[0].condition.values`)),['small','medium']);
+  assert.match(q(app, '#edges').textContent ?? '',/route: small/);
   app.evaluate(`state.selectedNode='join';renderProperties()`);
-  const join=app.document.querySelector('#properties [data-p="joinRule"]');
-  assert.match(app.document.querySelector('#properties').textContent,/汇合条件分支/);
+  const join=q<HTMLSelectElement>(app, '#properties [data-p="joinRule"]');
+  assert.match(q(app, '#properties').textContent ?? '',/汇合条件分支/);
   assert.equal(app.evaluate(`flowDiagnostics().some(x=>x.title==='Join'&&x.detail.includes('汇合条件分支'))`),true);
   join.value='none_failed_min_one_success';join.dispatchEvent(new app.window.Event('input'));
   assert.equal(app.evaluate(`state.workflow.nodes.find(n=>n.id==='join').joinRule`),'none_failed_min_one_success');
-  assert.doesNotMatch(app.document.querySelector('#properties').textContent,/汇合条件分支/);
+  assert.doesNotMatch(q(app, '#properties').textContent ?? '',/汇合条件分支/);
   app.evaluate(`state.selectedNode='route';renderProperties()`);
-  const fallback=app.document.querySelector('#properties [data-p="defaultTarget"]');
+  const fallback=q<HTMLSelectElement>(app, '#properties [data-p="defaultTarget"]');
   fallback.value='large';fallback.dispatchEvent(new app.window.Event('input'));
   assert.equal(app.evaluate(`state.workflow.nodes[0].defaultTarget`),'large');
   app.evaluate(`state.workflow.edges[0].condition={type:'artifact',artifact:'classification',pointer:'/size',equals:null};renderProperties()`);
-  assert.equal(app.document.querySelector('[data-route-edge="small-edge"] [data-route-field="equals"]').value,'null');
+  assert.equal(q<HTMLInputElement>(app, '[data-route-edge="small-edge"] [data-route-field="equals"]').value,'null');
 });
 
-async function loadDuplicateEdgeDesigner(t) {
+async function loadDuplicateEdgeDesigner(t: test.TestContext) {
   const app = await loadApp(); t.after(app.close);
   app.evaluate(`switchView('flow');state.workflow={id:'duplicate-edges',projectId:'project-1',name:'Routing',status:'draft',nodes:[
     {id:'left',name:'Left',type:'script',position:{x:20,y:30}},
@@ -45,7 +55,7 @@ async function loadDuplicateEdgeDesigner(t) {
 
 test('routing condition edits only the edge from the selected source when IDs match', async (t) => {
   const app = await loadDuplicateEdgeDesigner(t);
-  const field = key => app.document.querySelector(`[data-route-edge="shared"] [data-route-field="${key}"]`);
+  const field = (key: string) => q<HTMLInputElement | HTMLSelectElement>(app, `[data-route-edge="shared"] [data-route-field="${key}"]`);
   field('type').value = 'route';
   field('type').dispatchEvent(new app.window.Event('change'));
   assert.equal(app.evaluate(`state.workflow.edges[0].condition`), undefined);
@@ -57,16 +67,16 @@ test('routing condition edits only the edge from the selected source when IDs ma
 test('canvas opens the clicked source when edge IDs match across sources', async (t) => {
   const app = await loadDuplicateEdgeDesigner(t);
   const rightEdge = () => [...app.document.querySelectorAll('#edges [data-edge="shared"]')]
-    .find(edge => edge.querySelector('title').textContent.startsWith('Right →'));
-  rightEdge().querySelector('.fd-e-hit').dispatchEvent(new app.window.MouseEvent('click', {bubbles:true}));
+    .find(edge => (edge.querySelector('title')?.textContent ?? '').startsWith('Right →'));
+  rightEdge()!.querySelector('.fd-e-hit')!.dispatchEvent(new app.window.MouseEvent('click', {bubbles:true}));
   assert.equal(app.evaluate(`state.selectedNode`), 'right');
 });
 
 test('canvas deletion preserves an edge with the same ID from another source', async (t) => {
   const app = await loadDuplicateEdgeDesigner(t);
   const rightEdge = [...app.document.querySelectorAll('#edges [data-edge="shared"]')]
-    .find(edge => edge.querySelector('title').textContent.startsWith('Right →'));
-  rightEdge.querySelector('.fd-e-del').dispatchEvent(new app.window.MouseEvent('click', {bubbles:true}));
+    .find(edge => (edge.querySelector('title')?.textContent ?? '').startsWith('Right →'))!;
+  rightEdge.querySelector('.fd-e-del')!.dispatchEvent(new app.window.MouseEvent('click', {bubbles:true}));
   assert.equal(app.evaluate(`state.workflow.edges.find(e=>e.id==='shared')?.source`), 'left');
   assert.equal(app.evaluate(`state.workflow.edges.some(e=>e.id==='shared'&&e.source==='right')`), false);
 });
@@ -75,22 +85,22 @@ test('join diagnostics refresh immediately when clearing a default branch or cha
   const app = await loadDuplicateEdgeDesigner(t);
   app.evaluate(`state.workflow.edges.find(e=>e.id==='other').condition={type:'route',values:['other']};
     state.workflow.nodes.find(n=>n.id==='right').defaultTarget='join';renderProperties();setFlowView('check')`);
-  const warnings = () => app.document.querySelector('#flowCheckPanel').textContent;
-  const edit = (key, value) => {
-    const select = app.document.querySelector(`#properties [data-p="${key}"]`);
+  const warnings = () => q(app, '#flowCheckPanel').textContent ?? '';
+  const edit = (key: string, value: string) => {
+    const select = q<HTMLSelectElement>(app, `#properties [data-p="${key}"]`);
     select.value = value;
     select.dispatchEvent(new app.window.Event('input'));
   };
   assert.match(warnings(), /汇合条件分支/);
   edit('defaultTarget', '');
-  assert.equal(app.document.querySelector('[data-route-edge="shared"] [data-route-field="type"]').disabled, false);
+  assert.equal(q<HTMLSelectElement>(app, '[data-route-edge="shared"] [data-route-field="type"]').disabled, false);
   assert.doesNotMatch(warnings(), /汇合条件分支/);
   edit('defaultTarget', 'join');
   assert.match(warnings(), /汇合条件分支/);
   app.evaluate(`state.selectedNode='join';renderProperties()`);
   edit('joinRule', 'none_failed_min_one_success');
   assert.doesNotMatch(warnings(), /汇合条件分支/);
-  assert.doesNotMatch(app.document.querySelector('#properties').textContent, /汇合条件分支/);
+  assert.doesNotMatch(q(app, '#properties').textContent ?? '', /汇合条件分支/);
   edit('joinRule', '');
   assert.match(warnings(), /汇合条件分支/);
 });
@@ -101,12 +111,12 @@ test('linear agent drawer hides branch configuration', async (t) => {
     {id:'agent',name:'Agent',type:'agent',agentId:'agent-1',position:{x:20,y:30}},
     {id:'next',name:'Next',type:'script',script:'echo ok',position:{x:300,y:30}}
   ],edges:[{id:'edge',source:'agent',target:'next',when:'success'}]};state.selectedNode='agent';renderProperties()`);
-  const body=app.document.querySelector('#properties .fd-db');
+  const body=q(app, '#properties .fd-db');
   const failure=body.querySelector('[data-fail="reject"]');
   const routing=body.querySelector('[data-route-edge="edge"]');
   assert.ok(failure);
   assert.equal(routing, null);
-  assert.equal(body.textContent.includes('分支与汇合'), false);
+  assert.equal(body.textContent!.includes('分支与汇合'), false);
 });
 
 test('agent drawer hides the node artifact editor without dropping existing contracts', async (t) => {
@@ -120,35 +130,40 @@ test('agent drawer hides the node artifact editor without dropping existing cont
     state.genericTemplateAgents=[{id:'review-role',name:'独立评审',artifactOutputs:[{name:'role-report',path:'role/report.md',mediaType:'text/markdown',required:true}]}];
     state.genericTemplateAgentWorkflowId=state.workflow.id;
     state.selectedNode='review';renderProperties()`);
-  const find = (selector) => app.document.querySelector(`#properties ${selector}`);
+  function find<T extends HTMLElement = HTMLElement>(selector: string): T { return app.document.querySelector<T>(`#properties ${selector}`)!; }
   const assertNoEditor = () => {
-    assert.equal(find('#artifactContractRows, #addNodeArtifact, #addSOPHandoff'), null);
-    assert.doesNotMatch(app.document.querySelector('#properties').textContent, /本节点补充\/覆盖产物契约|增加本节点补充产物/);
+    assert.equal(app.document.querySelector('#properties #artifactContractRows, #properties #addNodeArtifact, #properties #addSOPHandoff'), null);
+    assert.doesNotMatch(q(app, '#properties').textContent ?? '', /本节点补充\/覆盖产物契约|增加本节点补充产物/);
     assert.ok(find('#openBoundAgent'));
   };
   assertNoEditor();
-  assert.match(find('.fd-stats').textContent, /2\s*产物/);
-  assert.match(find('[data-fold="gates"]').textContent, /role\/report\.md/);
+  assert.match(find('.fd-stats').textContent ?? '', /2\s*产物/);
+  assert.match(find('[data-fold="gates"]').textContent ?? '', /role\/report\.md/);
   const contract = JSON.stringify(app.evaluate('state.workflow.nodes[0].artifactOutputs'));
-  const name = find('[data-p="name"]');
+  const name = find<HTMLInputElement>('[data-p="name"]');
   name.value = '独立评审（更新）';
   name.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  app.router.put('/api/workflows', (call) => ({ status: 200, body: {...call.body, revision: 1} }));
+  app.router.put('/api/workflows', (call) => ({ status: 200, body: {...(call.body as Record<string, unknown>), revision: 1} }));
   await app.evaluate('saveWorkflow()');
-  const call = app.router.calls.find(c => c.path === '/api/workflows' && c.method === 'PUT');
-  assert.equal(call.body.nodes[0].name, '独立评审（更新）');
-  assert.equal(JSON.stringify(call.body.nodes[0].artifactOutputs), contract);
+  const call = app.router.calls.find(c => c.path === '/api/workflows' && c.method === 'PUT')!;
+  const callBody = call.body as WorkflowCallBody;
+  assert.equal(callBody.nodes[0].name, '独立评审（更新）');
+  assert.equal(JSON.stringify(callBody.nodes[0].artifactOutputs), contract);
   assertNoEditor();
 
   app.evaluate(`state.workflow.nodes[0].artifactOutputs=[];renderProperties()`);
   assertNoEditor();
-  assert.match(find('.fd-stats').textContent, /1\s*产物/);
-  assert.match(find('[data-fold="gates"]').textContent, /role\/report\.md/);
+  assert.match(find('.fd-stats').textContent ?? '', /1\s*产物/);
+  assert.match(find('[data-fold="gates"]').textContent ?? '', /role\/report\.md/);
 });
 
 test('agent nodes show the same executor on the canvas, drawer, and config check', async (t) => {
   const app = await loadApp(); t.after(app.close);
-  const result = app.evaluate(`(()=>{
+  const result = app.evaluate<{
+    tags: Array<{ text: string; warn?: boolean }>;
+    drawers: string[];
+    missingModel: string[];
+  }>(`(()=>{
     switchView('flow');
     state.data.executors=[{id:'codebuddy',name:'CodeBuddy'},{id:'codex',name:'Codex'}];
     state.data.workflows=[{id:'generic-backend',generic:true,nodes:[{id:'design',type:'agent',agentId:'design-role'}]}];
@@ -189,11 +204,11 @@ test('copied LOOP roles still packaged in the source template follow the respons
       {id:'retired',name:'已移出模板节点',type:'agent',agentId:'retired-role-project-1',position:{x:20,y:30}}
     ],edges:[]};
     state.selectedNode='retired';renderCanvas();renderProperties()`);
-  const label = () => app.evaluate(`[nodeMeta(state.workflow.nodes[0]).tags[0].text,$('#properties .fd-stats b').textContent]`);
+  const label = () => app.evaluate<string[]>(`[nodeMeta(state.workflow.nodes[0]).tags[0].text,$('#properties .fd-stats b').textContent]`);
   assert.deepEqual(Array.from(label()), ['CodeBuddy', 'CodeBuddy']);
   await app.evaluate('refreshGenericWorkflowRoles()');
   assert.deepEqual(Array.from(label()), ['跟随责任人', '跟随责任人']);
-  assert.match(app.document.querySelector('#nodes .flow-node[data-id="retired"]').textContent, /跟随责任人/);
+  assert.match(q(app, '#nodes .flow-node[data-id="retired"]').textContent ?? '', /跟随责任人/);
 });
 
 test('routing picker disables unsupported node kinds and scopes', async (t) => {
@@ -205,9 +220,9 @@ test('routing picker disables unsupported node kinds and scopes', async (t) => {
     {id:'other',name:'Other',type:'script',position:{x:600,y:160}}
   ],edges:[{id:'repo-edge',source:'repo-script',target:'next',when:'success'},{id:'repo-other',source:'repo-script',target:'other',when:'success'},{id:'sop-edge',source:'nested',target:'next',when:'success'},{id:'sop-other',source:'nested',target:'other',when:'success'}]};
     state.selectedNode='repo-script';renderProperties()`);
-  assert.equal(app.document.querySelector('[data-route-edge="repo-edge"] [data-route-field="type"] option[value="route"]').disabled,true);
+  assert.equal(q<HTMLOptionElement>(app, '[data-route-edge="repo-edge"] [data-route-field="type"] option[value="route"]').disabled,true);
   app.evaluate(`state.selectedNode='nested';renderProperties()`);
-  assert.equal(app.document.querySelector('[data-route-edge="sop-edge"] [data-route-field="type"] option[value="route"]').disabled,true);
+  assert.equal(q<HTMLOptionElement>(app, '[data-route-edge="sop-edge"] [data-route-field="type"] option[value="route"]').disabled,true);
 });
 
 test('routing picker keeps backend-supported agent routes enabled', async (t) => {
@@ -218,13 +233,26 @@ test('routing picker keeps backend-supported agent routes enabled', async (t) =>
     {id:'other',name:'Other',type:'script',position:{x:300,y:160}}
   ],edges:[{id:'next-edge',source:'router',target:'next',when:'success'},{id:'other-edge',source:'router',target:'other',when:'success'}]};
     state.selectedNode='router';renderProperties()`);
-  assert.equal(app.document.querySelector('[data-route-edge="next-edge"] [data-route-field="type"] option[value="route"]').disabled,false);
+  assert.equal(q<HTMLOptionElement>(app, '[data-route-edge="next-edge"] [data-route-field="type"] option[value="route"]').disabled,false);
 });
 
 test('flow editor manages preview contracts, nodes, connections, diagnostics, and properties', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const result = app.evaluate(`(()=>{
+  const result = app.evaluate<{
+    contract: { enabled: boolean; kind: string };
+    preview: { agentId: string; joinRule: string };
+    sinks: number;
+    cycle: { ok: boolean };
+    back: { ok: boolean; why: string };
+    beforeRemove: number;
+    afterRemove: number;
+    reject: string;
+    scriptMeta: { subtitle: string };
+    diagnostics: Array<{ title: string }>;
+    properties: string;
+    dirty: boolean;
+  }>(`(()=>{
     switchView('flow');
     state.workflow={id:'edit-flow',projectId:'project-1',name:'Editor',status:'draft',version:1,
       sandboxProfileId:'sandbox-1',nodes:[
@@ -273,18 +301,19 @@ test('flow editor handles artifact/list editors and saves workflow changes', asy
       {id:'sub',name:'Sub LOOP',type:'sop',sopWorkflowId:'flow-1',position:{x:10,y:10},
        artifactOutputs:[{name:'report',path:'report.md',mediaType:'text/markdown',required:true}]}
     ],edges:[]};state.selectedNode='sub';state.workflowDirty=true;renderAll();renderProperties()`);
-  const name = app.document.querySelector('#properties [data-ak="name"]');
+  const name = q<HTMLInputElement>(app, '#properties [data-ak="name"]');
   name.value = 'handoff';
   name.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  app.document.querySelector('#addSOPHandoff')?.click();
+  app.document.querySelector<HTMLElement>('#addSOPHandoff')?.click();
   assert.equal(app.evaluate(`state.workflow.nodes[0].artifactOutputs.length`), 2);
   assert.equal(app.evaluate(`state.workflow.nodes[0].artifactOutputs[0].name`), 'handoff');
 
-  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...call.body, revision: 1 } }));
+  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...(call.body as Record<string, unknown>), revision: 1 } }));
   await app.evaluate(`saveWorkflow()`);
-  const call = app.router.calls.find((c) => c.path === '/api/workflows' && c.method === 'PUT');
-  assert.equal(call.body.id, 'save-flow');
-  assert.equal(call.body.nodes[0].artifactOutputs[0].name, 'handoff');
+  const call = app.router.calls.find((c) => c.path === '/api/workflows' && c.method === 'PUT')!;
+  const callBody = call.body as WorkflowCallBody;
+  assert.equal(callBody.id, 'save-flow');
+  assert.equal(callBody.nodes[0].artifactOutputs![0].name, 'handoff');
   assert.equal(app.evaluate(`state.workflowDirty`), false);
 });
 
@@ -292,10 +321,10 @@ test('LOOP browser verification defaults off and saves the switch value', async 
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`switchView('flow');state.workflow=clone(state.data.workflows[0]);markWorkflowClean();renderAll()`);
-  const toggle = app.document.querySelector('#workflowBrowserVerification');
+  const toggle = q<HTMLInputElement>(app, '#workflowBrowserVerification');
   assert.equal(toggle.checked, false);
   assert.equal(toggle.disabled, false);
-  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...call.body, revision: 2 } }));
+  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...(call.body as Record<string, unknown>), revision: 2 } }));
 
   toggle.click();
   assert.equal(app.evaluate('state.workflowDirty'), true);
@@ -306,7 +335,7 @@ test('LOOP browser verification defaults off and saves the switch value', async 
   assert.equal(toggle.checked, false);
   const values = app.router.calls
     .filter((call) => call.path === '/api/workflows' && call.method === 'PUT')
-    .map((call) => call.body.browserVerification);
+    .map((call) => (call.body as WorkflowCallBody).browserVerification);
   assert.deepEqual(values, [true, false]);
 });
 
@@ -317,13 +346,13 @@ test('the canvas toolbar labels automatic arrangement and clicking it lays out d
     nodes:[{id:'a',name:'Build',type:'script',position:{x:320,y:30}},
       {id:'b',name:'Approve',type:'approval',position:{x:20,y:30}}],
     edges:[{id:'edge',source:'a',target:'b',when:'success'}]};markWorkflowClean();renderAll()`);
-  const button = app.document.querySelector('#canvasToolbar #canvasArrange');
+  const button = q<HTMLButtonElement>(app, '#canvasToolbar #canvasArrange');
   assert.equal(button.textContent, '自动整理');
   assert.equal(button.disabled, false);
   button.click();
   assert.equal(app.evaluate('state.workflow.nodes.map(n=>n.position.x).join(",")'), '80,400');
   assert.equal(app.evaluate('state.workflowDirty'), true);
-  app.document.querySelector('#canvasUndo').click();
+  q(app, '#canvasUndo').click();
   assert.equal(app.evaluate('state.workflow.nodes.map(n=>n.position.x).join(",")'), '320,20');
 });
 
@@ -338,20 +367,20 @@ test('flow preview properties persist the CLI, model and SPA fallback', async (t
   app.router.get('/api/executor-models', catalog);
   app.evaluate(`state.data.executors=[{id:'codebuddy',name:'CodeBuddy'},{id:'codex',name:'Codex'}];switchView('flow');addNode('preview',{at:{x:200,y:100}});renderProperties()`);
   await app.evaluate('loadExecutorModelCatalogs()');
-  const executor = app.document.querySelector('#previewNodeExecutor');
+  const executor = q<HTMLSelectElement>(app, '#previewNodeExecutor');
   assert.deepEqual([...executor.options].map(option => option.value), ['', 'codex']);
-  assert.equal(app.document.querySelector('#previewNodeExecutorStatus').hidden, true);
+  assert.equal(q(app, '#previewNodeExecutorStatus').hidden, true);
   assert.equal(executor.value, '');
   assert.equal(app.evaluate('state.workflow.preview.executorId'), '');
-  assert.equal(app.document.querySelector('#previewNodeModel').disabled, true);
+  assert.equal(q<HTMLSelectElement>(app, '#previewNodeModel').disabled, true);
   executor.value = 'codex';
   executor.dispatchEvent(new app.window.Event('change'));
-  const model = app.document.querySelector('#previewNodeModel');
+  const model = q<HTMLSelectElement>(app, '#previewNodeModel');
   assert.equal(model.value, 'preview-model');
   assert.deepEqual([...model.options].map(option => option.value), ['preview-model', 'preview-other']);
   model.value = model.options[model.options.length - 1].value;
   model.dispatchEvent(new app.window.Event('change'));
-  const spa = app.document.querySelector('#previewNodeSpa');
+  const spa = q<HTMLInputElement>(app, '#previewNodeSpa');
   spa.checked = false;
   spa.dispatchEvent(new app.window.Event('change'));
   assert.equal(app.evaluate(`state.workflow.preview.model`), model.value);
@@ -363,13 +392,13 @@ test('flow preview properties persist the CLI, model and SPA fallback', async (t
   app.router.get('/api/executor-models', {...catalog, codex: {...catalog.codex, configured:false}});
   app.evaluate('renderProperties()');
   await app.evaluate('loadExecutorModelCatalogs()');
-  const savedExecutor = app.document.querySelector('#previewNodeExecutor');
-  const savedModel = app.document.querySelector('#previewNodeModel');
+  const savedExecutor = q<HTMLSelectElement>(app, '#previewNodeExecutor');
+  const savedModel = q<HTMLSelectElement>(app, '#previewNodeModel');
   assert.deepEqual([...savedExecutor.options].map(option => [option.value, option.disabled]), [['', false], ['codex', true]]);
   assert.equal(savedExecutor.value, 'codex');
   assert.equal(savedModel.value, 'preview-other');
   assert.equal(savedModel.disabled, true);
-  const status = app.document.querySelector('#previewNodeExecutorStatus');
+  const status = q(app, '#previewNodeExecutorStatus');
   assert.equal(status.hidden, false);
   assert.equal(status.textContent, '无可用执行器');
 
@@ -377,7 +406,7 @@ test('flow preview properties persist the CLI, model and SPA fallback', async (t
   savedExecutor.dispatchEvent(new app.window.Event('change'));
   app.evaluate('renderProperties()');
   await app.evaluate('loadExecutorModelCatalogs()');
-  const inherited = app.document.querySelector('#previewNodeExecutor');
+  const inherited = q<HTMLSelectElement>(app, '#previewNodeExecutor');
   assert.equal(inherited.disabled, true);
   assert.equal(inherited.selectedOptions[0].text, '无可用执行器');
   assert.equal(app.evaluate('state.workflow.preview.executorId'), '');
@@ -387,27 +416,28 @@ test('LOOP wizard creates a workflow and publish/delete actions send expected re
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`afConfirm=async()=>true;openSOPWizard()`);
-  const form = app.document.querySelector('#sopCreateForm');
-  form.elements.name.value = 'Release checks';
-  form.elements.description.value = 'Verify release';
-  form.elements.owner.value = 'QA';
-  form.elements.tags.value = 'release, qa';
+  const form = q<HTMLFormElement>(app, '#sopCreateForm');
+  const fields = form.elements as unknown as Record<string, HTMLInputElement>;
+  fields.name.value = 'Release checks';
+  fields.description.value = 'Verify release';
+  fields.owner.value = 'QA';
+  fields.tags.value = 'release, qa';
   app.evaluate(`state.sopTemplate='blank';setSOPWizardStep(2);setSOPWizardStep(3)`);
-  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...call.body, revision: 1 } }));
-  await app.evaluate(`createSOPFromWizard`).call(null, {
+  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...(call.body as Record<string, unknown>), revision: 1 } }));
+  await (app.evaluate(`createSOPFromWizard`) as (ev: { preventDefault(): void; currentTarget: HTMLFormElement }) => Promise<void>).call(null, {
     preventDefault() {},
     currentTarget: form,
   });
   assert.equal(app.evaluate(`state.workflow.name`), 'Release checks');
-  assert.deepEqual(app.evaluate(`state.workflow.tags`).join(','), 'release,qa');
-  assert.doesNotMatch(app.document.querySelector('#workflowMeta').textContent, /v1/);
+  assert.deepEqual(app.evaluate<string[]>(`state.workflow.tags`).join(','), 'release,qa');
+  assert.doesNotMatch(q(app, '#workflowMeta').textContent ?? '', /v1/);
 
-  const current = app.evaluate(`structuredClone(state.workflow)`);
+  const current = app.evaluate<Record<string, unknown>>(`structuredClone(state.workflow)`);
   app.router.post(/^\/api\/workflows\/[^/]+\/publish$/, { ...current, status: 'published', version: 1, revision: 2, publishedRevision: 2 });
   await app.evaluate(`publishWorkflow()`);
   assert.equal(app.evaluate(`state.workflow.status`), 'published');
-  assert.match(app.document.querySelector('#workflowMeta').textContent, /v1/);
-  const id = app.evaluate(`state.workflow.id`);
+  assert.match(q(app, '#workflowMeta').textContent ?? '', /v1/);
+  const id = app.evaluate<string>(`state.workflow.id`);
   app.router.delete(`/api/workflows/${id}`, { ok: true });
   await app.evaluate(`deleteWorkflow(${JSON.stringify(id)})`);
   assert.equal(app.evaluate(`state.data.workflows.some(w=>w.id===${JSON.stringify(id)})`), false);
@@ -417,32 +447,32 @@ test('publishing blocks double clicks and stays disabled until new changes are s
   const app = await loadApp();
   t.after(app.close);
   app.evaluate(`state.workflow={id:'publish-check',projectId:'project-1',name:'Check',status:'published',version:2,revision:4,publishedRevision:4,nodes:[],edges:[]};markWorkflowClean()`);
-  assert.equal(app.document.querySelector('#publishWorkflow').disabled, true);
+  assert.equal(q<HTMLButtonElement>(app, '#publishWorkflow').disabled, true);
   await app.evaluate(`publishWorkflow()`);
   assert.equal(app.router.calls.filter(c=>c.path.endsWith('/publish')).length, 0);
   app.evaluate(`state.workflow.revision=5;state.workflowSaved=clone(state.workflow);renderFlowHeader()`);
-  assert.equal(app.document.querySelector('#publishWorkflow').disabled, false);
-  let finish;
+  assert.equal(q<HTMLButtonElement>(app, '#publishWorkflow').disabled, false);
+  let finish!: (value: unknown) => void;
   app.router.post('/api/workflows/publish-check/publish', () => new Promise(resolve=>{finish=resolve}));
   const first=app.evaluate(`publishWorkflow()`);
   await app.evaluate(`publishWorkflow()`);
-  assert.equal(app.document.querySelector('#publishWorkflow').disabled, true);
+  assert.equal(q<HTMLButtonElement>(app, '#publishWorkflow').disabled, true);
   assert.equal(app.router.calls.filter(c=>c.path.endsWith('/publish')).length, 1);
   assert.equal(app.router.calls.filter(c=>c.path==='/api/workflows'&&c.method==='PUT').length, 0);
-  finish({...app.evaluate(`structuredClone(state.workflow)`),version:3,revision:6,publishedRevision:6});
+  finish({...app.evaluate<Record<string, unknown>>(`structuredClone(state.workflow)`),version:3,revision:6,publishedRevision:6});
   await first;
-  assert.equal(app.document.querySelector('#publishWorkflow').disabled, true);
+  assert.equal(q<HTMLButtonElement>(app, '#publishWorkflow').disabled, true);
   app.evaluate(`state.workflow.description='Changed';dirty()`);
-  assert.equal(app.document.querySelector('#publishWorkflow').disabled, false);
+  assert.equal(q<HTMLButtonElement>(app, '#publishWorkflow').disabled, false);
 });
 
 test('switching workflows explicitly offers to discard edits or continue editing', async (t) => {
   const app=await loadApp();t.after(app.close);
   app.evaluate(`state.data.workflows.push({id:'another-flow',name:'Another',nodes:[],edges:[]});state.workflowDirty=true`);
   const pending=app.evaluate(`switchFlowWorkflow('another-flow')`);
-  assert.equal(app.document.querySelector('#confirmOkBtn').textContent,'放弃修改并切换');
-  assert.equal(app.document.querySelector('#confirmCancelBtn').textContent,'继续编辑');
-  app.document.querySelector('#confirmCancelBtn').click();
+  assert.equal(q(app, '#confirmOkBtn').textContent,'放弃修改并切换');
+  assert.equal(q(app, '#confirmCancelBtn').textContent,'继续编辑');
+  q(app, '#confirmCancelBtn').click();
   assert.equal(await pending,false);
 });
 
@@ -454,9 +484,9 @@ test('switching a routed script to repository scope clears its conditions after 
     {id:'large',name:'Large',type:'script',position:{x:300,y:160}}
   ],edges:[{id:'small-edge',source:'route',target:'small',when:'success',condition:{type:'route',values:['small']}},{id:'large-edge',source:'route',target:'large',when:'success'}]};
   state.selectedNode='route';renderProperties()`);
-  const switchScope = async (confirmed) => {
+  const switchScope = async (confirmed: boolean) => {
     app.evaluate(`afConfirm=async()=>${confirmed}`);
-    const scope = app.document.querySelector('#properties [data-p="executionScope"]');
+    const scope = q<HTMLSelectElement>(app, '#properties [data-p="executionScope"]');
     scope.value = 'repositories';
     scope.dispatchEvent(new app.window.Event('input'));
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -492,7 +522,7 @@ test('saving after dragging flowchart nodes forces auto-arrange and fits the can
     markWorkflowClean();renderAll();
   `);
 
-  const nodeA = app.document.querySelector('#nodes .flow-node[data-id="a"]');
+  const nodeA = q(app, '#nodes .flow-node[data-id="a"]') as HTMLElement & { setPointerCapture?: (id: number) => void };
   nodeA.setPointerCapture = () => {};
   nodeA.dispatchEvent(new app.window.MouseEvent('pointerdown', { button: 0, clientX: 100, clientY: 100, bubbles: true }));
   nodeA.dispatchEvent(new app.window.MouseEvent('pointermove', { button: 0, clientX: 700, clientY: 460, bubbles: true }));
@@ -502,20 +532,20 @@ test('saving after dragging flowchart nodes forces auto-arrange and fits the can
 
   // Move b out of alignment as well, then save via the header Save button.
   app.evaluate(`state.workflow.nodes[1].position={x:1200,y:900};renderCanvas()`);
-  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...call.body, revision: 2 } }));
-  app.document.querySelector('#saveWorkflow').click();
+  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...(call.body as Record<string, unknown>), revision: 2 } }));
+  q(app, '#saveWorkflow').click();
   await new Promise((resolve) => setTimeout(resolve, 30));
 
-  const putCall = app.router.calls.find((c) => c.path === '/api/workflows' && c.method === 'PUT');
+  const putCall = app.router.calls.find((c) => c.path === '/api/workflows' && c.method === 'PUT')!;
   assert.ok(putCall);
-  assert.deepEqual(putCall.body.nodes.map((n) => n.position), [
+  assert.deepEqual((putCall.body as WorkflowCallBody).nodes.map((n) => n.position), [
     { x: 80, y: 80 },
     { x: 400, y: 80 },
     { x: 400, y: 270 },
   ]);
   assert.equal(app.evaluate('state.workflowDirty'), false);
-  assert.equal(app.document.querySelector('#nodes .flow-node[data-id="a"]').style.left, '80px');
-  assert.equal(app.document.querySelector('#nodes .flow-node[data-id="b"]').style.left, '400px');
+  assert.equal(q(app, '#nodes .flow-node[data-id="a"]').style.left, '80px');
+  assert.equal(q(app, '#nodes .flow-node[data-id="b"]').style.left, '400px');
   assert.ok(app.evaluate(`
     state.workflow.nodes.every(node=>{
       const {x,y,zoom}=flowViewport;
@@ -538,22 +568,22 @@ test('publishing forces auto-arrange and saves layout even on an unarranged clea
     markWorkflowClean();renderAll();
   `);
   assert.equal(app.evaluate('state.workflowDirty'), false);
-  assert.equal(app.document.querySelector('#publishWorkflow').disabled, false);
+  assert.equal(q<HTMLButtonElement>(app, '#publishWorkflow').disabled, false);
 
-  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...call.body, revision: 3 } }));
+  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...(call.body as Record<string, unknown>), revision: 3 } }));
   app.router.post('/api/workflows/publish-arrange/publish', () => {
-    const lastPut = app.router.calls.filter((c) => c.path === '/api/workflows' && c.method === 'PUT').at(-1);
-    return { status: 200, body: { ...lastPut.body, status: 'published', version: 1, revision: 4, publishedRevision: 4 } };
+    const lastPut = app.router.calls.filter((c) => c.path === '/api/workflows' && c.method === 'PUT').at(-1)!;
+    return { status: 200, body: { ...(lastPut.body as Record<string, unknown>), status: 'published', version: 1, revision: 4, publishedRevision: 4 } };
   });
 
-  app.document.querySelector('#publishWorkflow').click();
+  q(app, '#publishWorkflow').click();
   await new Promise((resolve) => setTimeout(resolve, 40));
 
   const putCalls = app.router.calls.filter((c) => c.path === '/api/workflows' && c.method === 'PUT');
   const publishCalls = app.router.calls.filter((c) => c.path === '/api/workflows/publish-arrange/publish');
   assert.equal(putCalls.length, 1);
   assert.equal(publishCalls.length, 1);
-  assert.deepEqual(putCalls[0].body.nodes.map((n) => [n.id, n.position]), [
+  assert.deepEqual((putCalls[0].body as WorkflowCallBody).nodes.map((n) => [n.id, n.position]), [
     ['b', { x: 400, y: 80 }],
     ['a', { x: 80, y: 80 }],
   ]);
@@ -574,14 +604,14 @@ test('failed save after auto-arrange preserves arranged canvas, keeps dirty stat
     markWorkflowClean();flowHistory.clear();renderAll();
   `);
   app.router.put('/api/workflows', () => ({ status: 500, body: { error: 'save failed' } }));
-  await assert.rejects(() => app.evaluate('saveWorkflow()'));
-  assert.deepEqual(JSON.parse(app.evaluate('JSON.stringify(state.workflow.nodes.map(n=>n.position))')), [
+  await assert.rejects(() => app.evaluate('saveWorkflow()') as Promise<unknown>);
+  assert.deepEqual(JSON.parse(app.evaluate<string>('JSON.stringify(state.workflow.nodes.map(n=>n.position))')), [
     { x: 80, y: 80 },
     { x: 400, y: 80 },
   ]);
   assert.equal(app.evaluate('state.workflowDirty'), true);
   assert.equal(app.evaluate('flowHistory.undo()'), true);
-  assert.deepEqual(JSON.parse(app.evaluate('JSON.stringify(state.workflow.nodes.map(n=>n.position))')), [
+  assert.deepEqual(JSON.parse(app.evaluate<string>('JSON.stringify(state.workflow.nodes.map(n=>n.position))')), [
     { x: 520, y: 320 },
     { x: 10, y: 40 },
   ]);
@@ -599,9 +629,9 @@ test('read-only workflows are not rearranged or mutated on save or publish attem
       ],edges:[{id:'e1',source:'a',target:'b',when:'success'}]};
     markWorkflowClean();renderAll();
   `);
-  await assert.rejects(() => app.evaluate('saveWorkflow()'), /shared LOOP is read-only/);
+  await assert.rejects(() => app.evaluate('saveWorkflow()') as Promise<unknown>, /shared LOOP is read-only/);
   await app.evaluate('publishWorkflow()');
-  assert.deepEqual(JSON.parse(app.evaluate('JSON.stringify(state.workflow.nodes.map(n=>n.position))')), [
+  assert.deepEqual(JSON.parse(app.evaluate<string>('JSON.stringify(state.workflow.nodes.map(n=>n.position))')), [
     { x: 520, y: 320 },
     { x: 10, y: 40 },
   ]);
@@ -624,7 +654,7 @@ test('saving from check view avoids clearing check panel and fits canvas on retu
   `);
   await new Promise((resolve) => setTimeout(resolve, 30));
   const checkHeading = app.document.querySelector('#flowCheckPanel .flow-check-heading');
-  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...call.body, revision: 2 } }));
+  app.router.put('/api/workflows', (call) => ({ status: 200, body: { ...(call.body as Record<string, unknown>), revision: 2 } }));
   await app.evaluate('saveWorkflow()');
   assert.equal(app.document.querySelector('#flowCheckPanel .flow-check-heading'), checkHeading);
   app.evaluate(`setFlowView('canvas')`);

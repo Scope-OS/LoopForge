@@ -20,7 +20,7 @@ test('icon motion skips icons without artwork and still animates known ones', as
   button.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 }));
   await settle(6);
 
-  const [unknown, known] = button.querySelectorAll('svg.agent-icon');
+  const [unknown, known] = button.querySelectorAll<SVGElement>('svg.agent-icon');
   assert.equal(unknown.dataset.iconMotion, 'idle', 'unknown icon must stay idle instead of throwing');
   assert.equal(known.dataset.iconMotion, 'once', 'known icon still animates');
   await settle(6);

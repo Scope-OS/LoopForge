@@ -3,17 +3,21 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
+import { JSDOM, type JSDOMWindow } from 'jsdom';
 import { WEB_ROOT } from '../lib/load-app.mjs';
+
+interface EnglishWindow extends JSDOMWindow {
+  lfTranslate: (zh: string) => string;
+}
 
 const HAN = /[㐀-鿿]/;
 
-async function englishPage() {
+async function englishPage(): Promise<EnglishWindow> {
   const dom = new JSDOM('<html data-lang="en"><body></body></html>', { runScripts: 'outside-only', url: 'http://127.0.0.1/' });
   for (const file of ['i18n-en.js', 'i18n.js']) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file }).runInContext(dom.getInternalVMContext());
   }
-  return dom.window;
+  return dom.window as unknown as EnglishWindow;
 }
 
 const HOME = [
@@ -97,9 +101,9 @@ test('English mode leaves names and messages people typed as written, even when 
     <section aria-label="个人的会话"><button class="sidebar-section-heading"><span data-i18n-skip="" title="个人">个人</span></button></section>
     <section aria-label="个人对话的会话"><button class="sidebar-section-heading"><span title="个人对话">个人对话</span></button></section>`;
   await new Promise((resolve) => window.setTimeout(resolve, 0));
-  const $ = (selector) => window.document.querySelector(selector);
+  const $ = (selector: string) => window.document.querySelector(selector)!;
   const rows = window.document.querySelectorAll('.session-link');
-  assert.equal(rows[0].querySelector('span').textContent, '保存');
+  assert.equal(rows[0].querySelector('span')!.textContent, '保存');
   assert.equal(rows[0].getAttribute('title'), '保存 · 个人 · Reply finished');
   assert.equal(rows[0].querySelectorAll('.session-project-tag')[0].textContent, '取消');
   assert.equal(rows[0].querySelectorAll('.session-project-tag')[1].textContent, 'Scheduled');
@@ -108,12 +112,12 @@ test('English mode leaves names and messages people typed as written, even when 
   assert.equal($('.conversation-title button').getAttribute('aria-label'), '保存');
   assert.equal($('.user-bubble').textContent, '取消');
   assert.equal($('.markdown').textContent, '保存');
-  assert.doesNotMatch($('.live-elapsed').textContent, HAN);
+  assert.doesNotMatch($('.live-elapsed').textContent ?? '', HAN);
   const sections = window.document.querySelectorAll('section');
-  assert.equal(sections[0].querySelector('span').textContent, '个人');
+  assert.equal(sections[0].querySelector('span')!.textContent, '个人');
   assert.equal(sections[0].getAttribute('aria-label'), '个人 conversations');
-  assert.doesNotMatch(sections[1].textContent, HAN);
-  assert.doesNotMatch(sections[1].getAttribute('aria-label'), HAN);
+  assert.doesNotMatch(sections[1].textContent ?? '', HAN);
+  assert.doesNotMatch(sections[1].getAttribute('aria-label') ?? '', HAN);
 });
 
 test('English mode translates the placeholder in a chat sentence but not a name in the same slot', async (t) => {

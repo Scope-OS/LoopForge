@@ -7,10 +7,10 @@ import { JSDOM } from 'jsdom';
 import { loadApp, WEB_ROOT } from '../lib/load-app.mjs';
 
 const HAN = /[㐀-鿿]/;
-const squash = s => s.replace(/\s+/g, ' ').trim();
+const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 
 // Runs the real i18n.js pass (with its MutationObserver) over rendered markup.
-async function translatedInEnglish(html) {
+async function translatedInEnglish(html: string) {
   const dom = new JSDOM('<!doctype html><html data-lang="en"><body></body></html>', {
     runScripts: 'outside-only', url: 'http://127.0.0.1/',
   });
@@ -36,7 +36,7 @@ const BRANCH = {
   workBranch: 'feature/conv-1-20261201',
 };
 
-async function conversationPanes(lang) {
+async function conversationPanes(lang: string) {
   const app = await loadApp({ lang });
   app.evaluate(`
     state.currentUser={id:7,loginName:'reviewer'};
@@ -44,7 +44,12 @@ async function conversationPanes(lang) {
     state.data.workflows=[];
     state.data.runs=[{id:'run-ws',kind:'workspace',projectId:'p1',executionContext:{issueId:'conv-1',projectId:'p1'},repositories:[${JSON.stringify(BRANCH)}]}];
   `);
-  const out = app.evaluate(`(() => {
+  const out = app.evaluate<{
+    delivery: string;
+    pane: string;
+    accept: string;
+    stage: { label: string; hint: string; short: string };
+  }>(`(() => {
     const issue=${JSON.stringify(ISSUE)};
     const data={run:state.data.runs[0],requirement:{conversation:{sessionId:'chat-1',available:true,branches:[${JSON.stringify(BRANCH)}]}}};
     return {
@@ -102,7 +107,8 @@ test('English designer and run graph edge tooltips are fully English', async () 
       .runInContext(dom.getInternalVMContext());
   }
   const title = 'Generate acceptance report → Please confirm the acceptance report · 点击配置条件';
-  const out = dom.window.lfTranslate ? dom.window.lfTranslate(title) : title;
+  const out = (dom.window as unknown as { lfTranslate?: (s: string) => string }).lfTranslate
+    ? (dom.window as unknown as { lfTranslate: (s: string) => string }).lfTranslate(title) : title;
   assert.equal(out, 'Generate acceptance report → Please confirm the acceptance report · click to set the condition');
   dom.window.close();
 });
@@ -112,7 +118,7 @@ test('English designer and run graph edge tooltips are fully English', async () 
 test('English MR outcome card translates as a whole sentence', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
-  const bodies = app.evaluate(`(() => {
+  const bodies = app.evaluate<{ merged: string; integrated: string }>(`(() => {
     const base=${JSON.stringify({ id: 'conv-mr', projectId: 'p1', number: 8, source: 'local', title: 'MR delivery', status: 'in_review', conversationSessionId: 'chat-8' })};
     const mk=(state)=>({...base,deliveryState:'merged',deliveryMrState:state,deliveryMrs:[{url:'https://git.example.com/team/svc/-/merge_requests/3',state}]});
     return {merged:issueOutcome(mk('merged')).body,integrated:issueOutcome(mk('integrated')).body};
@@ -132,7 +138,7 @@ test('English branch chip keeps a Chinese branch name verbatim', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   const branch = { ...BRANCH, workBranch: 'feature/待验收' };
-  const html = app.evaluate(`(() => {
+  const html = app.evaluate<string>(`(() => {
     state.data.projects=[{id:'p1',key:'SWP',name:'Sweep',ownerId:7,members:[]}];state.projectFilter='p1';
     state.data.runs=[{id:'run-ws',kind:'workspace',projectId:'p1',executionContext:{issueId:'conv-1',projectId:'p1'},repositories:[${JSON.stringify(branch)}]}];
     const issue=${JSON.stringify(ISSUE)};
@@ -141,7 +147,7 @@ test('English branch chip keeps a Chinese branch name verbatim', async (t) => {
   })()`);
   const { dom, host } = await translatedInEnglish(html);
   t.after(() => dom.window.close());
-  assert.ok(host.textContent.includes('feature/待验收'), 'branch name was rewritten');
+  assert.ok((host.textContent ?? '').includes('feature/待验收'), 'branch name was rewritten');
   const titles = [...host.querySelectorAll('.conv-branch')].map((el) => el.getAttribute('title') || '');
   assert.ok(titles.some((title) => title === 'Open branch feature/待验收 in GitHub'), `tooltip not translated: ${titles.join(' | ')}`);
 });

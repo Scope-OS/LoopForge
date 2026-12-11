@@ -3,27 +3,31 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
+import { JSDOM, type JSDOMWindow } from 'jsdom';
 import { loadApp, WEB_ROOT } from '../lib/load-app.mjs';
+
+interface EnglishWindow extends JSDOMWindow {
+  lfTranslate: (zh: string) => string;
+}
 
 const HAN = /[\u3400-\u9fff]/;
 const ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip', 'data-tooltip'];
 
 // A page in English mode: i18n.js rewrites the Chinese copy with i18n-en.js.
-async function englishPage(html) {
+async function englishPage(html: string): Promise<EnglishWindow> {
   const dom = new JSDOM(html.replace('<html', '<html data-lang="en"'), { runScripts: 'outside-only', url: 'http://127.0.0.1/' });
   for (const file of ['i18n-en.js', 'i18n.js']) {
     new vm.Script(await readFile(path.join(WEB_ROOT, file), 'utf8'), { filename: file }).runInContext(dom.getInternalVMContext());
   }
-  return dom.window;
+  return dom.window as unknown as EnglishWindow;
 }
 
-function leftoverChinese(roots) {
-  const left = [];
+function leftoverChinese(roots: Element[]): string[] {
+  const left: string[] = [];
   for (const root of roots) {
     for (const el of [root, ...root.querySelectorAll('*')]) {
       if (el.closest('[data-i18n-skip]')) continue;
-      for (const node of el.childNodes) if (node.nodeType === 3 && HAN.test(node.nodeValue)) left.push(node.nodeValue.trim());
+      for (const node of el.childNodes) if (node.nodeType === 3 && HAN.test(node.nodeValue ?? '')) left.push((node.nodeValue ?? '').trim());
       for (const name of ATTRS) {
         const value = el.getAttribute(name);
         if (value && HAN.test(value)) left.push(`${name}="${value}"`);
@@ -39,8 +43,8 @@ test('English mode leaves no Chinese in the navigation, the top bar or the 个�
   const roots = [...document.querySelectorAll('#platformRail, #settingsSidebar, .topbar, #settingsView .page-heading')];
   assert.equal(roots.length, 4);
   assert.deepEqual(leftoverChinese(roots), []);
-  assert.equal(document.querySelector('#settingsSidebar [data-view="settings"] .nav-label').textContent, 'Personal settings');
-  assert.equal(document.querySelector('#platformRail [data-view="observability"]').dataset.tooltip, 'Usage');
+  assert.equal(document.querySelector('#settingsSidebar [data-view="settings"] .nav-label')!.textContent, 'Personal settings');
+  assert.equal(document.querySelector<HTMLElement>('#platformRail [data-view="observability"]')!.dataset.tooltip, 'Usage');
   window.close();
 });
 
@@ -48,7 +52,7 @@ test('English mode translates every page title and the copy the app renders into
   const app = await loadApp({ dispatchReady: false });
   t.after(app.close);
   const window = await englishPage('<html><body></body></html>');
-  const titles = app.evaluate('viewTitles()');
+  const titles = app.evaluate<Record<string, string>>('viewTitles()');
   const untranslated = Object.entries(titles).filter(([, zh]) => HAN.test(window.lfTranslate(zh)));
   assert.deepEqual(untranslated, []);
   for (const text of ['收起设置导航', '展开设置导航', '收起导航', '展开导航', '返回首页', '拖动调整侧栏宽度，双击恢复默认', '调整侧栏宽度',
@@ -62,12 +66,12 @@ test('English mode translates every page title and the copy the app renders into
 test('the profile appearance group and each theme are translated in English', async (t) => {
   const app = await loadApp({ dispatchReady: false });
   t.after(app.close);
-  const segment = app.evaluate('themeSegmentHTML()');
+  const segment = app.evaluate<string>('themeSegmentHTML()');
   const window = await englishPage('<html><body>' + segment + '</body></html>');
   t.after(() => window.close());
   const document = window.document;
-  assert.equal(document.querySelector('#uppThemeLabel').textContent, 'Appearance');
-  assert.deepEqual(Array.from(document.querySelectorAll('[data-theme-pref]'), el => el.textContent.trim()), ['Light', 'Dark', 'System default']);
+  assert.equal(document.querySelector('#uppThemeLabel')!.textContent, 'Appearance');
+  assert.deepEqual(Array.from(document.querySelectorAll('[data-theme-pref]'), el => (el.textContent ?? '').trim()), ['Light', 'Dark', 'System default']);
 });
 
 test('English mode translates the LOOP evaluation and writeback action', async (t) => {
@@ -76,11 +80,11 @@ test('English mode translates the LOOP evaluation and writeback action', async (
   const window = await englishPage('<html><body></body></html>');
   t.after(() => window.close());
   const panel = window.document.createElement('div');
-  panel.innerHTML = app.evaluate("runEvalPaneHTML({id:'run-english',status:'succeeded'})");
+  panel.innerHTML = app.evaluate<string>("runEvalPaneHTML({id:'run-english',status:'succeeded'})");
   window.document.body.append(panel);
   await new Promise(resolve => window.setTimeout(resolve, 0));
 
-  assert.equal(panel.querySelector('h3').textContent, 'LOOP run evaluation');
+  assert.equal(panel.querySelector('h3')!.textContent, 'LOOP run evaluation');
   assert.equal(window.lfTranslate('打开 LOOP'), 'Open LOOP');
   assert.equal(window.lfTranslate('暂时无法打开回写后的 LOOP，请刷新后再试。'),
     'Could not open the updated LOOP. Refresh and try again.');
@@ -91,7 +95,7 @@ test('English mode translates the 个人配置 credential panel and the hints th
   t.after(app.close);
   const window = await englishPage('<html><body></body></html>');
   const panel = window.document.createElement('div');
-  panel.innerHTML = app.evaluate('credentialPanelHTML({})');
+  panel.innerHTML = app.evaluate<string>('credentialPanelHTML({})');
   window.document.body.append(panel);
   await new Promise((resolve) => window.setTimeout(resolve, 0));
   assert.deepEqual(leftoverChinese([panel]), []);
@@ -112,7 +116,7 @@ test('English mode translates how a requirement that never ran will be handled',
   const app = await loadApp({ dispatchReady: false });
   t.after(app.close);
   const window = await englishPage('<html><body></body></html>');
-  const copy = JSON.parse(app.evaluate(`
+  const copy = JSON.parse(app.evaluate<string>(`
     const pid=state.projectFilter||state.data.projects[0].id;
     const none={id:'iss-none',projectId:pid,number:61,kind:'requirement',source:'local',status:'backlog',title:'x',sopMode:'none'};
     const bound={...none,id:'iss-sop',sopMode:'',workflowId:state.data.workflows[0].id};
@@ -120,7 +124,7 @@ test('English mode translates how a requirement that never ran will be handled',
     const outcome=issueOutcome(none),actor=issueActor(none);
     JSON.stringify([outcome.title,outcome.short,outcome.body,actor.title,actor.sub,
       issueTriggerLabel(none,{issue:none},false),issueTriggerLabel(bound,{issue:bound},false)]);
-  `));
+  `)) as string[];
   for (const text of copy) assert.doesNotMatch(window.lfTranslate(text), HAN, text);
   window.close();
 });
