@@ -9,7 +9,6 @@ export default mergeConfig(
       include: ["tests/**/*.test.{mjs,js,jsx,ts,tsx}"],
       setupFiles: ["tests/setup.ts"],
       maxWorkers: 2,
-      minWorkers: 1,
       testTimeout: 20000,
       coverage: {
         provider: "v8",

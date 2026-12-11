@@ -22,10 +22,10 @@ This document tracks the gradual JavaScript-to-TypeScript migration in this fork
 - **Already TypeScript:** `local/tools/tcmcp/web/` (`vite.config.ts`, `src/*.ts`, `src/vite-env.d.ts`).
 - **Mixed JS/TS support in `chatbot/`:**
   - `chatbot/package.json` adds `typescript`, `@types/react`, `@types/react-dom`, and `"typecheck": "tsc --noEmit"`.
-  - `chatbot/tsconfig.json` uses `"strict": true`, `"allowJs": true`, `"checkJs": false`, `"noEmit": true`, `"moduleResolution": "bundler"`, `"jsx": "react-jsx"`, `"isolatedModules": true`, `"include": ["src"]`.
+  - `chatbot/tsconfig.json` uses `"strict": true`, `"allowJs": true`, `"checkJs": false`, `"noEmit": true`, `"moduleResolution": "bundler"`, `"jsx": "react-jsx"`, `"isolatedModules": true`, `"include": ["src", "tests", "vite.config.ts", "vitest.config.ts"]`.
   - `chatbot/src/vite-env.d.ts` loads `vite/client` types (`?inline` CSS, `.png`, `.svg`).
   - Vite 6 and Vitest 4 continue to handle transpilation and bundle output (`web/native-chat/`). `tsc` never emits JS files into `chatbot/src/`.
-  - `chatbot/vitest.config.js` includes `tests/**/*.test.{mjs,js,jsx,ts,tsx}` and measures coverage across `src/**/*.{js,jsx,ts,tsx}` (excluding `src/**/*.d.ts`), preserving the 81% line-coverage threshold.
+  - `chatbot/vitest.config.ts` includes `tests/**/*.test.{mjs,js,jsx,ts,tsx}` and measures coverage across `src/**/*.{js,jsx,ts,tsx}` (excluding `src/**/*.d.ts`), preserving the 81% line-coverage threshold.
   - `scripts/build-chatbot.sh` runs `npm --prefix chatbot run typecheck` alongside `test` and `build`.
   - Cross-language guards in `web/hui_controls_test.go`, `web/brand_test.go`, and `chatbot/tests/harness-select.test.mjs` scan `.ts` and `.tsx` in `chatbot/src/`.
 
@@ -107,10 +107,7 @@ print("OK: no duplicate JS/TS modules in chatbot/src")
 
 ## 5. Documented JS Exceptions & Excluded Subsystems
 
-**100% of first-party production JavaScript and first-party test suites across the repository are migrated** (`chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8; `internal/preview/`, `internal/runtime/`, and `local/` runtime scripts: 12 upstream scripts / 10 TypeScript sources in Section 9; `chatbot/tests/`: `68/68` files in Section 10; `web/ts-tests/`: `34/34` files in Section 11; `e2e/ts/`: `61/61` files in Section 12; `webtest/ts/`: `109/109` runnable source/test files in Section 13). Only the following tracked `.js`/`.cjs` files remain JavaScript:
-
-### Configuration Exceptions (2 files)
-- `chatbot/vite.config.js`, `chatbot/vitest.config.js`: remain `.js` for minimal tooling footprint.
+**100% of first-party production JavaScript, build/test configuration, and test suites across the repository are migrated** (`0` first-party `.js`/`.jsx`/`.mjs`/`.cjs` files remain; `chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8; `internal/preview/`, `internal/runtime/`, and `local/` runtime scripts: 12 upstream scripts / 10 TypeScript sources in Section 9; `chatbot/tests/` + `chatbot/{vite,vitest}.config.ts`: `70/70` files in Section 10; `web/ts-tests/`: `34/34` files in Section 11; `e2e/ts/`: `61/61` files in Section 12; `webtest/ts/`: `109/109` runnable source/test files in Section 13). Only excluded third-party, vendored, and generated JS remain:
 
 ### Excluded Third-Party, Vendored & Generated JavaScript
 - `web/monaco/`, `web/vscode-web/`, `web/vendor/echarts/`
@@ -134,7 +131,7 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
    ```
 3. **Merge `upstream/main`** using the repository's history-preserving policy (`git merge --no-ff upstream/main` or `git merge upstream/main`).
 4. **Identify incoming changes** affecting:
-   - Unconverted JavaScript (only vendored `brainstorming/scripts/` and the two `chatbot/*.config.js` files).
+   - Unconverted JavaScript (only vendored `brainstorming/scripts/`).
    - JavaScript files already converted to TypeScript (check every path in the Section 7 `chatbot/src/`, Section 8 `web/`, Section 9 `internal/`/`local/`, Section 10 `chatbot/tests/`, Section 11 `web/ts-tests/`, Section 12 `e2e/ts/`, and Section 13 `webtest/ts/` mapping tables, as Git rename detection is not guaranteed).
    - Shared interfaces and callers (Go HTTP/SSE payloads, `window` messages, `web/ts/types/*.d.ts`, `web/ts/extensions/types/vscode.d.ts`, `webtest/ts/types/deps.d.ts`, `internal/preview/ts/globals.d.ts`).
    - Package manifests, build configuration, tests, and runtime entry points (`chatbot/package.json`, `web/tsconfig*.json`, `e2e/tsconfig.json`, `webtest/tsconfig.json`, `internal/*/tsconfig.json`, `local/tsconfig.json`, `scripts/build-web.sh`, `scripts/build-e2e.sh`, `scripts/build-webtest.sh`, `scripts/build-runtime-js.sh`, `scripts/build-local-js.sh`, `scripts/build-chatbot.sh`, `Dockerfile`, `chatbot/index.html`).
@@ -383,8 +380,8 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 ## 10. Sub-project 4: `chatbot/tests/` Migration (`chore/chatbot-tests-ts-migration`) — Complete (`68/68`, `100%`)
 
 ### Setup & Mixed JS/TS Test Strategy
-- **Type-checking scope:** `chatbot/tsconfig.json` has `"include": ["src", "tests"]` with `"strict": true`, `"allowJs": true`, `"checkJs": false`, and `"noEmit": true`. All `68/68` files under `chatbot/tests/` (`setup.ts` + `67` Vitest suites) are now strictly type-checked TypeScript modules (`0` remaining `.js`/`.jsx`/`.mjs` files in `chatbot/tests/`).
-- **Vitest bootstrap:** `chatbot/vitest.config.js` loads `setupFiles: ["tests/setup.ts"]` (keeping `chatbot/vite.config.js` and `chatbot/vitest.config.js` as `.js` configuration exceptions).
+- **Type-checking scope:** `chatbot/tsconfig.json` has `"include": ["src", "tests", "vite.config.ts", "vitest.config.ts"]` with `"strict": true`, `"allowJs": true`, `"checkJs": false`, and `"noEmit": true`. All `68/68` files under `chatbot/tests/` (`setup.ts` + `67` Vitest suites) plus `chatbot/vite.config.ts` and `chatbot/vitest.config.ts` are strictly type-checked TypeScript modules (`0` remaining `.js`/`.jsx`/`.mjs` files in `chatbot/`).
+- **Vitest bootstrap:** `chatbot/vitest.config.ts` loads `setupFiles: ["tests/setup.ts"]`.
 - **Commands:**
   - Strict typecheck (covering `chatbot/src` + migrated `chatbot/tests`): `npm --prefix chatbot run typecheck`
   - Run tests (Node >= 25): `NODE_OPTIONS="--no-experimental-webstorage" npm --prefix chatbot test`
@@ -467,6 +464,8 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/tests/components.test.jsx` | `chatbot/tests/components.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 `RichContent`, `SidePanel`, `DraftCard`, `ArtifactPanel`, `SopRunPanel` & `RunAlerts` test; added `PlatformSavedResultData.runId` in `src/platform.ts` and `RunNodeLike.nodeId` in `src/runs.ts` |
 | `chatbot/tests/app-render.test.jsx` | `chatbot/tests/app-render.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 full `<App />` render, handoff, upload, artifact drawer & sidebar status test |
 | `chatbot/tests/hooks.test.jsx` | `chatbot/tests/hooks.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 `useChat`, `useLocalConversations`, `usePanelPresence`, `useArtifactPanelLayout` & `useConversationRuns` hook test |
+| `chatbot/vite.config.js` | `chatbot/vite.config.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Vite 6 build & dev proxy configuration |
+| `chatbot/vitest.config.js` | `chatbot/vitest.config.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Vitest 4 test runner & V8 coverage gate configuration (removed dead Vitest 3 `minWorkers` field unused in Vitest 4) |
 
 
 ---
