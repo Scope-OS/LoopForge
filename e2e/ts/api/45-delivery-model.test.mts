@@ -5,6 +5,8 @@ import {api,post,cleanup,ensureProject,waitRun,nodeOf} from '../lib/api.mjs';
 import {cfg} from '../lib/env.mjs';
 import {createAgent,createWorkflow,agentNode,script,approval,startRun} from '../lib/fixtures.mjs';
 
+interface DeliveryArtifact { id: string; name: string; sha256?: string; }
+
 before(ensureProject);
 after(cleanup);
 
@@ -14,7 +16,7 @@ test('real delivery LOOP plans, fixes code, reviews, tests, waits for approval a
   const implement=await createAgent('delivery-implement',common+' 阅读 plan.md，修复 mathutil.py 的 clamp，使已有测试通过。执行 python3 -m unittest test_mathutil。写 implementation.md 记录实际改动和测试。');
   const review=await createAgent('delivery-review',common+' 独立检查 mathutil.py 和 test_mathutil.py，并执行 python3 -m unittest test_mathutil。不要修改代码。将真实评审结论写 review.md，通过时第一行写 APPROVED，有缺陷时写 REJECT 并说明。');
   const deliver=await createAgent('delivery-summary',common+' 阅读 plan.md、implementation.md、review.md 和 verification.txt，将已完成的变更、测试结果与交付物清单写 delivery.md。只写总结，不修改代码或已有报告。');
-  const artifact=(name,path,mediaType='text/markdown')=>({name,path,mediaType,required:true});
+  const artifact=(name: string,path: string,mediaType='text/markdown')=>({name,path,mediaType,required:true});
   const fixture=[
     "cat > mathutil.py <<'PY'",'def clamp(value, lower, upper):','    return value','PY',
     "cat > test_mathutil.py <<'PY'",'import unittest','from mathutil import clamp','class ClampTests(unittest.TestCase):',
@@ -36,16 +38,18 @@ test('real delivery LOOP plans, fixes code, reviews, tests, waits for approval a
   const waiting=await waitRun(id,r=>r.status==='waiting',{label:'real delivery awaiting human acceptance',timeoutMs:720_000});
   for(const node of ['plan','implement','review','verify'])assert.equal(nodeOf(waiting,node).status,'succeeded',node);
   assert.equal(nodeOf(waiting,'accept').status,'waiting_approval');
-  const code=waiting.artifacts.find(a=>a.name==='code');assert.ok(code?.sha256);
-  const reviewArtifact=waiting.artifacts.find(a=>a.name==='review');assert.ok(reviewArtifact);
+  const waitingArtifacts = (waiting.artifacts as DeliveryArtifact[] | undefined) || [];
+  const code=waitingArtifacts.find(a=>a.name==='code')!;assert.ok(code?.sha256);
+  const reviewArtifact=waitingArtifacts.find(a=>a.name==='review')!;assert.ok(reviewArtifact);
   const reviewText=await api('GET',`/api/runs/${id}/artifacts/${encodeURIComponent(reviewArtifact.id)}`,undefined,{raw:true});
   assert.match(reviewText.text,/APPROVED/);
   await post(`/api/runs/${id}/approve`,{nodeId:'accept',context:'Verified independent review, three real Python tests, and the code artifact.'});
   const done=await waitRun(id,r=>r.status==='succeeded',{label:'real delivery completed',timeoutMs:150_000});
+  const doneArtifacts = (done.artifacts as DeliveryArtifact[] | undefined) || [];
   assert.equal(nodeOf(done,'delivery').status,'succeeded');
   assert.equal(nodeOf(done,'confirm').status,'succeeded');
-  assert.ok(done.artifacts.find(a=>a.name==='delivery'));
-  assert.equal(done.artifacts.find(a=>a.name==='code').sha256,code.sha256);
-  for(const node of ['plan','implement','review','delivery'])assert.ok(nodeOf(done,node).usage?.totalTokens>0,`${node}: no real model usage`);
+  assert.ok(doneArtifacts.find(a=>a.name==='delivery'));
+  assert.equal(doneArtifacts.find(a=>a.name==='code')!.sha256,code.sha256);
+  for(const node of ['plan','implement','review','delivery'])assert.ok(((nodeOf(done,node).usage as { totalTokens?: number } | undefined)?.totalTokens ?? 0)>0,`${node}: no real model usage`);
   console.log('# Real delivery: four model roles, three passing Python tests, approved human gate, unchanged code hash after delivery.');
 });

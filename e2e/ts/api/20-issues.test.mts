@@ -7,9 +7,30 @@ import { api, get, post, put, list, track, cleanup, ensureProject, waitFor, wait
 import { cfg, requireToken } from '../lib/env.mjs';
 import { createWorkflow, script, approval, trackRun } from '../lib/fixtures.mjs';
 
+interface IssueRecord {
+  id: string;
+  number: number;
+  projectId: string;
+  title: string;
+  description?: string;
+  priority?: string;
+  status?: string;
+  assigneeUserId: number;
+  operations?: Array<{ action: string }>;
+  clarification?: { status?: string; gated?: boolean; score?: unknown };
+  deletionAllowed?: boolean;
+  deletionRequiresForce?: boolean;
+  deletionBlock?: { code?: string; runId?: string; reason: string } | null;
+}
+interface IssueDetailResponse {
+  issue: IssueRecord;
+  images: Array<{ id: string; name: string }>;
+  comments?: Array<{ body: string }>;
+}
+
 const P = cfg.projectId;
-let issue;
-let workflowId;
+let issue!: IssueRecord;
+let workflowId!: string;
 
 before(async () => {
   await ensureProject();
@@ -18,7 +39,7 @@ before(async () => {
 after(cleanup);
 
 // Clean up the test's own requirements, including their execution history.
-function removeLater(id) {
+function removeLater(id: string) {
   track(`issue ${id}`, async () => {
     const res = await api('DELETE', `/api/issues/${id}?force=true`, undefined, { expect: [204, 400, 404, 409], raw: true });
     if (res.status === 400 || res.status === 409) await post(`/api/issues/${id}/close`, {}, { expect: [200, 400, 404, 409] });
@@ -28,7 +49,7 @@ function removeLater(id) {
 test('create validates required fields and assigns the caller', async () => {
   await api('POST', '/api/issues', { projectId: P }, { expect: 400 });
   await api('POST', '/api/issues', { title: 'no project' }, { expect: 400 });
-  issue = await post('/api/issues', {
+  issue = await post<IssueRecord>('/api/issues', {
     projectId: P, title: `E2E 需求 ${cfg.runTag}`, description: '自动化实测创建，会被删除。\n\n验收：脚本输出 issue-run-ok。',
     priority: 'medium', kind: 'requirement', status: 'todo', workflowId,
   });
@@ -43,14 +64,14 @@ test('list supports project filter, search and pagination', async () => {
   assert.ok(all.some(i => i.id === issue.id));
   const found = list(await get(`/api/issues?projectId=${P}&q=${encodeURIComponent(cfg.runTag)}`));
   assert.ok(found.some(i => i.id === issue.id), 'search by title did not find the issue');
-  const page = await get(`/api/issues?projectId=${P}&limit=1&offset=0`);
+  const page = await get<{ limit: number; total: number; items: IssueRecord[] }>(`/api/issues?projectId=${P}&limit=1&offset=0`);
   assert.equal(page.limit, 1);
   assert.equal(page.items.length, Math.min(1, page.total));
   await api('GET', `/api/issues?limit=abc`, undefined, { expect: 400 });
   await api('GET', `/api/issues?limit=1&offset=-1`, undefined, { expect: 400 });
 });
 
-const detailOf = async id => get(`/api/issues/${id}`);
+const detailOf = async (id: string) => get<IssueDetailResponse>(`/api/issues/${id}`);
 
 test('creates a Markdown requirement and serves its attached image to authenticated users', async () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQc/8PAAIbAXVXkdKiAAAAAElFTkSuQmCC', 'base64');
@@ -59,7 +80,7 @@ test('creates a Markdown requirement and serves its attached image to authentica
   form.set('issue', JSON.stringify({ projectId: P, kind: 'requirement', title: `E2E requirement image ${cfg.runTag}`, description }));
   form.append('images', new Blob([png], { type: 'image/png' }), 'reproduction.png');
 
-  const created = await post('/api/issues', form);
+  const created = await post<IssueRecord>('/api/issues', form);
   removeLater(created.id);
   const detail = await detailOf(created.id);
   assert.equal(detail.issue.description, description);
@@ -87,14 +108,14 @@ test('uploads, serves in an opaque sandbox, downloads and deletes an HTML protot
   const form = new FormData();
   form.append('attachments', new Blob([html], { type: 'text/html' }), 'prototype.html');
 
-  const added = await post(`/api/issues/${issue.id}/attachments`, form, { expect: 201 });
+  const added = await post<Array<{ id: string; name: string; kind: string }>>(`/api/issues/${issue.id}/attachments`, form, { expect: 201 });
   assert.ok(Array.isArray(added) && added.length === 1);
   const [att] = added;
   assert.ok(att.id);
   assert.equal(att.name, 'prototype.html');
   assert.equal(att.kind, 'html');
 
-  const listed = await get(`/api/issues/${issue.id}/attachments`);
+  const listed = await get<Array<{ id: string }>>(`/api/issues/${issue.id}/attachments`);
   assert.ok(Array.isArray(listed) && listed.some(item => item.id === att.id));
 
   const path = `/api/issues/${issue.id}/attachments/${att.id}`;
@@ -158,7 +179,7 @@ test('requirement view and LOOP binding round-trip', async () => {
   assert.ok(sops);
   const saved = await put(`/api/issues/${issue.id}/sops`, { bindings: [{ workflowId, order: 1 }] });
   assert.equal(saved.workflowId, workflowId);
-  const { bindings } = await get(`/api/issues/${issue.id}/sops`);
+  const { bindings } = await get<{ bindings: Array<{ workflowId: string }> }>(`/api/issues/${issue.id}/sops`);
   assert.ok(bindings.some(b => b.workflowId === workflowId), `binding not stored: ${JSON.stringify(bindings)}`);
   await api('PUT', `/api/issues/${issue.id}/sops`, { bindings: [{ workflowId: 'e2e-no-such-sop', order: 1 }] }, { expect: 400 });
   await api('PUT', `/api/issues/${issue.id}/sops`, { playbookId: 'e2e-no-such-playbook' }, { expect: 400 });
@@ -166,9 +187,9 @@ test('requirement view and LOOP binding round-trip', async () => {
 
 test('clarification is optional: no score endpoint, no auto-start on create', async () => {
   await api('POST', `/api/issues/${issue.id}/clarify`, { answers: {} }, { expect: 404 });
-  const vague = await post('/api/issues', { projectId: P, kind: 'requirement', title: `E2E 澄清可选 ${cfg.runTag}`, description: '做个东西', workflowId });
+  const vague = await post<IssueRecord>('/api/issues', { projectId: P, kind: 'requirement', title: `E2E 澄清可选 ${cfg.runTag}`, description: '做个东西', workflowId });
   removeLater(vague.id);
-  const { issue: created } = await get(`/api/issues/${vague.id}`);
+  const { issue: created } = await get<IssueDetailResponse>(`/api/issues/${vague.id}`);
   const c = created.clarification || {};
   assert.ok(!c.status && !c.gated && c.score === undefined, `a new requirement must not be scored or auto-clarified: ${JSON.stringify(c)}`);
 });
@@ -177,10 +198,10 @@ test('dispatch starts a run linked to the issue and it succeeds', async () => {
   const task = await post(`/api/issues/${issue.id}/dispatch`, { workflowId });
   assert.ok(task);
   const runs = await waitFor('issue run to appear', async () => {
-    const items = list(await get(`/api/issues/${issue.id}/runs`));
+    const items = list<{ id?: string; runId?: string }>(await get(`/api/issues/${issue.id}/runs`));
     return items.length ? items : null;
   }, { timeoutMs: 60_000 });
-  const runId = runs[0].id || runs[0].runId;
+  const runId = (runs[0].id || runs[0].runId)!;
   trackRun(runId);
   const run = await waitRun(runId, r => r.status === 'succeeded', { timeoutMs: 240_000, label: 'succeeded' });
   const logs = await api('GET', `/api/runs/${run.id}/logs.txt`, undefined, { raw: true });
@@ -190,7 +211,7 @@ test('dispatch starts a run linked to the issue and it succeeds', async () => {
 });
 
 test('close then reopen', async () => {
-  const closeable=await post('/api/issues',{projectId:P,title:'E2E close and reopen',kind:'issue',status:'todo'});
+  const closeable=await post<IssueRecord>('/api/issues',{projectId:P,title:'E2E close and reopen',kind:'issue',status:'todo'});
   removeLater(closeable.id);
   const closed = await post(`/api/issues/${closeable.id}/close`, {});
   assert.equal(closed.status, 'closed');
@@ -213,16 +234,16 @@ test('deleting a separate draft issue returns 204 and removes it',async()=>{
 });
 
 // waitingIssue dispatches a fresh requirement onto a LOOP that stops at a human gate.
-async function waitingIssue(label) {
+async function waitingIssue(label: string) {
   const gated = await createWorkflow(label, [script('prep', 'echo prep'), approval('gate', 'prep')]);
-  const created = await post('/api/issues', { projectId: P, title: `E2E 删除需求 ${cfg.runTag}`, description: 'e2e 删除用例', workflowId: gated });
+  const created = await post<IssueRecord>('/api/issues', { projectId: P, title: `E2E 删除需求 ${cfg.runTag}`, description: 'e2e 删除用例', workflowId: gated });
   removeLater(created.id);
   await post(`/api/issues/${created.id}/dispatch`, { workflowId: gated });
   const [first] = await waitFor('issue run to appear', async () => {
-    const items = list(await get(`/api/issues/${created.id}/runs`));
+    const items = list<{ id?: string; runId?: string }>(await get(`/api/issues/${created.id}/runs`));
     return items.length ? items : null;
   }, { timeoutMs: 60_000 });
-  const runId = first.id || first.runId;
+  const runId = (first.id || first.runId)!;
   trackRun(runId);
   await waitRun(runId, r => r.nodes?.gate?.status === 'waiting_approval', { label: 'gate waiting' });
   return { id: created.id, runId };
@@ -249,12 +270,12 @@ test('delete: execution history requires force; a waiting run blocks deletion', 
   assert.equal(waiting.issue.deletionAllowed, false);
   assert.equal(waiting.issue.deletionBlock?.code, 'active');
   assert.equal(waiting.issue.deletionBlock?.runId, doomed.runId);
-  assert.match(waiting.issue.deletionBlock.reason, /未结束的运行/);
-  const busy = await api('DELETE', `/api/issues/${doomed.id}?force=true`, undefined, { expect: 409 });
-  assert.equal(busy.error, waiting.issue.deletionBlock.reason);
+  assert.match(waiting.issue.deletionBlock!.reason, /未结束的运行/);
+  const busy = await api<IssueRecord & { error?: string }>('DELETE', `/api/issues/${doomed.id}?force=true`, undefined, { expect: 409 });
+  assert.equal(busy.error, waiting.issue.deletionBlock!.reason);
   assert.equal(busy.deletionBlock?.runId, doomed.runId);
   assert.notEqual(busy.deletionRequiresForce, true);
-  assert.equal((await get(`/api/issues/${doomed.id}`)).issue.id, doomed.id);
+  assert.equal((await detailOf(doomed.id)).issue.id, doomed.id);
 
   await post(`/api/runs/${doomed.runId}/cancel`, {});
   await waitRun(doomed.runId, r => r.status === 'cancelled', { label: 'cancelled' });

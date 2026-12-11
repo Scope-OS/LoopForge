@@ -7,8 +7,14 @@ import { api, get, post, put, del, list, cleanup, ensureProject, waitRun, waitFo
 import { cfg } from '../lib/env.mjs';
 import { createWorkflow, createAgent, agentNode, script, startRun, repoSkip, childSOPHandoffScenario } from '../lib/fixtures.mjs';
 
+interface ModelDraft { tool: string; path?: unknown; query?: unknown; body?: Record<string, unknown>; saved?: boolean; savedResult?: unknown; }
+interface ChatReply { message?: string; sessionId?: string; drafts?: ModelDraft[]; }
+interface SessionMessage { role: string; content: string; }
+interface AssistantSession { messages: SessionMessage[]; [key: string]: unknown; }
+interface ModelArtifact { id: string; name: string; }
+
 const skip = cfg.model ? false : 'AGENTFLOW_E2E_MODEL=0';
-let agentRunId;
+let agentRunId = '';
 
 before(ensureProject);
 after(cleanup);
@@ -30,16 +36,17 @@ test('agent node: the real executor writes the declared artifact', { skip, timeo
   const run = await waitRun(id, r => r.status === 'succeeded', { label: 'succeeded', timeoutMs: 840_000 });
   const node = nodeOf(run, 'write');
   assert.equal(node.status, 'succeeded');
-  assert.ok((run.usage?.totalTokens || node.usage?.totalTokens || 0) > 0, `no token usage recorded: ${JSON.stringify(run.usage)}`);
-  const artifact = (run.artifacts || []).find(a => a.name === 'answer');
+  assert.ok(((run.usage as { totalTokens?: number } | undefined)?.totalTokens || (node.usage as { totalTokens?: number } | undefined)?.totalTokens || 0) > 0, `no token usage recorded: ${JSON.stringify(run.usage)}`);
+  const artifact = ((run.artifacts as ModelArtifact[] | undefined) || []).find(a => a.name === 'answer')!;
   assert.ok(artifact, 'declared artifact missing');
   const body = await api('GET', `/api/runs/${id}/artifacts/${encodeURIComponent(artifact.id)}`, undefined, { raw: true });
   assert.match(body.text, /MODEL-OK/);
   const logs = await api('GET', `/api/runs/${id}/logs.txt`, undefined, { raw: true });
   assert.match(logs.text, /VERIFY_OK/);
-  const telemetry = await get(`/api/runs/${id}/telemetry?nodeId=write`);
+  const telemetry = await get<{ events?: unknown[] }>(`/api/runs/${id}/telemetry?nodeId=write`);
   assert.ok((telemetry.events || []).length > 0, 'agent node produced no telemetry');
-  if (run.timing) assert.ok(run.timing.executionMs > 0);
+  const timing = run.timing as { executionMs?: number } | undefined;
+  if (timing) assert.ok((timing.executionMs ?? 0) > 0);
 });
 
 // 真实 Agent 在子 LOOP 里改父流程检出的代码，父流程下一个节点能直接读到；节点不提交、不推送。
@@ -63,7 +70,7 @@ test('AI run evaluation completes for a finished run', { skip, timeout: 600_000 
   await post(`/api/runs/${agentRunId}/eval`, {}, { expect: [200, 201, 202] });
   await api('POST', `/api/runs/${agentRunId}/eval`, {}, { expect: [200, 201, 202, 409] });
   const done = await waitFor('evaluation to finish', async () => {
-    const evals = list(await get(`/api/runs/${agentRunId}/evals`));
+    const evals = list<{ status: string; error?: string }>(await get(`/api/runs/${agentRunId}/evals`));
     const latest = evals[0];
     return latest && latest.status !== 'running' ? latest : null;
   }, { timeoutMs: 540_000, intervalMs: 5_000 });
@@ -85,18 +92,19 @@ test('AI assistant answers a read-only question and keeps the session', { skip, 
   assert.ok(models);
   await api('POST', '/api/assistant/chat', { projectId: cfg.projectId, messages: [] }, { expect: 400 });
   await api('POST', '/api/assistant/chat', { projectId: cfg.projectId, messages: [{ role: 'assistant', content: 'x' }] }, { expect: 400 });
-  const reply = await post('/api/assistant/chat', {
+  const reply = await post<ChatReply>('/api/assistant/chat', {
     projectId: cfg.projectId,
     messages: [{ role: 'user', content: '这是自动化测试。请只回答一句话：当前项目叫什么名字？不要创建、修改或删除任何东西。' }],
   }, { timeoutMs: 280_000 });
   assert.ok(reply.message && reply.message.length > 0, 'empty assistant reply');
   assert.equal((reply.drafts || []).filter(d => d.saved).length, 0, 'a read-only question must not save anything');
   if (reply.sessionId) {
-    track(`assistant session ${reply.sessionId}`, () => del(`/api/assistant/sessions/${reply.sessionId}`));
-    const session = await get(`/api/assistant/sessions/${reply.sessionId}`);
+    const sid = reply.sessionId;
+    track(`assistant session ${sid}`, () => del(`/api/assistant/sessions/${sid}`));
+    const session = await get(`/api/assistant/sessions/${sid}`);
     assert.ok(session);
     const sessions = await get(`/api/assistant/sessions?projectId=${cfg.projectId}`);
-    assert.ok(JSON.stringify(sessions).includes(reply.sessionId));
+    assert.ok(JSON.stringify(sessions).includes(sid));
   }
 });
 
@@ -116,15 +124,15 @@ test('AI assistant streams over SSE', { skip, timeout: 300_000 }, async () => {
 
 // A draft is applied by the chat UI with the platform MCP tools/call, the same
 // call made here; draft cards themselves are covered by chatbot unit tests.
-async function applyDraft(draft) {
-  const args = {};
-  for (const key of ['path', 'query', 'body']) if (draft[key]) args[key] = draft[key];
+async function applyDraft(draft: ModelDraft): Promise<{ isError?: boolean; structuredContent?: { data?: unknown } }> {
+  const args: Record<string, unknown> = {};
+  for (const key of ['path', 'query', 'body'] as const) if (draft[key]) args[key] = draft[key];
   const res = await api('POST', '/mcp', { jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: draft.tool, arguments: args } }, {
     headers: { Accept: 'application/json, text/event-stream' }, raw: true, expect: [200, 202],
   });
-  const json = res.text.trim().startsWith('{') ? JSON.parse(res.text) : JSON.parse((res.text.match(/^data: (.*)$/m) || [])[1] || '{}');
+  const json = (res.text.trim().startsWith('{') ? JSON.parse(res.text) : JSON.parse((res.text.match(/^data: (.*)$/m) || [])[1] || '{}')) as { error?: unknown; result?: { isError?: boolean; structuredContent?: { data?: unknown } } };
   assert.ok(!json.error && !json.result?.isError, `apply ${draft.tool}: ${res.text.slice(0, 300)}`);
-  return json.result;
+  return json.result!;
 }
 
 test('AI assistant: a new project asked for inside a project chat is drafted as a top-level project', { skip, timeout: 300_000 }, async () => {
@@ -133,12 +141,15 @@ test('AI assistant: a new project asked for inside a project chat is drafted as 
   // projects have no delete endpoint.
   const tag = Date.now().toString(36);
   const id = `e2e-auto-np-${tag}`;
-  const reply = await post('/api/assistant/chat', {
+  const reply = await post<ChatReply>('/api/assistant/chat', {
     projectId: cfg.projectId,
     approvalMode: 'confirm',
     messages: [{ role: 'user', content: `这是自动化测试。帮我新建一个独立项目：id 用 ${id}，名称「E2E 新建项目 ${tag}」，key 用 E2E${tag.slice(-4).toUpperCase()}。直接提交创建项目的草稿，不要做其他事情。` }],
   }, { timeoutMs: 280_000 });
-  if (reply.sessionId) track(`assistant session ${reply.sessionId}`, () => del(`/api/assistant/sessions/${reply.sessionId}`));
+  if (reply.sessionId) {
+    const sid = reply.sessionId;
+    track(`assistant session ${sid}`, () => del(`/api/assistant/sessions/${sid}`));
+  }
   const draft = (reply.drafts || []).find(d => d.tool === 'projects_save');
   assert.ok(draft, `no projects_save draft: ${JSON.stringify(reply).slice(0, 500)}`);
   assert.equal(draft.body?.id, id);
@@ -150,13 +161,14 @@ test('AI assistant: a new project asked for inside a project chat is drafted as 
 test('AI assistant: a confirmed draft is applied once and the follow-up turn does not repeat it', { skip, timeout: 600_000 }, async () => {
   const id = `e2e-auto-rule-${Date.now().toString(36)}`;
   track(`rule ${id}`, () => del(`/api/rules?id=${id}`));
-  const first = await post('/api/assistant/chat', {
+  const first = await post<ChatReply>('/api/assistant/chat', {
     projectId: cfg.projectId,
     approvalMode: 'confirm',
     messages: [{ role: 'user', content: `这是自动化测试。在当前项目新建一条规则：id 用 ${id}，名称「E2E 助手规则」，内容「回答必须以 E2E-OK 结尾。」，priority 50。直接提交草稿，不要做其他事情。` }],
   }, { timeoutMs: 280_000 });
   assert.ok(first.sessionId, 'no session');
-  track(`assistant session ${first.sessionId}`, () => del(`/api/assistant/sessions/${first.sessionId}`));
+  const firstSessionId = first.sessionId;
+  track(`assistant session ${firstSessionId}`, () => del(`/api/assistant/sessions/${firstSessionId}`));
   const draft = (first.drafts || []).find(d => d.tool === 'rules_save');
   assert.ok(draft, `no rules_save draft: ${JSON.stringify(first).slice(0, 500)}`);
   assert.equal(draft.body?.id, id);
@@ -167,19 +179,19 @@ test('AI assistant: a confirmed draft is applied once and the follow-up turn doe
   const rule = list(await get('/api/rules')).find(r => r.id === id);
   assert.equal(rule?.projectId, cfg.projectId);
 
-  const session = await get(`/api/assistant/sessions/${first.sessionId}`);
+  const session = await get<AssistantSession>(`/api/assistant/sessions/${firstSessionId}`);
   const index = session.messages.findLastIndex(m => m.role === 'assistant' && String(m.content).includes(id));
   assert.ok(index >= 0, 'draft message not stored');
-  const stored = JSON.parse(session.messages[index].content);
-  const storedDraft = stored.drafts.find(d => d.tool === 'rules_save');
+  const stored = JSON.parse(session.messages[index].content) as { drafts: ModelDraft[] };
+  const storedDraft = stored.drafts.find(d => d.tool === 'rules_save')!;
   storedDraft.saved = true;
   storedDraft.savedResult = result.structuredContent?.data || null;
   session.messages[index].content = JSON.stringify(stored);
-  const saved = await put(`/api/assistant/sessions/${first.sessionId}`, session);
+  const saved = await put<AssistantSession>(`/api/assistant/sessions/${firstSessionId}`, session);
 
-  const next = await post('/api/assistant/chat', {
+  const next = await post<ChatReply>('/api/assistant/chat', {
     projectId: cfg.projectId,
-    sessionId: first.sessionId,
+    sessionId: firstSessionId,
     approvalMode: 'confirm',
     messages: [...saved.messages, { role: 'user', content: '已确认并执行 rules_save。请核对这条草稿的保存回执，继续完成原始请求；不要重复刚才的写入，下一项需要确认时提交草稿，全部完成时总结实际结果。' }],
   }, { timeoutMs: 280_000 });

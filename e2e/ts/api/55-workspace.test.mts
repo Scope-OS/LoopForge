@@ -23,15 +23,15 @@ ln -s /etc/passwd outside-link`),
   await post(`${root}/takeover`, {});
   const info = await get(root);
   assert.equal(info.available, true);
-  const history = await get(`${root}/log`);
+  const history = await get<{ commits: Array<{ id: string; message: string }> }>(`${root}/log`);
   assert.equal(history.commits[0].message, 'initial');
-  assert.ok((await get(`${root}/commit?id=${history.commits[0].id}`)).files.some(f => f.path === 'note.txt'));
+  assert.ok((await get<{ files: Array<{ path: string }> }>(`${root}/commit?id=${history.commits[0].id}`)).files.some(f => f.path === 'note.txt'));
   const old = await get(`${root}/file?path=note.txt`);
   assert.equal(old.content, 'original\n');
   const edited = await put(`${root}/file`, {path: 'note.txt', content: 'edited\n', expectedSha256: old.sha256});
   assert.ok(edited.sha256);
   await api('PUT', `${root}/file`, {path: 'note.txt', content: 'stale\n', expectedSha256: old.sha256}, {expect:409});
-  const diff = await get(`${root}/diff?path=note.txt`);
+  const diff = await get<{ diff: string }>(`${root}/diff?path=note.txt`);
   assert.match(diff.diff, /\+edited/);
   const tree = JSON.stringify(await get(`${root}/tree`));
   assert.doesNotMatch(tree, /hidden-e2e-value|"path":"\.env"/);
@@ -39,12 +39,12 @@ ln -s /etc/passwd outside-link`),
     await api('GET', `${root}/file?path=${encodeURIComponent(path)}`, undefined, {expect:[400,403,404]});
   }
   await api('PUT', `${root}/file`, {path:'../outside', content:'bad'}, {expect:409});
-  const terminal = await post(`${root}/terminal`, {operation:'open'});
+  const terminal = await post<{ id: string }>(`${root}/terminal`, {operation:'open'});
   assert.ok(terminal.id);
   await post(`${root}/terminal`, {operation:'input', id:terminal.id, data:"printf 'shell-result\\n' > terminal.txt\nprintf 'PTY_RESULT\\n'\n"});
   let output='';
   await waitFor('PTY output', async () => {
-    const result = await post(`${root}/terminal`, {operation:'read',id:terminal.id});
+    const result = await post<{ data?: string }>(`${root}/terminal`, {operation:'read',id:terminal.id});
     output += result.data ? Buffer.from(result.data,'base64').toString() : '';
     return /PTY_RESULT/.test(output);
   }, {timeoutMs:20_000,intervalMs:300});
@@ -53,13 +53,13 @@ ln -s /etc/passwd outside-link`),
   await api('POST', `${root}/terminal`, {operation:'read',id:terminal.id},{expect:409});
   // Remove the intentionally unsafe symlink before the checkpoint is captured.
   await post(`${root}/takeover`,{});
-  const shell = await post(`${root}/terminal`,{operation:'open'});
+  const shell = await post<{ id: string }>(`${root}/terminal`,{operation:'open'});
   await post(`${root}/terminal`,{operation:'input',id:shell.id,data:'rm outside-link && touch removed.txt\n'});
   await waitFor('symlink removed',async()=> (await get(`${root}/file?path=removed.txt`,{expect:[200,400,404]})).content === '',{timeoutMs:10_000,intervalMs:300});
   await post(`${root}/release`,{});
   // Resuming an editor must never bypass an ordinary human approval gate.
   await api('POST',`/api/runs/${id}/resume`,{}, {expect:400});
-  assert.equal((await get(`/api/runs/${id}`)).nodes.gate.status,'waiting_approval');
+  assert.equal((await get<{ nodes: { gate: { status: string } } }>(`/api/runs/${id}`)).nodes.gate.status,'waiting_approval');
   await post(`/api/runs/${id}/approve`,{nodeId:'gate'});
   await waitRun(id,r=>r.status==='succeeded');
   assert.match((await api('GET',`/api/runs/${id}/logs.txt`,undefined,{raw:true})).text,/EDIT_ACCEPTED/);

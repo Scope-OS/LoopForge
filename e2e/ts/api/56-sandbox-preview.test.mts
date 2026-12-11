@@ -1,5 +1,6 @@
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
+import type {IncomingMessage} from 'node:http';
 import {api,get,post,put,del,track,cleanup,ensureProject,waitRun,waitFor} from '../lib/api.mjs';
 import {cfg,uid} from '../lib/env.mjs';
 import {createWorkflow,script,startRun} from '../lib/fixtures.mjs';
@@ -19,7 +20,7 @@ printf 'shared-container' > /tmp/loopforge-e2e-marker`,{artifactOutputs:[{name:'
   ],{sandboxProfileId:sandbox});
   const {id}=await startRun(wf);
   const run=await waitRun(id,r=>r.status==='succeeded',{timeoutMs:540_000});
-  assert.equal(run.workflowSnapshot.sandboxSnapshot.profile.driver,'docker');
+  assert.equal((run.workflowSnapshot as { sandboxSnapshot?: { profile?: { driver?: string } } } | undefined)?.sandboxSnapshot?.profile?.driver,'docker');
   assert.match((await api('GET',`/api/runs/${id}/logs.txt`,undefined,{raw:true})).text,/DOCKER_VERIFIED/);
 });
 
@@ -44,12 +45,12 @@ JS`),
   const {id}=await startRun(wf,'自动化预览验收：当前工作区是完整的零依赖静态前端工程。package.json 的 build 命令通过 Node 将 src 复制为 dist。请运行 npm run build，保留 LOOPFORGE_PREVIEW_OK 标记，交付生成的预览。无需安装第三方包。');
   await waitRun(id,r=>r.status==='succeeded',{timeoutMs:540_000});
   const preview=await waitFor('preview archived',async()=>{
-    const p=await get(`/api/runs/${id}/preview`,{expect:[200,404]});
+    const p=await get<{ id?: string; status?: string; error?: string }>(`/api/runs/${id}/preview`,{expect:[200,404]});
     if(p.status==='failed')throw new Error(p.error||'preview finalization failed');
     return p.status==='ready'?p:null;
   },{timeoutMs:60_000,intervalMs:1000});
   assert.ok(preview.id);
-  const session=await post(`/api/runs/${id}/preview/session`,{});
+  const session=await post<{ url: string }>(`/api/runs/${id}/preview/session`,{});
   const address=new URL(session.url,cfg.base);
   const html=await api('GET',address.pathname+address.search,undefined,{auth:false,raw:true});
   assert.match(html.text,/LOOPFORGE_PREVIEW_OK/);
@@ -60,8 +61,8 @@ JS`),
   assert.match(html.text,/data-af-preview-history/);
   const root=address.pathname.replace(/\/$/,'');
   const target=new URL('/about?from=preview',cfg.base);
-  const {get:request}=await import(target.protocol==='https:'?'node:https':'node:http');
-  const stray=await new Promise((resolve,reject)=>{
+  const {get:request}=await import(target.protocol==='https:'?'node:https':'node:http') as typeof import('node:http');
+  const stray=await new Promise<IncomingMessage>((resolve,reject)=>{
     const req=request(target,{
       headers:{Referer:address.href,Accept:'text/html','Sec-Fetch-Mode':'navigate','Sec-Fetch-Site':'same-origin'},signal:AbortSignal.timeout(15_000),
     },response=>{response.resume();resolve(response);});

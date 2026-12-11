@@ -18,8 +18,8 @@ test('knowledge: search and fetch a cited document', async t => {
   assert.equal(settings.writeEnabled, false, 'e2e refuses to run while KB write-back is enabled');
   const sources = list(await get(`/api/knowledge/sources?projectId=${P}`));
   assert.ok(sources.length > 0, 'no knowledge sources visible');
-  const result = await post('/api/knowledge/search', { query: '部署', projectId: P }, { timeoutMs: 90_000 });
-  const hits = list(result.result?.results ?? result.results);
+  const result = await post<{ result?: { results?: unknown }; results?: unknown }>('/api/knowledge/search', { query: '部署', projectId: P }, { timeoutMs: 90_000 });
+  const hits = list<{ source?: string; path?: string; start_line?: number; end_line?: number }>(result.result?.results ?? result.results);
   assert.ok(hits.length > 0, `search returned nothing: ${JSON.stringify(result).slice(0, 300)}`);
   const hit = hits[0];
   assert.ok(hit.source && hit.path, `hit lacks a citation: ${JSON.stringify(hit).slice(0, 200)}`);
@@ -70,7 +70,7 @@ test('knowledge: personal connector CRUD, secret masking, isolation and check', 
     token: secret,
     config: { timeoutSec: 3 },
   }, { expect: 201, raw: true });
-  const conn = createdRes.data;
+  const conn = createdRes.data as { id: string; ownerUserId?: number; secretConfigured?: boolean };
   assert.ok(conn.id);
   track(`knowledge connector ${conn.id}`, () => del(`/api/knowledge/connectors/${conn.id}`));
   assert.equal(conn.ownerUserId, me.id);
@@ -78,7 +78,7 @@ test('knowledge: personal connector CRUD, secret masking, isolation and check', 
   assert.ok(!createdRes.text.includes(secret), 'connector response must never echo the secret');
 
   const fetched = await api('GET', `/api/knowledge/connectors/${conn.id}`, undefined, { raw: true });
-  assert.equal(fetched.data.id, conn.id);
+  assert.equal((fetched.data as { id?: string }).id, conn.id);
   assert.ok(!fetched.text.includes(secret), 'connector detail must never echo the secret');
   assert.ok(list(await get('/api/knowledge/connectors')).some(c => c.id === conn.id));
   assert.ok(list(await get('/api/knowledge/reference-options')).some(c => c.id === conn.id));
@@ -90,7 +90,7 @@ test('knowledge: personal connector CRUD, secret masking, isolation and check', 
     await api('DELETE', `/api/knowledge/connectors/${conn.id}`, undefined, asB({ expect: 404 }));
   }
 
-  const updated = await put(`/api/knowledge/connectors/${conn.id}`, {
+  const updated = await put<{ name: string; secretConfigured?: boolean }>(`/api/knowledge/connectors/${conn.id}`, {
     name: `E2E 知识连接器（改） ${cfg.runTag}`,
     type: 'mcp',
     endpoint: 'http://127.0.0.1:1/mcp',
@@ -123,8 +123,8 @@ test('rooms: create, message, and turn a message into a dispatched requirement',
   await api('GET', '/api/rooms', undefined, { expect: 400 });
   await api('POST', '/api/rooms', { projectId: P }, { expect: 400 });
   // Rooms have no delete endpoint; reuse one fixed room across runs.
-  const rooms = list(await get(`/api/rooms?projectId=${P}`));
-  const room = rooms.find(r => r.name === 'E2E 自动化') || await post('/api/rooms', { projectId: P, name: 'E2E 自动化' });
+  const rooms = list<{ id: string; name?: string }>(await get(`/api/rooms?projectId=${P}`));
+  const room = rooms.find(r => r.name === 'E2E 自动化') || await post<{ id: string }>('/api/rooms', { projectId: P, name: 'E2E 自动化' });
   assert.ok(room.id);
   assert.equal((await get(`/api/rooms/${room.id}`)).id, room.id);
 
@@ -136,7 +136,7 @@ test('rooms: create, message, and turn a message into a dispatched requirement',
 
   const wf = await createWorkflow('room-sop', [script('r', 'echo ROOM_RUN_OK')]);
   await api('POST', `/api/rooms/${room.id}/issues`, { title: 'x' }, { expect: 400 });
-  const created = await post(`/api/rooms/${room.id}/issues`, { title: `E2E 群需求 ${cfg.runTag}`, description: '自动化测试', workflowId: wf });
+  const created = await post<{ issue?: { id?: string }; dispatchError?: string; task?: { runId?: string }; tasks?: Array<{ runId?: string }> }>(`/api/rooms/${room.id}/issues`, { title: `E2E 群需求 ${cfg.runTag}`, description: '自动化测试', workflowId: wf });
   const issueId = created.issue?.id;
   assert.ok(issueId, `room issue not created: ${JSON.stringify(created).slice(0, 300)}`);
   track(`issue ${issueId}`, () => post(`/api/issues/${issueId}/close`, {}, { expect: [200, 404, 409] }));
@@ -166,13 +166,13 @@ test('schedule job: a manual trigger dispatches todo requirements of the project
 
   await post(`/api/schedule-jobs/${id}/run`, {});
   const runs = await waitFor('scheduled dispatch', async () => {
-    const items = list(await get(`/api/issues/${issue.id}/runs`));
+    const items = list<{ id: string }>(await get(`/api/issues/${issue.id}/runs`));
     return items.length ? items : null;
   }, { timeoutMs: 120_000 });
   trackRun(runs[0].id);
   await waitRun(runs[0].id, r => r.status === 'succeeded', { label: 'scheduled run succeeded' });
   assert.ok(Array.isArray(list(await get(`/api/schedule-job-executions?projectId=${P}&jobId=${id}`))));
-  const after = list(await get('/api/schedule-jobs')).find(j => j.id === id);
+  const after = list<{ id: string; lastStatus: string; lastError?: string }>(await get('/api/schedule-jobs')).find(j => j.id === id)!;
   assert.ok(['success', 'waiting', 'running'].includes(after.lastStatus), `job status ${after.lastStatus}: ${after.lastError || ''}`);
 });
 
@@ -197,20 +197,20 @@ test('runners: list, default runner and bind code issuance', async () => {
   assert.match(script.text, /#!/);
 });
 
-async function mcp(method, params, id = 1) {
+async function mcp(method: string, params: Record<string, unknown>, id = 1): Promise<Record<string, unknown>> {
   const res = await api('POST', '/mcp', { jsonrpc: '2.0', id, method, params }, {
     headers: { Accept: 'application/json, text/event-stream' }, raw: true, expect: [200, 202],
   });
   const text = res.text;
-  const json = text.trim().startsWith('{') ? JSON.parse(text) : JSON.parse((text.match(/^data: (.*)$/m) || [])[1] || '{}');
+  const json = (text.trim().startsWith('{') ? JSON.parse(text) : JSON.parse((text.match(/^data: (.*)$/m) || [])[1] || '{}')) as { error?: unknown; result?: Record<string, unknown> };
   if (json.error) throw new Error(`${method}: ${JSON.stringify(json.error)}`);
-  return json.result;
+  return json.result!;
 }
 
 test('platform MCP: initialize, list tools and call read-only tools', async () => {
   const init = await mcp('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'agentflow-e2e', version: '1' } });
   assert.ok(init.serverInfo || init.capabilities);
-  const tools = (await mcp('tools/list', {}, 2)).tools || [];
+  const tools = (await mcp('tools/list', {}, 2)).tools as Array<{ name: string }> || [];
   const names = tools.map(t => t.name);
   for (const expected of ['projects_list', 'workflows_list', 'runs_get', 'issues_list']) {
     assert.ok(names.includes(expected), `MCP tool ${expected} missing`);
@@ -243,16 +243,16 @@ test('users: per-host Git access tokens are write-only and scoped to their owner
   const before = list(await get(base));
   let id = '';
   try {
-    const saved = list(await put(base, { host: `https://${host}/`, name: 'e2e host', platform: 'other', token: secret }));
+    const saved = list<{ id: string; host: string; name?: string }>(await put(base, { host: `https://${host}/`, name: 'e2e host', platform: 'other', token: secret }));
     const cred = saved.find(c => c.host === host);
     assert.ok(cred, `saved credential not listed: ${JSON.stringify(saved).slice(0, 300)}`);
     id = cred.id;
     assert.equal(Object.hasOwn(cred, 'exposeToWorkspace'), false);
     assert.doesNotMatch(JSON.stringify(await get(base)), new RegExp(secret), 'the token is never returned');
     // Saving the same host again with a blank token keeps one row and its token.
-    const replaced = list(await put(base, { id, host, name: 'e2e host renamed', platform: 'other', token: '' }));
+    const replaced = list<{ id: string; host: string; name?: string }>(await put(base, { id, host, name: 'e2e host renamed', platform: 'other', token: '' }));
     assert.equal(replaced.filter(c => c.host === host).length, 1);
-    assert.equal(replaced.find(c => c.host === host).name, 'e2e host renamed');
+    assert.equal(replaced.find(c => c.host === host)!.name, 'e2e host renamed');
     await api('PUT', base, { host: 'not a host/with path', name: 'bad', platform: 'other', token: 'x' }, { expect: 400 });
     await api('POST', `${base}/does-not-exist/verify`, {}, { expect: 404 });
     await api('GET', '/api/users/not-a-number/git-http-credentials', undefined, { expect: 400 });
@@ -301,7 +301,7 @@ test('platform: saves and clears the external access address', async t => {
 function newSSHHostKey() {
   const algorithm = Buffer.from('ssh-ed25519');
   const { publicKey } = generateKeyPairSync('ed25519');
-  const key = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
+  const key = Buffer.from(String(publicKey.export({ format: 'jwk' }).x), 'base64url');
   const blob = Buffer.alloc(8 + algorithm.length + key.length);
   blob.writeUInt32BE(algorithm.length);
   algorithm.copy(blob, 4);
@@ -317,12 +317,13 @@ test('platform: Git SSH host trust previews, registers, rotates and removes a ho
   const base = '/api/platform/git-ssh-hosts';
   const host = `${uid('ssh-host')}.example.org:2222`;
   const path = `${base}/${encodeURIComponent(host)}`;
-  const findHost = async () => (await get(base)).find(entry => entry.host === host);
-  const revisionHeader = revision => ({ 'If-Match': JSON.stringify(revision) });
+  interface SshHostEntry { host: string; revision: string; fingerprints: string[]; }
+  const findHost = async () => (await get<SshHostEntry[]>(base)).find(entry => entry.host === host);
+  const revisionHeader = (revision: string) => ({ 'If-Match': JSON.stringify(revision) });
 
   const initial = newSSHHostKey();
   const input = { host: host.toUpperCase(), publicKeys: initial.publicKeys };
-  const preview = await post(`${base}/preview`, input, { expect: 200 });
+  const preview = await post<SshHostEntry>(`${base}/preview`, input, { expect: 200 });
   assert.equal(preview.host, host);
   assert.deepEqual(preview.fingerprints, [initial.fingerprint]);
   assert.equal(await findHost(), undefined, 'preview must not register the host');
@@ -332,21 +333,22 @@ test('platform: Git SSH host trust previews, registers, rotates and removes a ho
     if (entry) await del(path, { expect: 204, headers: revisionHeader(entry.revision) });
   });
   const created = await post(base, input, { expect: 201, raw: true });
-  assert.ok(created.data.revision);
-  assert.equal(created.headers.get('etag'), JSON.stringify(created.data.revision));
-  assert.deepEqual(created.data.fingerprints, [initial.fingerprint]);
-  assert.deepEqual(await findHost(), created.data);
+  const createdData = created.data as SshHostEntry;
+  assert.ok(createdData.revision);
+  assert.equal(created.headers.get('etag'), JSON.stringify(createdData.revision));
+  assert.deepEqual(createdData.fingerprints, [initial.fingerprint]);
+  assert.deepEqual(await findHost(), createdData);
 
   const replacement = newSSHHostKey();
-  const rotated = await put(path, { publicKeys: replacement.publicKeys }, {
-    expect: 200, headers: revisionHeader(created.data.revision),
+  const rotated = await put<SshHostEntry>(path, { publicKeys: replacement.publicKeys }, {
+    expect: 200, headers: revisionHeader(createdData.revision),
   });
-  assert.notEqual(rotated.revision, created.data.revision);
+  assert.notEqual(rotated.revision, createdData.revision);
   assert.deepEqual(rotated.fingerprints, [replacement.fingerprint]);
 
-  const stale = { expect: 412, headers: revisionHeader(created.data.revision) };
-  assert.equal((await put(path, { publicKeys: initial.publicKeys }, stale)).code, 'ssh_host_trust_changed');
-  assert.equal((await del(path, stale)).code, 'ssh_host_trust_changed');
+  const stale = { expect: 412, headers: revisionHeader(createdData.revision) };
+  assert.equal((await put<{ code?: string }>(path, { publicKeys: initial.publicKeys }, stale)).code, 'ssh_host_trust_changed');
+  assert.equal((await del<{ code?: string }>(path, stale)).code, 'ssh_host_trust_changed');
   assert.deepEqual(await findHost(), rotated);
 
   await del(`${base}?host=${encodeURIComponent(host)}`, { expect: 204, headers: revisionHeader(rotated.revision) });
@@ -364,26 +366,28 @@ test('platform: Git HTTPS host authorizations are scoped and personal choices om
   const host = `${uid('git-https-host')}.example.org:8443`;
   const path = `${base}/${encodeURIComponent(host)}`;
   const choicePath = '/api/git-https-hosts';
-  const findHost = async () => (await get(base)).find(entry => entry.host === host);
-  const revisionHeader = revision => ({ 'If-Match': JSON.stringify(revision) });
+  interface HttpsHostEntry { host: string; platform: string; revision: string; }
+  const findHost = async () => (await get<HttpsHostEntry[]>(base)).find(entry => entry.host === host);
+  const revisionHeader = (revision: string) => ({ 'If-Match': JSON.stringify(revision) });
 
   await post(`${base}/preview`, { host: 'bad/path', platform: 'gitlab' }, { expect: 400 });
   const input = { host, platform: 'gitlab', addresses: ['10.20.30.40'] };
   const created = await post(base, input, { expect: 201, raw: true });
+  const createdData = created.data as HttpsHostEntry;
   track(`Git HTTPS host ${host}`, async () => {
     const entry = await findHost();
     if (entry) await del(path, { expect: 204, headers: revisionHeader(entry.revision) });
   });
-  assert.equal(created.headers.get('etag'), JSON.stringify(created.data.revision));
-  const choices = await get(choicePath, cfg.tokenB ? asB() : {});
+  assert.equal(created.headers.get('etag'), JSON.stringify(createdData.revision));
+  const choices = await get<Array<{ host: string; platform: string }>>(choicePath, cfg.tokenB ? asB() : {});
   assert.deepEqual(choices.find(choice => choice.host === host), { host, platform: 'gitlab' });
   if (cfg.tokenB) await get(base, asB({ expect: 403 }));
 
-  const updated = await put(path, { platform: 'gitlab', addresses: ['10.20.30.41', 'fd00::2'] }, {
-    expect: 200, headers: revisionHeader(created.data.revision),
+  const updated = await put<HttpsHostEntry>(path, { platform: 'gitlab', addresses: ['10.20.30.41', 'fd00::2'] }, {
+    expect: 200, headers: revisionHeader(createdData.revision),
   });
   assert.deepEqual(await findHost(), updated);
-  assert.equal((await del(path, { expect: 412, headers: revisionHeader(created.data.revision) })).code, 'https_host_trust_changed');
+  assert.equal((await del<{ code?: string }>(path, { expect: 412, headers: revisionHeader(createdData.revision) })).code, 'https_host_trust_changed');
   await del(path, { expect: 204, headers: revisionHeader(updated.revision) });
-  assert.ok(!(await get(choicePath)).some(choice => choice.host === host));
+  assert.ok(!(await get<Array<{ host: string }>>(choicePath)).some(choice => choice.host === host));
 });

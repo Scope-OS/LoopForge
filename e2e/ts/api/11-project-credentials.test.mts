@@ -4,6 +4,19 @@ import { randomUUID } from 'node:crypto';
 import { cleanup, del, ensureProject, get, post, put, track } from '../lib/api.mjs';
 import { cfg, uid } from '../lib/env.mjs';
 
+interface ProjectCredentialItem {
+  id: string;
+  projectId?: string;
+  name?: string;
+  kind?: string;
+  disabled?: boolean;
+  variables?: string[];
+}
+interface ProjectCredentialsList {
+  canManage: boolean;
+  credentials: ProjectCredentialItem[];
+}
+
 after(cleanup);
 
 test('project credential creation, renaming, and deletion expose only metadata', async () => {
@@ -16,12 +29,13 @@ test('project credential creation, renaming, and deletion expose only metadata',
     fields: [{ name: 'ARTIFACT_TOKEN', value: secret }],
   };
   const created = await post(path, input, { expect: 201, raw: true });
-  const { id } = created.data;
+  const createdData = created.data as ProjectCredentialItem;
+  const { id } = createdData;
   assert.ok(id);
   const itemPath = `${path}/${encodeURIComponent(id)}`;
   track(`credential ${id}`, () => del(itemPath));
-  assert.equal(created.data.projectId, cfg.projectId);
-  assert.deepEqual(created.data.variables, ['ARTIFACT_TOKEN']);
+  assert.equal(createdData.projectId, cfg.projectId);
+  assert.deepEqual(createdData.variables, ['ARTIFACT_TOKEN']);
 
   const renamed = await put(itemPath, {
     name: input.name,
@@ -29,12 +43,14 @@ test('project credential creation, renaming, and deletion expose only metadata',
     disabled: true,
     fields: [{ name: 'RELEASE_TOKEN', previousName: 'ARTIFACT_TOKEN' }],
   }, { expect: 200, raw: true });
-  assert.deepEqual(renamed.data.variables, ['RELEASE_TOKEN']);
-  assert.equal(renamed.data.disabled, true);
+  const renamedData = renamed.data as ProjectCredentialItem;
+  assert.deepEqual(renamedData.variables, ['RELEASE_TOKEN']);
+  assert.equal(renamedData.disabled, true);
 
   const listed = await get(path, { expect: 200, raw: true });
-  assert.equal(listed.data.canManage, true);
-  const metadata = listed.data.credentials.find(item => item.id === id);
+  const listedData = listed.data as ProjectCredentialsList;
+  assert.equal(listedData.canManage, true);
+  const metadata = listedData.credentials.find(item => item.id === id)!;
   assert.equal(metadata?.name, input.name);
   assert.equal(metadata.kind, input.kind);
   assert.deepEqual(metadata.variables, ['RELEASE_TOKEN']);
@@ -45,5 +61,5 @@ test('project credential creation, renaming, and deletion expose only metadata',
   }
 
   await del(itemPath, { expect: 204 });
-  assert.ok(!(await get(path)).credentials.some(item => item.id === id));
+  assert.ok(!(await get<ProjectCredentialsList>(path)).credentials.some(item => item.id === id));
 });

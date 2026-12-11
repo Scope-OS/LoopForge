@@ -18,7 +18,7 @@ before(async () => {
 after(cleanup);
 
 test('cloud path: nodes of one run share the sandbox and the run succeeds', async () => {
-  const sandbox = list(await get('/api/sandboxes')).find(s => s.id === cfg.sandbox);
+  const sandbox = list<{ id: string; driver?: string }>(await get('/api/sandboxes')).find(s => s.id === cfg.sandbox);
   const marker = `${sandbox?.driver === 'native' ? '.' : '/tmp/'}af-e2e-${Date.now()}`;
   const wf = await createWorkflow('cloud-shared-sandbox', [
     script('first', `printf shared > ${marker} && printf 'first\\n' > first.md`, {
@@ -31,7 +31,7 @@ test('cloud path: nodes of one run share the sandbox and the run succeeds', asyn
   const { id } = await startRun(wf, 'e2e 云端执行共享沙箱');
   const run = await waitRun(id, r => r.status === 'succeeded', { label: 'succeeded', timeoutMs: 900_000 });
   assert.equal(nodeStatus(run, 'second'), 'succeeded');
-  const ctx = run.executionContext || {};
+  const ctx = (run.executionContext || {}) as { executionPool?: string; executionMode?: string; executionRunnerId?: string };
   if (ctx.executionPool === 'cloud') {
     assert.equal(ctx.executionMode, 'runner');
     assert.ok(ctx.executionRunnerId, 'pool run has no runner');

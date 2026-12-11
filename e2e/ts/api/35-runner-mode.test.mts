@@ -5,7 +5,7 @@
 // downstream nodes on the runner, and the control plane registers what it reports.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,15 +14,18 @@ import { cfg, uid } from '../lib/env.mjs';
 import { versionAtLeast } from '../lib/version.mjs';
 import { createWorkflow, script, startRun, repoSkip, childSOPHandoffScenario } from '../lib/fixtures.mjs';
 
+interface RunnerRecord { id: string; name?: string; status?: string; runnerVersion?: string; }
+interface RunnerArtifact { id: string; nodeId?: string; name?: string; }
+
 const dir = mkdtempSync(join(tmpdir(), 'e2e-runner-'));
-let proc;
+let proc: ChildProcess | undefined;
 let runnerId = '';
 let previousDefault = '';
 const sandboxProfileId = cfg.sandbox;
 
 before(async () => {
   await ensureProject();
-  previousDefault = (await get('/api/runners/default')).runnerId || '';
+  previousDefault = (await get<{ runnerId?: string }>('/api/runners/default')).runnerId || '';
 
   const binary = join(dir, 'agentflow-runner');
   const res = await fetch(`${cfg.base}/runners/agentflow-runner?os=linux&arch=amd64`, { signal: AbortSignal.timeout(120_000) });
@@ -30,23 +33,23 @@ before(async () => {
   writeFileSync(binary, Buffer.from(await res.arrayBuffer()));
   chmodSync(binary, 0o755);
 
-  const { code } = await post('/api/runners/bind-codes', {});
+  const { code } = await post<{ code: string }>('/api/runners/bind-codes', {});
   const name = uid('runner');
-  proc = spawn(binary, [
+  const child = proc = spawn(binary, [
     '--server', cfg.base, '--token', code, '--name', name,
     '--state', join(dir, 'state.json'), '--workspace', join(dir, 'workspace'),
     '--heartbeat', '5s', '--long-poll', '40s', '--auto-update=false',
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
-  proc.stdout.on('data', d => { log += d; });
-  proc.stderr.on('data', d => { log += d; });
-  proc.on('exit', code => { if (code) log += `\nexited ${code}`; });
+  child.stdout?.on('data', d => { log += d; });
+  child.stderr?.on('data', d => { log += d; });
+  child.on('exit', code => { if (code) log += `\nexited ${code}`; });
   process.on('exit', () => proc?.kill('SIGKILL'));
 
   const runner = await waitFor('runner online', async () => {
-    const found = list(await get('/api/runners')).find(r => r.name === name);
+    const found = list<RunnerRecord>(await get('/api/runners')).find(r => r.name === name);
     return found?.status === 'online' ? found : null;
-  }, { timeoutMs: 60_000 }).catch(err => { throw new Error(`${err.message}\n${log.slice(-2000)}`); });
+  }, { timeoutMs: 60_000 }).catch((err: unknown) => { throw new Error(`${err instanceof Error ? err.message : String(err)}\n${log.slice(-2000)}`); });
   runnerId = runner.id;
   assert.ok(versionAtLeast(runner.runnerVersion, '0.3.0'), `runner ${runner.runnerVersion} predates reported outputs`);
   await put(`/api/runners/${runnerId}/shared-projects`, { projectIds: [cfg.projectId] });
@@ -57,17 +60,17 @@ after(async () => {
   await put('/api/runners/default', { runnerId: previousDefault }, { expect: [200, 404] }).catch(() =>
     put('/api/runners/default', { runnerId: '' }));
   await cleanup();
-  const state = existsSync(join(dir, 'state.json')) ? JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) : null;
+  const state = existsSync(join(dir, 'state.json')) ? JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) as { sessionToken?: string } : null;
   proc?.kill('SIGTERM');
   await new Promise(r => setTimeout(r, 1500));
   if (state?.sessionToken) {
     await api('POST', '/runners/deregister', {}, { auth: false, headers: { Authorization: `Bearer ${state.sessionToken}` }, expect: [200, 401] })
-      .catch(err => console.log(`# runner deregister skipped: ${err.message.slice(0, 120)}`));
+      .catch((err: unknown) => console.log(`# runner deregister skipped: ${(err instanceof Error ? err.message : String(err)).slice(0, 120)}`));
   }
   rmSync(dir, { recursive: true, force: true });
 });
 
-const artifactText = async (runId, artifact) =>
+const artifactText = async (runId: string, artifact: RunnerArtifact) =>
   (await api('GET', `/api/runs/${runId}/artifacts/${encodeURIComponent(artifact.id)}`, undefined, { raw: true })).text;
 
 test('runner mode: upstream artifact reaches the downstream node on the runner', async () => {
@@ -84,8 +87,8 @@ test('runner mode: upstream artifact reaches the downstream node on the runner',
   assert.equal(run.executionContext?.executionMode, 'runner');
   assert.equal(run.executionContext?.executionRunnerId, runnerId);
   assert.equal(nodeStatus(run, 'review'), 'succeeded');
-  const review = (run.artifacts || []).find(a => a.nodeId === 'review' && a.name === 'review');
-  assert.ok(review, `review artifact missing: ${JSON.stringify((run.artifacts || []).map(a => a.nodeId + '/' + a.name))}`);
+  const review = ((run.artifacts as RunnerArtifact[] | undefined) || []).find(a => a.nodeId === 'review' && a.name === 'review')!;
+  assert.ok(review, `review artifact missing: ${JSON.stringify(((run.artifacts as RunnerArtifact[] | undefined) || []).map(a => a.nodeId + '/' + a.name))}`);
   assert.equal(await artifactText(id, review), 'plan from runner\n');
 });
 
@@ -97,7 +100,7 @@ test('runner mode: a failed node keeps the artifact it already wrote', async () 
   ], { sandboxProfileId });
   const { id } = await startRun(wf, 'e2e 执行机器失败产物');
   const run = await waitRun(id, r => r.status === 'failed', { label: 'failed on runner' });
-  const diagnosis = (run.artifacts || []).find(a => a.nodeId === 'diagnose' && a.name === 'diagnosis');
+  const diagnosis = ((run.artifacts as RunnerArtifact[] | undefined) || []).find(a => a.nodeId === 'diagnose' && a.name === 'diagnosis')!;
   assert.ok(diagnosis, 'failed node lost its artifact');
   assert.equal(await artifactText(id, diagnosis), 'why it failed\n');
 });

@@ -4,20 +4,24 @@
 // and run timing.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, get, post, del, list, cleanup, ensureProject, waitRun, nodeOf, nodeStatus } from '../lib/api.mjs';
+import { api, get, post, del, list, cleanup, ensureProject, waitRun, nodeOf, nodeStatus, type ApiRun } from '../lib/api.mjs';
 import { cfg } from '../lib/env.mjs';
 import { createWorkflow, script, approval, sopNode, startRun, repoSkip, childSOPHandoffScenario } from '../lib/fixtures.mjs';
+
+interface RunTiming { executionMs: number; wallMs: number; waitingMs: number; }
+interface RunArtifact { id: string; name: string; nodeId?: string; }
 
 before(ensureProject);
 after(cleanup);
 
-const logsText = async id => (await api('GET', `/api/runs/${id}/logs.txt`, undefined, { raw: true })).text;
+const logsText = async (id: string) => (await api('GET', `/api/runs/${id}/logs.txt`, undefined, { raw: true })).text;
 
-function checkTiming(run) {
+function checkTiming(run: ApiRun): RunTiming | undefined {
   // Present once the run-timing change is deployed; older builds omit it.
-  if (!run.timing) return;
-  const { executionMs, wallMs, waitingMs } = run.timing;
-  assert.ok(executionMs >= 0 && wallMs >= 0, `bad timing ${JSON.stringify(run.timing)}`);
+  const rawTiming = run.timing as RunTiming | undefined;
+  if (!rawTiming) return undefined;
+  const { executionMs, wallMs, waitingMs } = rawTiming;
+  assert.ok(executionMs >= 0 && wallMs >= 0, `bad timing ${JSON.stringify(rawTiming)}`);
   assert.ok(executionMs <= wallMs + 1000, `execution ${executionMs}ms exceeds wall ${wallMs}ms`);
   return { executionMs, wallMs, waitingMs };
 }
@@ -56,7 +60,7 @@ test('approval gate: reject reworks upstream in the same workspace, approve comp
   });
 
   await post(`/api/runs/${id}/reject`, { nodeId: 'gate', targetId: 'prep', reason: 'e2e 打回：再写一行' });
-  run = await waitRun(id, r => nodeStatus(r, 'gate') === 'waiting_approval' && (nodeOf(r, 'prep').attempt >= 2 || nodeOf(r, 'prep').reworkCount >= 1), { label: 'rework back at gate' });
+  run = await waitRun(id, r => nodeStatus(r, 'gate') === 'waiting_approval' && (Number(nodeOf(r, 'prep').attempt ?? 0) >= 2 || Number(nodeOf(r, 'prep').reworkCount ?? 0) >= 1), { label: 'rework back at gate' });
 
   await post(`/api/runs/${id}/approve`, { nodeId: 'gate', context: 'e2e 批准' });
   run = await waitRun(id, r => r.status === 'succeeded', { label: 'succeeded' });
@@ -66,19 +70,19 @@ test('approval gate: reject reworks upstream in the same workspace, approve comp
   assert.match(logs, /FINISH_DONE/);
   assert.match(logs, /LINES=2/, 'rework must reuse the workspace so notes.txt has two lines');
 
-  const artifacts = run.artifacts || [];
-  const result = artifacts.find(a => a.name === 'result');
+  const artifacts = (run.artifacts as RunArtifact[] | undefined) || [];
+  const result = artifacts.find(a => a.name === 'result')!;
   assert.ok(result, `declared artifact missing: ${JSON.stringify(artifacts.map(a => a.name))}`);
   assert.equal(result.nodeId, 'prep');
   const content = await api('GET', `/api/runs/${id}/artifacts/${encodeURIComponent(result.id)}`, undefined, { raw: true });
   assert.match(content.text, /E2E result/);
   await api('GET', `/api/runs/${id}/artifacts/artifact-e2e-missing`, undefined, { expect: 404 });
 
-  const structured = await get(`/api/runs/${id}/logs`);
+  const structured = await get<{ logs?: unknown[] }>(`/api/runs/${id}/logs`);
   assert.ok((structured.logs || []).length > 0);
-  const nodeLogs = await get(`/api/runs/${id}/logs?nodeId=finish`);
+  const nodeLogs = await get<{ logs?: Array<{ context?: { nodeId?: string } }> }>(`/api/runs/${id}/logs?nodeId=finish`);
   assert.ok((nodeLogs.logs || []).every(l => !l.context?.nodeId || l.context.nodeId === 'finish'));
-  const telemetry = await get(`/api/runs/${id}/telemetry`);
+  const telemetry = await get<{ events?: unknown[] }>(`/api/runs/${id}/telemetry`);
   assert.ok((telemetry.events || []).length > 0);
 
   const timing = checkTiming(run);
@@ -206,7 +210,7 @@ test('parallel branches run together and a fast successor does not wait for them
   const fast = script('fast', 'echo FAST_DONE');
   const after = script('after-fast', 'echo AFTER_FAST_DONE');
   const join = script('join', 'echo JOIN_DONE');
-  const edge = (source, target) => ({ id: `${source}-${target}`, source, target, when: 'success' });
+  const edge = (source: string, target: string) => ({ id: `${source}-${target}`, source, target, when: 'success' });
   const wf = await createWorkflow('parallel', [start, left, right, fast, after, join], {
     edges: [
       edge('start', 'left'), edge('start', 'right'), edge('start', 'fast'),
@@ -216,7 +220,7 @@ test('parallel branches run together and a fast successor does not wait for them
   });
   const { id } = await startRun(wf);
   const run = await waitRun(id, r => r.status === 'succeeded', { label: 'parallel succeeded' });
-  const at = value => Date.parse(value);
+  const at = (value: unknown) => Date.parse(String(value));
   const leftN = nodeOf(run, 'left');
   const rightN = nodeOf(run, 'right');
   const afterN = nodeOf(run, 'after-fast');
@@ -233,7 +237,7 @@ test('retry after cancelling a parallel stage restores the cancelled sibling', a
   const left = script('left', 'sleep 12; echo LEFT_DONE');
   const right = script('right', 'sleep 12; echo RIGHT_DONE');
   const join = script('join', 'echo JOIN_DONE');
-  const edge = (source, target) => ({ id: `${source}-${target}`, source, target, when: 'success' });
+  const edge = (source: string, target: string) => ({ id: `${source}-${target}`, source, target, when: 'success' });
   const wf = await createWorkflow('parallel-cancel', [start, left, right, join], {
     edges: [edge('start', 'left'), edge('start', 'right'), edge('left', 'join'), edge('right', 'join')],
   });
@@ -258,7 +262,7 @@ test('run stream emits server-sent events', async () => {
   const res = await fetch(`${cfg.base}/api/runs/${id}/stream`, { headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'text/event-stream' }, signal: ctrl.signal });
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type') || '', /event-stream/);
-  const reader = res.body.getReader();
+  const reader = res.body!.getReader();
   let text = '';
   try {
     while (!/data:/.test(text)) {
@@ -280,15 +284,15 @@ test('starting a run validates its input', async () => {
   const project = await get(`/api/projects/${cfg.projectId}`);
   // A fresh database (local.sh) has no built-in templates to try this with.
   const template = await api('GET', '/api/workflows/generic-backend-delivery', undefined, { expect: [200, 404], raw: true });
-  if (!project.defaultRepositoryId && template.status === 200 && template.data?.generic) {
+  if (!project.defaultRepositoryId && template.status === 200 && (template.data as { generic?: boolean } | null)?.generic) {
     const requirements = await get(`/api/workflows/generic-backend-delivery/executor-requirements?projectId=${encodeURIComponent(cfg.projectId)}`);
     assert.ok(Array.isArray(requirements));
     const run = await startRun('generic-backend-delivery', 'Check repository-free admission');
     assert.deepEqual(run.repositories || [], []);
     const cancel = await api('POST', `/api/runs/${run.id}/cancel`, {}, { expect: [200, 400], raw: true });
     if (cancel.status === 400) {
-      assert.equal(cancel.data?.error, 'run is not active');
-      assert.match((await get(`/api/runs/${run.id}`)).status, /^(failed|succeeded|cancelled)$/);
+      assert.equal((cancel.data as { error?: string } | null)?.error, 'run is not active');
+      assert.match((await get<ApiRun>(`/api/runs/${run.id}`)).status, /^(failed|succeeded|cancelled)$/);
     }
   }
 });

@@ -7,11 +7,22 @@ import assert from 'node:assert/strict';
 import { api, get, post, put, del, list, track, cleanup, ensureProject } from '../lib/api.mjs';
 import { cfg, uid } from '../lib/env.mjs';
 
+interface CatalogWorkflow {
+  id: string;
+  projectId?: string;
+  generic?: boolean;
+  status?: string;
+  description?: string;
+  nodes: Array<{ id: string; agentId?: string; [key: string]: unknown }>;
+  [key: string]: unknown;
+}
+interface CatalogIds { rule?: string; skill?: string; mcp?: string; sandbox?: string; agent?: string; workflow?: string; }
+
 const P = cfg.projectId;
-const ids = {};
-const hasTemplate = async id => {
+const ids: CatalogIds = {};
+const hasTemplate = async (id: string) => {
   const res = await api('GET', `/api/workflows/${id}`, undefined, { expect: [200, 404], raw: true });
-  return res.status === 200 && !!res.data?.generic;
+  return res.status === 200 && !!(res.data as { generic?: boolean } | null)?.generic;
 };
 
 before(async () => { await ensureProject(); });
@@ -33,7 +44,7 @@ test('rule CRUD', async () => {
   let rule = list(await get('/api/rules')).find(r => r.id === id);
   assert.equal(rule?.content, '回答必须以 E2E-OK 结尾。');
   await put('/api/rules', { ...rule, priority: 60 });
-  rule = list(await get('/api/rules')).find(r => r.id === id);
+  rule = list(await get('/api/rules')).find(r => r.id === id)!;
   assert.equal(rule.priority, 60);
 });
 
@@ -65,7 +76,7 @@ test('skill CRUD with attached files', async () => {
 });
 
 test('custom MCP server CRUD with attached files', async () => {
-  const created = await post('/api/mcp-servers/custom', {
+  const created = await post<{ id: string }>('/api/mcp-servers/custom', {
     scope: 'project', projectId: P,
     server: { id: uid('mcp'), name: `E2E MCP ${cfg.runTag}`, description: 'e2e', transport: 'stdio', command: 'node', args: ['server.js'], timeoutSec: 30 },
   });
@@ -73,11 +84,11 @@ test('custom MCP server CRUD with attached files', async () => {
   const id = ids.mcp = created.id;
   assert.ok(id, `custom install returned no id: ${JSON.stringify(created)}`);
   track(`mcp ${id}`, () => del(`/api/mcp-servers?id=${id}`));
-  let server = list(await get('/api/mcp-servers')).find(s => s.id === id);
+  let server = list(await get('/api/mcp-servers')).find(s => s.id === id)!;
   assert.equal(server?.projectId, P);
   assert.equal(server.scope, 'project');
   await put('/api/mcp-servers', { ...server, timeoutSec: 45 });
-  server = list(await get('/api/mcp-servers')).find(s => s.id === id);
+  server = list(await get('/api/mcp-servers')).find(s => s.id === id)!;
   assert.equal(server.timeoutSec, 45);
 
   const form = new FormData();
@@ -106,7 +117,7 @@ test('sandbox CRUD stores its own Dockerfile, or only environment variables for 
   await api('PUT', '/api/sandboxes', { id: uid('sbx-bad'), name: 'bad', projectId: P, driver: 'native', environment: { 'A=B': '1' } }, { expect: 400 });
   await api('PUT', '/api/sandboxes', { id: uid('sbx-bad'), name: 'bad', projectId: P, driver: 'local' }, { expect: 400 });
 
-  const saved = list(await get('/api/sandboxes'));
+  const saved = list<{ id: string; dockerfile?: { content?: string }; environment?: Record<string, string>; install?: unknown }>(await get('/api/sandboxes'));
   assert.equal(saved.find(s => s.id === sandbox)?.dockerfile?.content, 'FROM alpine:3.20\n');
   assert.deepEqual(saved.find(s => s.id === native)?.environment, { E2E_FLAG: '1' });
   assert.equal(saved.find(s => s.id === native)?.install, undefined);
@@ -129,7 +140,7 @@ test('agent CRUD, revisions, restore and clone', async () => {
   await api('PUT', '/api/agents', { ...base, id: uid('agent-bad'), executorId: 'not-a-cli' }, { expect: 400 });
   await api('PUT', '/api/agents', { ...base, id: uid('agent-bad'), projectId: 'e2e-no-such-project' }, { expect: 404 });
 
-  const revisions = list(await get(`/api/agents/${id}/revisions`));
+  const revisions = list<{ id: string }>(await get(`/api/agents/${id}/revisions`));
   assert.ok(revisions.length >= 1, 'agent edits must produce revisions');
   const rev = revisions[revisions.length - 1].id;
   const snapshot = await get(`/api/agents/${id}/revisions/${rev}`);
@@ -179,7 +190,7 @@ test('LOOP CRUD, validation, publish, revisions, restore and clone', async () =>
   const published = await post(`/api/workflows/${id}/publish`, {});
   assert.equal(published.status, 'published');
 
-  const revisions = list(await get(`/api/workflows/${id}/revisions`));
+  const revisions = list<{ id: string }>(await get(`/api/workflows/${id}/revisions`));
   assert.ok(revisions.length >= 1);
   const rev = revisions[revisions.length - 1].id;
   assert.equal((await get(`/api/workflows/${id}/revisions/${rev}`)).entityId, id);
@@ -206,11 +217,11 @@ test('generic templates are read-only and can be adopted into a project', async 
 
   const cloneId = uid('adopt');
   track(`adopted template ${cloneId}`, () => del(`/api/workflows/${cloneId}`));
-  const adopted = await post(`/api/workflows/${template.id}/clone`, { id: cloneId, name: 'E2E 采用模板', projectId: P });
+  const adopted = await post<CatalogWorkflow>(`/api/workflows/${template.id}/clone`, { id: cloneId, name: 'E2E 采用模板', projectId: P });
   assert.equal(adopted.projectId, P);
   assert.ok(!adopted.generic, 'adopted copy must not stay generic');
   assert.equal(adopted.status, 'draft');
-  const roleIds = [...new Set(adopted.nodes.map(n => n.agentId).filter(Boolean))];
+  const roleIds = [...new Set(adopted.nodes.map(n => n.agentId).filter((roleId): roleId is string => Boolean(roleId)))];
   for (const roleId of roleIds) {
     assert.equal((await get(`/api/agents/${roleId}`)).projectId, P, `adopted node role ${roleId} is not a project copy`);
   }

@@ -34,7 +34,7 @@ test('/mcp rejects anonymous callers', async () => {
   await api('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { auth: false, expect: 401 });
 });
 
-const readOnly = [
+const readOnly: Array<[string, (d: Record<string, unknown>) => void]> = [
   ['/api/bootstrap', d => assert.ok(d && typeof d === 'object')],
   ['/api/capabilities', d => assert.ok(d && typeof d === 'object')],
   ['/api/openapi.yaml', d => assert.match(String(d), /openapi:/)],
@@ -92,12 +92,12 @@ test('GET /api/knowledge/sources answers 503 with a reason when the knowledge ba
     assert.ok(res.data);
     return;
   }
-  assert.match(res.data.error, /知识库/);
+  assert.match(String((res.data as { error?: string } | null)?.error ?? ''), /知识库/);
   const english = await api('GET', '/api/knowledge/sources', undefined, {
     expect: 503, raw: true, headers: { 'Accept-Language': 'en-US' },
   });
   assert.equal(english.headers.get('content-language'), 'en');
-  assert.match(english.data.error, /knowledge base is disconnected.*Connection Settings/);
+  assert.match(String((english.data as { error?: string } | null)?.error ?? ''), /knowledge base is disconnected.*Connection Settings/);
 });
 
 test('GET /api/deployment-metrics is not served', async () => {
