@@ -88,6 +88,26 @@
       "source_blob": "79d34ff73452c063f1243bf0fe5786d3104b439a",
       "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
     },
+    "docs/proposals/cli-execution-diagnostics.md": {
+      "source_blob": "ece418eb489abacc2ce6f6bdacf46e5e0d4a9955",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
+    },
+    "docs/proposals/enterprise-im.md": {
+      "source_blob": "c8c480e656b28480ea8c2ea1313bd730e2cef15e",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
+    },
+    "docs/proposals/frontend-preview-delivery-lifecycle.md": {
+      "source_blob": "ab2d814f3a79ea53e2e3d4ff608a435745156994",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
+    },
+    "docs/proposals/github-sign-in.md": {
+      "source_blob": "669a36cba7068a630a7aab29c1fd4a594d1ba9cb",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
+    },
+    "docs/proposals/runner-login-writeback-verification.md": {
+      "source_blob": "ea511af33f94c19b13f5e7af0f0b37d9188fdca1",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
+    },
     "docs/rsi-workbench.md": {
       "source_blob": "e41b05b6faafb9956bdaf3a030cae44c57c180c5",
       "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
@@ -95,6 +115,22 @@
     "docs/runner-login-refresh.md": {
       "source_blob": "4bd7196f4be37a18adb23b51d962f180d76bc4c2",
       "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/testing/im-final-test-record.md": {
+      "source_blob": "9b50209ed820c3935fa99a39204a591a5513214f",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
+    },
+    "docs/testing/im-r1-acceptance.md": {
+      "source_blob": "8f3a4757b00a7b9013bac2dc4cbc861801d56439",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
+    },
+    "docs/testing/im-r2-acceptance.md": {
+      "source_blob": "3420bf3f6808222fc5313b3613a62e9b8ea63427",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
+    },
+    "docs/testing/im-stage-g-acceptance.md": {
+      "source_blob": "729d489cf4270d46aede1da34a30f73040eb92e2",
+      "source_commit": "645c59bf8c8f0900bacbd1f0948e57986cdc8bc5"
     },
     "docs/token-pricing.md": {
       "source_blob": "ecd7ac1c793871d2012c44a62d413809f520eed0",
