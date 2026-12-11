@@ -22,7 +22,7 @@ func TestRunQueueAssets(t *testing.T) {
 		"index.html":     `data-run-filter="queued">排队中`,
 		"product-v4.css": ".info-tip:hover .info-tip-panel",
 		"styles.css":     ".status.queued",
-		"app.js":         "if(name!=='runs')stopQueuedRunRefresh()",
+		"app.js":         "if (name !== 'runs')\n        stopQueuedRunRefresh()",
 	} {
 		data, err := os.ReadFile(name)
 		if err != nil {
@@ -45,7 +45,7 @@ func TestRunQueueAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"取消排队", "host.dataset.controlSignature=runControlSignature(r)", "r.status!=='queued'", "if(r.status==='queued')", "自动分配 · 等待可用机器", "空闲 1 小时后归档并释放名额"} {
+	for _, want := range []string{"取消排队", "host.dataset.controlSignature = runControlSignature(r)", "r.status !== 'queued'", "if (r.status === 'queued')", "自动分配 · 等待可用机器", "空闲 1 小时后归档并释放名额"} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("queued run controls missing %q", want)
 		}

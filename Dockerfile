@@ -8,8 +8,20 @@ WORKDIR /src
 COPY chatbot/package.json chatbot/package-lock.json chatbot/
 RUN --mount=type=cache,target=/root/.npm npm --prefix chatbot ci --include=dev --no-audit --no-fund
 COPY chatbot/ chatbot/
+COPY web/tsconfig.json web/tsconfig.extension.json web/
+COPY web/ts/ web/ts/
 COPY web/app/ web/app/
-RUN npm --prefix chatbot run build && test -f web/native-chat/index.html
+COPY internal/preview/tsconfig.json internal/preview/
+COPY internal/preview/ts/ internal/preview/ts/
+COPY internal/runtime/tsconfig.json internal/runtime/
+COPY internal/runtime/ts/ internal/runtime/ts/
+COPY scripts/build-web.sh scripts/build-runtime-js.sh scripts/
+RUN mkdir -p /out/web-js /out/internal-preview-js /out/internal-runtime-js \
+ && ./chatbot/node_modules/.bin/tsc -p web/tsconfig.json --outDir /out/web-js \
+ && ./chatbot/node_modules/.bin/tsc -p web/tsconfig.extension.json --outDir /out/web-js/extensions \
+ && ./chatbot/node_modules/.bin/tsc -p internal/preview/tsconfig.json --outDir /out/internal-preview-js \
+ && ./chatbot/node_modules/.bin/tsc -p internal/runtime/tsconfig.json --outDir /out/internal-runtime-js \
+ && bash scripts/build-web.sh && npm --prefix chatbot run build && test -f web/native-chat/index.html
 FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm AS build
 ARG TARGETOS
 ARG TARGETARCH
@@ -24,9 +36,12 @@ COPY --exclude=.git . .
 # Helpers do not embed the web UI, so they compile while the chatbot stage builds.
 # The runner and gate binaries are built for every OS/arch regardless; GOOS and
 # GOARCH pick the architecture of the binaries that run inside this image.
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --helpers /out
+COPY --from=chatbot /out/internal-preview-js/ internal/preview/
+COPY --from=chatbot /out/internal-runtime-js/ internal/runtime/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build LOOPFORGE_SKIP_WEB_BUILD=1 GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --helpers /out
 COPY --from=chatbot /src/web/native-chat/ web/native-chat/
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --platform /out
+COPY --from=chatbot /out/web-js/ web/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build LOOPFORGE_SKIP_WEB_BUILD=1 GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --platform /out
 FROM node:22-bookworm
 ARG CODEBUDDY_PACKAGE=@tencent-ai/codebuddy-code@2.167.0
 RUN --mount=type=cache,target=/root/.npm apt-get update && apt-get install -y --no-install-recommends ca-certificates gh git openssh-client bash curl python3 ripgrep \

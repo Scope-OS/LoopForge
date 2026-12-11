@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "rootDir": "./ts",
+    "outDir": ".",
+    "strict": true,
+    "noEmitOnError": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": ["node"],
+    "typeRoots": ["../chatbot/node_modules/@types", "./ts/types"]
+  },
+  "include": ["ts/**/*.mts", "ts/**/*.d.ts"],
+  "exclude": []
+}

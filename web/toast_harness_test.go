@@ -54,7 +54,7 @@ func TestToastHarnessTheme(t *testing.T) {
 
 	js := section(read("app.js"), "function toast(", "\n}\n")
 	for _, want := range []string{
-		"{ok:'check',err:'alert',warn:'warning',info:'info'}",
+		"{ ok: 'check', err: 'alert', warn: 'warning', info: 'info' }",
 		`<svg class="agent-icon harness-icon" data-icon="${icons[kind]}" width="16" height="16"`,
 		`<svg class="agent-icon harness-icon" data-icon="close" width="14" height="14"`,
 		`title="关闭"`,
@@ -133,7 +133,7 @@ func TestToastStackStaysOffPageHeaderActions(t *testing.T) {
 	}
 	// The chat frame reports its layout and the shell records it where the
 	// lift's selector reads it.
-	if src := read("app.js"); !strings.Contains(src, "message.type==='agentflow-chat-layout'") || !strings.Contains(src, "dataset.chatLayout=message.layout==='home'?'home':'conversation'") {
+	if src := read("app.js"); !strings.Contains(src, "message.type === 'agentflow-chat-layout'") || !strings.Contains(src, "dataset.chatLayout = message.layout === 'home' ? 'home' : 'conversation'") {
 		t.Error("app.js must record the chat frame's layout on #collaborationView for the toast lift")
 	}
 	// Each drawer in the lift must be opened with the class the selector names.

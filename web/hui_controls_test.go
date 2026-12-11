@@ -70,11 +70,23 @@ func TestNoNativeDialogs(t *testing.T) {
 		}
 		files = append(files, matches...)
 	}
-	err := filepath.WalkDir("../chatbot/src", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir("ts", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if ext := filepath.Ext(path); !d.IsDir() && (ext == ".js" || ext == ".jsx" || ext == ".mjs") {
+		if !d.IsDir() && strings.HasSuffix(path, ".ts") && !strings.HasSuffix(path, ".d.ts") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	err = filepath.WalkDir("../chatbot/src", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ext := filepath.Ext(path); !d.IsDir() && (ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".ts" || ext == ".tsx") {
 			files = append(files, path)
 		}
 		return nil

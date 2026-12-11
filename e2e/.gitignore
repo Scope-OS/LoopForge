@@ -1,3 +1,11 @@
 node_modules/
 .auth/
 test-results/
+/*.mjs
+api/*.mjs
+coverage/*.mjs
+layout/*.mjs
+lib/*.mjs
+public/*.mjs
+ui/*.mjs
+unit/*.mjs

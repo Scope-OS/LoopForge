@@ -133,7 +133,7 @@ func TestKnowledgeOAuthDonePageStaysUnderGlobalCSP(t *testing.T) {
 	}
 	for _, want := range []string{
 		"new BroadcastChannel('agentflow-knowledge-oauth')",
-		"postMessage({type:'knowledge-oauth-completed'})",
+		"postMessage({ type: 'knowledge-oauth-completed' })",
 		"window.close()",
 	} {
 		if !strings.Contains(script, want) {

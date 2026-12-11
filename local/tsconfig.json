@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmitOnError": true,
+    "rootDir": "./ts",
+    "outDir": "./.ts-out",
+    "sourceMap": false,
+    "declaration": false,
+    "removeComments": false,
+    "newLine": "lf",
+    "skipLibCheck": true,
+    "typeRoots": ["../chatbot/node_modules/@types"],
+    "types": ["node"]
+  },
+  "include": ["ts/**/*.ts", "ts/**/*.mts", "ts/**/*.d.ts"]
+}

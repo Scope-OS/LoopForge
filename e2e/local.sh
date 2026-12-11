@@ -31,6 +31,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 E2E_DIR=$(pwd)
 ROOT=$(cd .. && pwd)
+bash "$ROOT/scripts/build-e2e.sh" || exit 1
 
 PORT=${AGENTFLOW_E2E_LOCAL_PORT:-18090}
 MYSQL_PORT=${AGENTFLOW_E2E_LOCAL_MYSQL_PORT:-33316}

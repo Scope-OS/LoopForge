@@ -19,9 +19,9 @@ func TestGongfengOAuthCompletionChannelIsShared(t *testing.T) {
 		return string(data)
 	}
 	for name, wants := range map[string][]string{
-		"gongfeng-oauth-done.js":               {"'agentflow-gongfeng-oauth'", "type:'gongfeng-oauth-completed'"},
+		"gongfeng-oauth-done.js":               {"'agentflow-gongfeng-oauth'", "type: 'gongfeng-oauth-completed'"},
 		"app/workbench.js":                     {"'agentflow-gongfeng-oauth'", "'gongfeng-oauth-completed'", "function listenForGongfengOAuth()"},
-		"../chatbot/src/QuickAccessWizard.jsx": {`window.addEventListener("focus", refresh)`, `"agentflow-credentials-changed"`},
+		"../chatbot/src/QuickAccessWizard.tsx": {`window.addEventListener("focus", refresh)`, `"agentflow-credentials-changed"`},
 	} {
 		code := read(name)
 		for _, want := range wants {
@@ -62,7 +62,7 @@ const panel={set innerHTML(v){panelRenders++},querySelector(s){return {'[data-cr
 const $=s=>({'#credentialPanel':panel,'[data-credential-row="gitToken"]':row,'#credentialPanel [data-credential-row="gitToken"]':row}[s]??null);
 const document={createElement(){const holder={set innerHTML(v){holder.firstElementChild={html:v}}};return holder},querySelectorAll:()=>[]};
 const window={};
-eval(code.slice(code.indexOf('const CREDENTIAL_GROUPS='),code.indexOf('// 谁能改通用模板')));
+eval(code.slice(code.indexOf('const CREDENTIAL_GROUPS ='),code.indexOf('// 谁能改通用模板')));
 (async()=>{
  const channel=listenForGongfengOAuth();
  assert.equal(channels.length,1);assert.equal(channel.name,'agentflow-gongfeng-oauth');

@@ -17,7 +17,7 @@ func TestTopbarTitleHiddenWhenViewHasHeading(t *testing.T) {
 	}
 	app, css, html := read("app.js"), read("product-v4.css"), read("index.html")
 
-	toggle := regexp.MustCompile(`\$\('#pageTitle'\)\.textContent=titles\[name\]\|\|name;[\s\S]{0,200}?document\.body\.classList\.toggle\('view-has-heading',!!\$\(` + "`#\\$\\{target\\}View`" + `\)\.querySelector\('\.page-heading,\.page-header,\.kb-head,\.pa-ph'\)\)`)
+	toggle := regexp.MustCompile(`pageTitleEl\.textContent\s*=\s*titles\[name\]\s*\|\|\s*name;[\s\S]{0,200}?document\.body\.classList\.toggle\('view-has-heading',\s*!!\$\(` + "`#\\$\\{target\\}View`" + `\)\?\.querySelector\('\.page-heading,\.page-header,\.kb-head,\.pa-ph'\)\)`)
 	if !toggle.MatchString(app) {
 		t.Fatal("navigation must keep #pageTitle text and toggle body.view-has-heading from the target view")
 	}

@@ -40,7 +40,7 @@ func TestEChartsVendoredAndEmbedded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(charts), "OBS_ECHARTS_VERSION='6.1.0'") || !strings.Contains(string(charts), "'/vendor/echarts/echarts.min.js?v='") {
+	if !strings.Contains(string(charts), "OBS_ECHARTS_VERSION = '6.1.0'") || !strings.Contains(string(charts), "'/vendor/echarts/echarts.min.js?v='") {
 		t.Fatal("obs-charts.js must load the vendored ECharts 6.1.0 from the same origin")
 	}
 }

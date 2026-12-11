@@ -312,7 +312,7 @@ func TestStudioServesGongfengOAuthDonePage(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
 		t.Fatalf("GET done script: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"new BroadcastChannel('agentflow-gongfeng-oauth')", "postMessage({type:'gongfeng-oauth-completed'})", "window.close()", "setTimeout(showManual,500)"} {
+	for _, want := range []string{"new BroadcastChannel('agentflow-gongfeng-oauth')", "postMessage({ type: 'gongfeng-oauth-completed' })", "window.close()", "setTimeout(showManual, 500)"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("done script misses %q", want)
 		}

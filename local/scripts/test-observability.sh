@@ -6,6 +6,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PYTHONDONTWRITEBYTECODE=1
+if [[ -f "$ROOT_DIR/../scripts/build-local-js.sh" ]]; then
+  bash "$ROOT_DIR/../scripts/build-local-js.sh"
+fi
 
 for host in codebuddy cursor claude; do
   tests="$ROOT_DIR/.$host/skills/agent-observability/tests"

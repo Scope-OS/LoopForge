@@ -42,7 +42,7 @@ func TestClarifyModelPickerAndMCPPrompt(t *testing.T) {
 		"data-clarify-model",
 		"/clarify-models",
 		"picker.querySelector('[data-feature-model]')?.value",
-		"JSON.stringify({message:msg,history,model})",
+		"JSON.stringify({ message: msg, history, model })",
 	} {
 		if !strings.Contains(string(app), want) {
 			t.Fatalf("clarify model picker is missing %q", want)
@@ -184,7 +184,7 @@ func TestRuleGlobalSOPPicker(t *testing.T) {
 		"bindRuleGlobalPicker",
 		"selectedRuleWorkflowIds",
 		"该 LOOP 的每个节点执行时都会带上这条规则",
-		"workflowIds:global?selectedRuleWorkflowIds():[]",
+		"workflowIds: global ? selectedRuleWorkflowIds() : []",
 		`class="rule-global-input" role="switch"`,
 	} {
 		if !strings.Contains(string(app), want) {
@@ -215,7 +215,7 @@ assert.equal(edit.created, false);
 assert.match(resolveAssetSaveIdentity(items, '__new__', 'existing').error, /已存在/);
 assert.deepEqual(resolveAssetSaveIdentity(items, '__new__', 'new-id'), {id:'new-id',existing:null,created:true});
 assert.ok(code.includes('readonly aria-readonly="true"'));
-assert.ok(code.includes("identity.created?'资产已创建':'资产修改已保存'"));
+assert.ok(code.includes("identity.created ? '资产已创建' : '资产修改已保存'"));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {
@@ -228,7 +228,7 @@ func TestMCPLogoHasBrokenImageFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"mcp-logo-fallback", "bindMCPLogoFallbacks", "naturalWidth===0", "logo-load-failed"} {
+	for _, want := range []string{"mcp-logo-fallback", "bindMCPLogoFallbacks", "naturalWidth === 0", "logo-load-failed"} {
 		if !strings.Contains(string(app), want) {
 			t.Fatalf("MCP logo fallback is missing %q", want)
 		}
@@ -357,7 +357,7 @@ func TestAccessGuideIsTheSingleOnboardingEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := string(js)
-	if !strings.Contains(code, `if(hash==='access')return 'guide'`) || !strings.Contains(code, `if(name==='access')name='guide'`) {
+	if !strings.Contains(code, `if (hash === 'access')`+"\n"+`        return 'guide';`) || !strings.Contains(code, `if (name === 'access')`+"\n"+`        name = 'guide';`) {
 		t.Fatal("legacy #/access links must redirect to #/guide")
 	}
 }
@@ -517,7 +517,7 @@ const api = async (path, options = {}) => {
 };
 const $ = () => null, setTimeout = () => {}, location = {origin: 'http://localhost'};
 const document = {activeElement: null, querySelectorAll: () => []};
-eval(code.slice(code.indexOf('const CREDENTIAL_GROUPS='), code.indexOf('// 谁能改通用模板')) +
+eval(code.slice(code.indexOf('const CREDENTIAL_GROUPS ='), code.indexOf('// 谁能改通用模板')) +
   ';globalThis.cred={CREDENTIAL_KINDS,CREDENTIAL_GROUPS,kind:credentialKind,get wizard(){return credentialWizard},set wizard(v){credentialWizard=v}};');
 const count = (html, needle) => html.split(needle).length - 1;
 
@@ -744,7 +744,7 @@ const panel = {
 const document = {querySelector: selector => selector === '#personalSettingsContent #credentialPanel' ? panel : null};
 const opened = [], revealed = [];
 const openCredentialWizard = key => opened.push(key), revealCredentialRow = key => revealed.push(key);
-eval(code.slice(code.indexOf('let credentialFocusRequest=0;'), code.indexOf('const CREDENTIAL_RULES=')));
+eval(code.slice(code.indexOf('let credentialFocusRequest = 0;'), code.indexOf('const CREDENTIAL_RULES =')));
 gotoCredential('gitToken');
 assert.deepEqual(revealed, ['gitToken'], 'configured credentials expand in place');
 gotoCredential('codeBuddyApiKey');
@@ -826,7 +826,7 @@ global.state = {
   data: {users: [{id: 7, gitHttpCredentialsConfigured: true}], mcpServers: []}
 };
 global.userById = id => state.data.users.find(u => Number(u.id) === Number(id));
-eval(code.slice(code.indexOf('const GENERIC_REQUIREMENT_CHECKS='), code.indexOf('function genericRequirementChips(')));
+eval(code.slice(code.indexOf('const GENERIC_REQUIREMENT_CHECKS ='), code.indexOf('function genericRequirementChips(')));
 const workflow = {requirements: [
   {key: 'gongfeng-git-token', nodeId: 'mr', label: '工蜂 Git Token', hint: '推送分支'},
   {key: 'tapd-mcp', nodeId: 'mr', label: 'TAPD MCP', hint: '回写 TAPD'},
@@ -928,7 +928,7 @@ func TestScheduleIssueStatusPicker(t *testing.T) {
 	script := `
 const assert = require('node:assert/strict');
 const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8');
-eval(code.slice(code.indexOf('function scheduleSourceLabel(job){'), code.indexOf('function scheduleModelAPI(')));
+eval(code.slice(code.indexOf('function scheduleSourceLabel(job) {'), code.indexOf('function scheduleModelAPI(')));
 assert.equal(scheduleSourceLabel({}), '所有已配置来源');
 assert.equal(scheduleSourceLabel({source:'gongfeng'}), '只同步工蜂');
 assert.equal(scheduleSourceLabel({source:'tapd'}), '只同步 TAPD');
@@ -936,7 +936,7 @@ assert.deepEqual(scheduleIssueStatusValues({}), ['backlog','todo']);
 assert.deepEqual(scheduleIssueStatusValues({id:'job-1'}), ['backlog','todo','in_progress','in_review','blocked']);
 assert.deepEqual(scheduleIssueStatusValues({id:'job-1',skipDispatch:true}), ['backlog','todo']);
 assert.deepEqual(scheduleIssueStatusValues({issueStatuses:['in_progress','blocked']}), ['in_progress','blocked']);
-eval(code.slice(code.indexOf('function scheduleJobRunning(job){'), code.indexOf('function scheduleIntervalLabel(sec){')));
+eval(code.slice(code.indexOf('function scheduleJobRunning(job) {'), code.indexOf('function scheduleIntervalLabel(sec) {')));
 assert.equal(scheduleJobRunning({lastStatus:'running'}), true);
 assert.equal(scheduleJobRunning({lastStatus:'success'}), false);
 assert.equal(scheduleJobStatusText({lastStatus:'running'}), '正在运行… 关闭页面不会中断');
@@ -945,12 +945,12 @@ assert.equal(scheduleRunningCount([{projectId:'dp',lastStatus:'running'}],'dp'),
 assert.ok(!code.includes('if(!active)fillScheduleJobForm()'));
 assert.ok(code.includes('已在服务端启动，关闭页面不会中断'));
 assert.ok(code.includes('startScheduleJobPoll'));
-assert.ok(code.includes("lastStatus:'running'"));
+assert.ok(code.includes("lastStatus: 'running'"));
 assert.ok(code.includes('请至少选择一个触发状态'));
 const openModal=code.slice(code.indexOf('async function openScheduleJobModal'), code.indexOf('function findAlignRun'));
 assert.ok(openModal.indexOf('resetScheduleJobForm()') < openModal.indexOf('await Promise.all'), 'opening the modal must reset the form before network, not after');
 assert.ok(!/await Promise\.all\([^;]*\);\s*resetScheduleJobForm/.test(openModal), 'awaiting status must not wipe the AI tab');
-const poller=code.slice(code.indexOf('function startScheduleJobPoll(){'), code.indexOf('async function runScheduleJob('));
+const poller=code.slice(code.indexOf('function startScheduleJobPoll() {'), code.indexOf('async function runScheduleJob('));
 assert.ok(poller.includes('scheduleRunningCount(state.data.scheduleJobs, state.projectFilter)'));
 assert.ok(!poller.includes('.some(scheduleJobRunning)'));
 `
@@ -983,16 +983,16 @@ global.state = {
     ]
   }
 };
-eval(code.slice(code.indexOf('function runContext(r){'), code.indexOf('function taskTriggerInfo(')));
-eval(code.slice(code.indexOf('function runProjectId(r){'), code.indexOf('function preferredWorkflow(')));
-eval(code.slice(code.indexOf('function approvalItems(){'), code.indexOf('async function cancelRunFlow(')));
+eval(code.slice(code.indexOf('function runContext(r) {'), code.indexOf('function taskTriggerInfo(')));
+eval(code.slice(code.indexOf('function runProjectId('), code.indexOf('function preferredWorkflow(')));
+eval(code.slice(code.indexOf('function approvalItems() {'), code.indexOf('async function cancelRunFlow(')));
 assert.deepEqual(approvalItems().map(r => r.id), ['run-gslb']);
 state.projectFilter = 'platform';
 assert.deepEqual(approvalItems().map(r => r.id), ['run-afp']);
 state.data.runs[1].executionContext = {responsibleUserId:7};
 assert.equal(runProjectId(state.data.runs[1]), 'platform');
 assert.ok(code.includes('renderApprovals(true);'));
-assert.ok(code.includes('value:approvalItems().length'));
+assert.ok(code.includes('value: approvalItems().length'));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {
@@ -1032,7 +1032,7 @@ const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8')
 const state = { data: {} };
 eval(require('node:fs').readFileSync('app/git-ssh.js', 'utf8'));
 assert.equal(globalThis.LoopForgeGongfengRepository('Tencent/LoopForge', 'git.review.test'), null);
-eval(code.slice(code.indexOf('function parseGongfengRepoURL(raw){'), code.indexOf('function fillRepositoryFromLink(')));
+eval(code.slice(code.indexOf('function parseGongfengRepoURL(raw) {'), code.indexOf('function fillRepositoryFromLink(')));
 const web = parseGongfengRepoURL('https://git.example.com/example/agent-flow');
 assert.equal(web.project, 'example/agent-flow');
 assert.equal(web.cloneUrl, 'https://git.example.com/example/agent-flow.git');
@@ -1068,7 +1068,7 @@ assert.ok(!code.includes('（待保存）'));
 assert.ok(!code.includes('function repoAdminRowHTML('));
 assert.ok(!code.includes('function captureRepoRows('));
 assert.ok(!code.includes('function persistRepoRow('));
-assert.ok(code.includes("integrateBranch:f.elements.integrateBranch.value.trim()"));
+assert.ok(code.includes("integrateBranch: f.elements.integrateBranch.value.trim()"));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {
@@ -1135,16 +1135,16 @@ func TestRequirementDirectCreateUI(t *testing.T) {
 	if !strings.Contains(code, "await syncRunControlState(runId)") || strings.Contains(code, "patchCachedRun(runId,{pauseRequested:false,status:'running'})") {
 		t.Fatal("resume must refresh authoritative state instead of forcing running")
 	}
-	if !strings.Contains(code, "pauseRequested:Boolean(incoming.pauseRequested)") {
+	if !strings.Contains(code, "pauseRequested: Boolean(incoming.pauseRequested)") {
 		t.Fatal("live run merge must treat omitted pauseRequested as false")
 	}
 	if !strings.Contains(code, "function runRetryNeedsContext(run)") {
 		t.Fatal("script retry must skip the context prompt")
 	}
 	for _, want := range []string{
-		`function renderReqFooter(`, `function renderReqRepoChip(`, `persistRequirementComposer`, `agentflow.requirementComposer`, `未配置`, `if(modal.id==='requirementModal')return`,
-		`assigneeUserId:Number(state.currentUser?.id)||0`, `fillReqWorkflow`, `selectedReqWorkflowId`, `可在详情里触发 LOOP`,
-		`createIssueFromChat(undefined,'chat')`, `if(toChat)openIssueInChat(issue,{intent:'clarify'})`, `function openIssueInChat(`, `type:'agentflow-chat-mention-issue'`, `&mentionIssue=`, `&mentionIntent=`,
+		`function renderReqFooter(`, `function renderReqRepoChip(`, `persistRequirementComposer`, `agentflow.requirementComposer`, `未配置`, `if (modal.id === 'requirementModal')` + "\n" + `            return;`,
+		`assigneeUserId: Number(state.currentUser?.id) || 0`, `fillReqWorkflow`, `selectedReqWorkflowId`, `可在详情里触发 LOOP`,
+		`createIssueFromChat(undefined, 'chat')`, "if (toChat)\n            openIssueInChat(issue, { intent: 'clarify' });", `function openIssueInChat(`, `type: 'agentflow-chat-mention-issue'`, `&mentionIssue=`, `&mentionIntent=`,
 	} {
 		if !strings.Contains(code, want) {
 			t.Fatalf("requirement composer behavior is missing %q", want)
@@ -1238,7 +1238,7 @@ func TestTAPDImportUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := string(js)
-	for _, want := range []string{`/api/issues/import-tapd`, `openImportTAPDModal`, `fillImportTAPDWorkflow`, `fillImportTAPDRepository`, `selectedImportTAPDRepositoryIds`, `renderImportTAPDRepositoryPicker`, `repositoryIds`, `请至少选择一个代码仓库`, `importTAPDStory`, `clarificationNeedsConfirm`, `data-dtab="clarify"`, `确认结论`, `issueClarifyJobs`, `attachIssueClarifyStream`, `关闭网页也不会中断`, `clarifyOptionLabel`, `clarifyQuestionOptions`, `createIssueFromChat`, `projectTAPDReady`, `reqCreate`, `setReqTarget`, `pushIssueToTAPDFromDetail`, `dashImportTAPD`, `run-id-copy`, `data-export-logs`, `从这里重跑`, `重新触发`, `data-retrigger-issue`, `data-rerun-from-here`, `canRetriggerIssue`, `openRerunFromNode`, `executionContext?.issueId`, `run?.status==='succeeded'`, `/api/issues/${encodeURIComponent(issueId)}/requirement`, `inferSOPLane`, `req-lane-card`, `issueLaneDots`, `.filter(l=>!l.orphan)`, `lanes.length<2`, `collapseSingleSOPLane`, `issueSOPLabel`, `actionWorkflow`, `data-workflow`, `workflowSOPLane`, `需求开发`, `saveIssueSOPS`, `/sops`, `effectiveIssueSOPBindings`, `projectSOPBindings`, `fillReqWorkflow`, `plannedSOPNodes`, `sopWorkflowId`, `sopWorkflowChoices`} {
+	for _, want := range []string{`/api/issues/import-tapd`, `openImportTAPDModal`, `fillImportTAPDWorkflow`, `fillImportTAPDRepository`, `selectedImportTAPDRepositoryIds`, `renderImportTAPDRepositoryPicker`, `repositoryIds`, `请至少选择一个代码仓库`, `importTAPDStory`, `clarificationNeedsConfirm`, `data-dtab="clarify"`, `确认结论`, `issueClarifyJobs`, `attachIssueClarifyStream`, `关闭网页也不会中断`, `clarifyOptionLabel`, `clarifyQuestionOptions`, `createIssueFromChat`, `projectTAPDReady`, `reqCreate`, `setReqTarget`, `pushIssueToTAPDFromDetail`, `dashImportTAPD`, `run-id-copy`, `data-export-logs`, `从这里重跑`, `重新触发`, `data-retrigger-issue`, `data-rerun-from-here`, `canRetriggerIssue`, `openRerunFromNode`, `executionContext?.issueId`, `run?.status === 'succeeded'`, `/api/issues/${encodeURIComponent(issueId)}/requirement`, `inferSOPLane`, `req-lane-card`, `issueLaneDots`, `.filter(l => !l.orphan)`, `lanes.length < 2`, `collapseSingleSOPLane`, `issueSOPLabel`, `actionWorkflow`, `data-workflow`, `workflowSOPLane`, `需求开发`, `saveIssueSOPS`, `/sops`, `effectiveIssueSOPBindings`, `projectSOPBindings`, `fillReqWorkflow`, `plannedSOPNodes`, `sopWorkflowId`, `sopWorkflowChoices`} {
 		if !strings.Contains(code, want) {
 			t.Fatalf("app.js is missing %q", want)
 		}
@@ -1317,11 +1317,11 @@ func TestObsDeliveryBadgeShowsWithoutFullScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := string(src)
-	start := strings.Index(code, "const badge=$('#obsDeliveryCount');")
+	start := strings.Index(code, "const badge = $('#obsDeliveryCount');")
 	if start < 0 {
 		t.Fatal("delivery badge render missing")
 	}
-	end := strings.Index(code[start:], "\n  const reopen=")
+	end := strings.Index(code[start:], "\n    const reopen =")
 	if end < 0 {
 		t.Fatal("delivery badge render block not found")
 	}
@@ -1329,7 +1329,7 @@ func TestObsDeliveryBadgeShowsWithoutFullScan(t *testing.T) {
 	if strings.Contains(block, "obsAnalyticsFull") {
 		t.Fatalf("delivery badge must not wait for the full delivery scan: %s", block)
 	}
-	if !strings.Contains(block, "state.analytics?.delivery?.issues") || !strings.Contains(block, "badge.hidden=!n") {
+	if !strings.Contains(block, "state.analytics?.delivery?.issues") || !strings.Contains(block, "badge.hidden = !n") {
 		t.Fatalf("delivery badge should read overview delivery count and hide at zero: %s", block)
 	}
 }
@@ -1380,8 +1380,8 @@ global.state = {
 };
 function userById(id){return (state.data.users||[]).find(u=>Number(u.id)===Number(id))}
 function userDisplay(user){return user?(user.chineseName&&user.loginName?user.loginName+'('+user.chineseName+')':user.loginName||user.chineseName||('用户 '+user.id)):''}
-eval(code.slice(code.indexOf('function ensureObsUserFilter(){'), code.indexOf('async function switchObsTab')));
-eval(code.slice(code.indexOf('function obsUserName(id){'), code.indexOf('function obsUserChoices(){')));
+eval(code.slice(code.indexOf('function ensureObsUserFilter() {'), code.indexOf('async function switchObsTab')));
+eval(code.slice(code.indexOf('function obsUserName(id) {'), code.indexOf('function obsUserChoices() {')));
 assert.equal(obsUserName(7), 'alice(爱丽丝)');
 assert.equal(obsRunMatchesUser({executionContext:{responsibleUserId:7}}, 7), true);
 assert.equal(obsRunMatchesUser({id:'run-assignee', executionContext:{}}, 7), true);
@@ -1391,12 +1391,12 @@ assert.equal(state.obsUserFilter, '7');
 state.obsUserFilterReady=false;state.obsUserFilter='';state.obsScope='project';
 ensureObsUserFilter();
 assert.equal(state.obsUserFilter, '', 'project dimension must not default to current user');
-assert.ok(code.includes("api('/api/analytics'+analyticsQuery"));
-assert.ok(code.includes("obsScope()==='user'&&state.obsUserFilter"));
+assert.ok(code.includes("api('/api/analytics' + analyticsQuery"));
+assert.ok(code.includes("obsScope() === 'user' && state.obsUserFilter"));
 assert.ok(code.includes('grain='));
 assert.ok(code.includes('crossProject'));
 assert.ok(!code.includes('function obsQuality('));
-eval(code.slice(code.indexOf('function obsTrendGrain(){'), code.indexOf('function ensureObsUserFilter')));
+eval(code.slice(code.indexOf('function obsTrendGrain() {'), code.indexOf('function ensureObsUserFilter')));
 function formatTokens(n){return String(n)}
 function escapeHTML(s){return String(s)}
 function lfT(zh){return zh}
@@ -1426,7 +1426,7 @@ const scoped=obsScopedView();
 assert.equal(scoped.total, 1);
 assert.equal(scoped.tokens, 100);
 assert.equal(scoped.demo.humanInterventions, 0);
-assert.ok(!code.slice(code.indexOf('async function refreshObs(){'), code.indexOf('function runCost(')).includes("api('/api/runs"));
+assert.ok(!code.slice(code.indexOf('async function refreshObs() {'), code.indexOf('function runCost(')).includes("api('/api/runs"));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {
@@ -1477,7 +1477,7 @@ const assert = require('node:assert/strict');
 const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8');
 global.state = {listPages:{}};
 function escapeHTML(v){return String(v??'')}
-eval(code.slice(code.indexOf('const LIST_PAGE_SIZE='), code.indexOf('function goListPage')));
+eval(code.slice(code.indexOf('const LIST_PAGE_SIZE ='), code.indexOf('function goListPage')));
 const items = Array.from({length:45}, (_,i)=>i+1);
 const p1 = paginateList('issues', items);
 assert.equal(p1.size, 20);
@@ -1673,8 +1673,8 @@ func TestIssueFilterAndManualCloseUI(t *testing.T) {
 	}
 	app := string(appBytes)
 	for _, want := range []string{
-		"issueStatusFilter:''",
-		"issueAssigneeFilter:''",
+		"issueStatusFilter: ''",
+		"issueAssigneeFilter: ''",
 		"$('#issueStatusFilter')",
 		"$('#issueAssigneeFilter')",
 		"renderIssueAssigneeFilter",
@@ -1688,7 +1688,7 @@ func TestIssueFilterAndManualCloseUI(t *testing.T) {
 		"编辑需求",
 		"issueMatchesStatusFilter",
 		"issueWaitingToExecute",
-		"['closed','Closed']",
+		"['closed', 'Closed']",
 		"operationsPane",
 		"function runRouteId()",
 		"function flowRouteId()",
@@ -1921,7 +1921,7 @@ global.document = {
 global.$ = () => mockEl();
 global.$$ = () => [];
 global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-eval(code + '; global.issueRow = issueRow; global.clarifyPane = clarifyPane; global.state = state;');
+eval(code + '; global.issueRow = issueRow; global.clarifyPane = clarifyPane; global.state = state; global.issueRunHealth = issueRunHealth; global.issueCurrentStage = issueCurrentStage;');
 
 // 1. Issue with pending confirm
 const pendingIssue = {
@@ -2015,14 +2015,14 @@ func TestGenericTemplateEditorUsesBundledRoles(t *testing.T) {
 		"hydrateGenericWorkflowRoles",
 		"refreshGenericWorkflowRoles",
 		"/api/workflows/${encodeURIComponent(id)}/agents",
-		"/api/workflows/${encodeURIComponent(state.workflow.id)}/agents",
+		"/api/workflows/${encodeURIComponent(state.workflow?.id || '')}/agents",
 		"这些角色打包在通用模板里",
 		"该角色不属于当前通用模板",
 		"通用模板角色",
 		"agentWizardSubject",
 		"agentWizardForeign",
 		"genericTemplateMCPOptions",
-		"cloneBtn.hidden=catalogGeneric(state.workflow)||!foreign",
+		"cloneBtn.hidden = catalogGeneric(state.workflow) || !foreign",
 	} {
 		if !strings.Contains(app, want) {
 			t.Fatalf("app.js is missing generic template role editor wiring %q", want)
@@ -2150,8 +2150,8 @@ func TestPlatformAdminLivesOnItsOwnView(t *testing.T) {
 		t.Fatal("platform admin panel is still embedded in the LOOP catalog page")
 	}
 	for _, want := range []string{
-		"platform:'平台管理'",
-		"if(name==='platform')renderPlatformAdminPanel()",
+		"platform: '平台管理'",
+		"if (name === 'platform')\n        renderPlatformAdminPanel();",
 		"renderPlatformNav",
 	} {
 		if !strings.Contains(source, want) {
@@ -2160,10 +2160,10 @@ func TestPlatformAdminLivesOnItsOwnView(t *testing.T) {
 	}
 	// 入口只对平台管理员渲染，未授权的 #/platform 要被挡回去；
 	// 后端的 403 是底线，但不能靠它来当第一道门。
-	if !strings.Contains(source, "group.hidden=!isPlatformAdmin()") {
+	if !strings.Contains(source, "group.hidden = !isPlatformAdmin()") {
 		t.Fatal("the platform nav entry is rendered for non-admins")
 	}
-	if !strings.Contains(source, "if(name==='platform'&&!isPlatformAdmin())name='collaboration'") {
+	if !strings.Contains(source, "if (name === 'platform' && !isPlatformAdmin())\n        name = 'collaboration';") {
 		t.Fatal("a hand-typed #/platform is not blocked for non-admins")
 	}
 	if strings.Contains(source, "state.sopScope==='generic'&&isPlatformAdmin()") {
@@ -2188,11 +2188,11 @@ func TestGenericRoleHydrationRetriesAfterFailure(t *testing.T) {
 	if end := strings.Index(body, "\nasync function refreshGenericWorkflowRoles("); end > 0 {
 		body = body[:end]
 	}
-	failure := strings.Index(body, "}catch(")
+	failure := strings.Index(body, "catch (")
 	if failure < 0 {
 		t.Fatal("hydrateGenericWorkflowRoles no longer handles load failures")
 	}
-	if strings.Contains(body[failure:], "state.genericTemplateAgentWorkflowId=id") {
+	if strings.Contains(body[failure:], "state.genericTemplateAgentWorkflowId = id") {
 		t.Fatal("a failed role load is cached as hydrated, so the gates never come back")
 	}
 	if !strings.Contains(body[failure:], "clearGenericTemplateAgents()") {
@@ -2211,7 +2211,7 @@ func TestGenericRoleSaveSendsTheVersionItEdited(t *testing.T) {
 	if strings.Contains(source, "a.version=(bundled.version||0)+1") {
 		t.Fatal("generic role save sends a bumped version, which the store reads as a stale write")
 	}
-	if !strings.Contains(source, "a.version=bundled.version||0") {
+	if !strings.Contains(source, "a.version = bundled.version || 0") {
 		t.Fatal("generic role save no longer sends the version it based the edit on")
 	}
 }
@@ -2224,7 +2224,7 @@ func TestRunRetryContextSkipsScriptNodes(t *testing.T) {
 	script := `
 const assert = require('node:assert/strict');
 const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8');
-const start = code.indexOf('function failedNodeId(run){');
+const start = code.indexOf('function failedNodeId(run) {');
 const end = code.indexOf('function nodeHasRoutingEdges(');
 assert.ok(start >= 0 && end > start);
 eval(code.slice(start, end));
@@ -2235,8 +2235,8 @@ const cancelled = {id:'run-3',status:'cancelled',workflowSnapshot:{nodes:[{id:'a
 assert.equal(runRetryNeedsContext(scriptFail), false);
 assert.equal(runRetryNeedsContext(agentFail), true);
 assert.equal(runRetryNeedsContext(cancelled), false);
-assert.ok(code.includes("if(!context && !fromEl?.closest?.('[data-human-context-root]') && runRetryNeedsContext(run))"));
-assert.ok(code.includes("r.status==='failed'&&!runRecoveryKind(r.nodes?.[failedNodeId(r)])&&!gongfengIssueClosed(ctx.issue)"));
+assert.ok(code.includes("if (!context && !fromEl?.closest?.('[data-human-context-root]') && runRetryNeedsContext(run))"));
+assert.ok(code.includes("r.status === 'failed' && !runRecoveryKind(r.nodes?.[failedNodeId(r)]) && !gongfengIssueClosed(ctx.issue)"));
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()
 	if err != nil {
@@ -2254,7 +2254,7 @@ const assert = require('node:assert/strict');
 const code = require('node:fs').readFileSync('` + appBundlePath(t) + `', 'utf8');
 assert.ok(code.includes('function previewCandidateHttpsURL('), 'must declare previewCandidateHttpsURL');
 assert.ok(code.includes('async function resolvePreviewSessionURL('), 'must declare resolvePreviewSessionURL');
-assert.ok(code.includes('session.url=await resolvePreviewSessionURL(session.url)'), 'loadRunPreview must resolve session url');
+assert.ok(code.includes('session.url = await resolvePreviewSessionURL(session.url)'), 'loadRunPreview must resolve session url');
 
 // Test previewCandidateHttpsURL logic
 const start = code.indexOf('function previewCandidateHttpsURL(');
@@ -2281,10 +2281,10 @@ func TestClarifyOptionToggleLogic(t *testing.T) {
 	source := string(app)
 
 	// Verify issue clarify option unselect on second click
-	if !strings.Contains(source, "const wasSelected=b.classList.contains('selected');") {
+	if !strings.Contains(source, "const wasSelected = b.classList.contains('selected');") {
 		t.Fatal("issue clarify option does not track wasSelected to toggle off on repeat click")
 	}
-	if !strings.Contains(source, "if(!wasSelected)b.classList.add('selected');") {
+	if !strings.Contains(source, "if (!wasSelected)") || !strings.Contains(source, "b.classList.add('selected');") {
 		t.Fatal("issue clarify option does not conditionally add selected")
 	}
 
@@ -2772,7 +2772,7 @@ func TestCodexStyleLeftMiniRailLayout(t *testing.T) {
 	if !strings.Contains(appJs, "const noSidebarViews = ['issues', 'approvals', 'observability'];") {
 		t.Fatal("app.js must hide the sidebar on the rail-only pages: 需求列表, 待我确认, 统计")
 	}
-	managed := appJs[strings.Index(appJs, "const settingsManagementViews="):]
+	managed := appJs[strings.Index(appJs, "const settingsManagementViews ="):]
 	managed = managed[:strings.Index(managed, "\n")]
 	if strings.Contains(managed, "'observability'") {
 		t.Fatal("统计 must not enter settings management mode")
@@ -2782,7 +2782,7 @@ func TestCodexStyleLeftMiniRailLayout(t *testing.T) {
 			t.Fatalf("%s moved into the settings sidebar and must enter settings management mode", view)
 		}
 	}
-	if !strings.Contains(appJs, "observability:'统计'") {
+	if !strings.Contains(appJs, "observability: '统计'") {
 		t.Fatal("viewTitles.observability must be 统计")
 	}
 	accessBytes, err := Files.ReadFile("app/access.js")
@@ -2790,7 +2790,7 @@ func TestCodexStyleLeftMiniRailLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	access := string(accessBytes)
-	for _, want := range []string{"['observability','统计','用量分析 · Token 与质量']", "['issues','需求列表'"} {
+	for _, want := range []string{"['observability', '统计', '用量分析 · Token 与质量']", "['issues', '需求列表'"} {
 		if !strings.Contains(access, want) {
 			t.Fatalf("command palette is missing %q", want)
 		}
@@ -2805,10 +2805,10 @@ func TestApprovalBadgeRefreshesOutsideApprovals(t *testing.T) {
 		}
 		return string(data)
 	}
-	if !strings.Contains(read("app.js"), "switchView(view);\n  settleBootLoader();\n  if(!['approvals','issues','runs','sops'].includes(state.currentView))preloadApprovalBadge();") {
+	if !strings.Contains(read("app.js"), "switchView(view);\n    settleBootLoader();\n    if (!['approvals', 'issues', 'runs', 'sops'].includes(state.currentView))\n        preloadApprovalBadge();") {
 		t.Fatal("boot must preload the approval badge when the first view does not fetch runs")
 	}
-	if !strings.Contains(read("app/approvals.js"), "async function preloadApprovalBadge(){try{const runs=await api('/api/runs',{silent:true});") {
+	if !strings.Contains(strings.Join(strings.Fields(read("app/approvals.js")), ""), "asyncfunctionpreloadApprovalBadge(){try{construns=awaitapi('/api/runs',{silent:true});") {
 		t.Fatal("preloadApprovalBadge must fetch /api/runs silently")
 	}
 	issues := strings.Join(strings.Fields(read("app/issues.js")), "")

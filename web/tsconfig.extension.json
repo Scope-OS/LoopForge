@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "preserve",
+    "moduleDetection": "legacy",
+    "strict": true,
+    "noEmitOnError": true,
+    "rootDir": "./ts/extensions",
+    "outDir": "./extensions",
+    "sourceMap": false,
+    "declaration": false,
+    "removeComments": false,
+    "newLine": "lf",
+    "skipLibCheck": true
+  },
+  "include": ["ts/extensions/**/*.ts", "ts/extensions/**/*.d.ts"]
+}

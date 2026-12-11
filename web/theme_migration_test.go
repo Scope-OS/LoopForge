@@ -17,8 +17,8 @@ const storage=(initial)=>{const data=new Map(Object.entries(initial));return{dat
 const ctx=(localStorage)=>{const c={localStorage,document:{documentElement:{dataset:{}}},matchMedia:()=>({matches:false})};vm.createContext(c);return c};
 const boot=fs.readFileSync('boot-theme.js','utf8');
 const app=fs.readFileSync('app.js','utf8');
-const read=app.match(/function readThemePreference\(\)\{[\s\S]*?catch\{return'light'\}\}/)[0];
-const keys=app.match(/const THEME_KEY=[^;]*?,themeMedia/)[0].replace(/,themeMedia$/,';');
+const read=app.match(/function readThemePreference\(\)\s*\{[\s\S]*?catch\s*\{\s*return 'light';\s*\}\s*\}/)[0];
+const keys=app.match(/const THEME_KEY\s*=[^;]*?,\s*themeMedia/)[0].replace(/,\s*themeMedia$/,';');
 function check(name,ok){if(!ok)throw new Error(name)}
 
 let s=storage({'loopforge.theme.v3':'dark'}),c=ctx(s);

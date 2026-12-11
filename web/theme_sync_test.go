@@ -18,10 +18,10 @@ func readThemeSource(t *testing.T, path string) string {
 func TestShellAndChatShareThemePreference(t *testing.T) {
 	app := readThemeSource(t, "app.js")
 	flows := readThemeSource(t, "app/flows.js")
-	theme := readThemeSource(t, "../chatbot/src/theme.js")
-	chat := readThemeSource(t, "../chatbot/src/App.jsx")
+	theme := readThemeSource(t, "../chatbot/src/theme.ts")
+	chat := readThemeSource(t, "../chatbot/src/App.tsx")
 
-	for name, src := range map[string]string{"app.js": app, "chatbot/src/theme.js": theme} {
+	for name, src := range map[string]string{"app.js": app, "chatbot/src/theme.ts": theme} {
 		if !strings.Contains(src, `"agentflow.theme.v3"`) && !strings.Contains(src, `'agentflow.theme.v3'`) {
 			t.Errorf("%s should define the shared agentflow.theme.v3 key", name)
 		}
@@ -39,7 +39,7 @@ func TestShellAndChatShareThemePreference(t *testing.T) {
 		"matchMedia('(prefers-color-scheme: dark)')",
 		"themeMedia.addEventListener('change'",
 		"window.addEventListener('storage'",
-		"event.key===THEME_KEY",
+		"event.key === THEME_KEY",
 		"localStorage.removeItem(LEGACY_THEME_KEY)",
 	} {
 		if !strings.Contains(app, want) {
@@ -50,9 +50,8 @@ func TestShellAndChatShareThemePreference(t *testing.T) {
 		t.Error("app.js should resolve the preference instead of writing it to data-theme directly")
 	}
 
-	toggle := flows[strings.Index(flows, "function toggleTheme(){"):]
-	toggle = toggle[:strings.Index(toggle, "\n")]
-	if !strings.Contains(toggle, "localStorage.setItem(THEME_KEY,theme)") || !strings.Contains(toggle, "applyTheme(theme)") {
+	toggle := sourceLine(t, flows, "function toggleTheme() {")
+	if !strings.Contains(toggle, "localStorage.setItem(THEME_KEY, theme)") || !strings.Contains(toggle, "applyTheme(theme)") {
 		t.Errorf("toggleTheme should write the shared key and apply it, got %s", toggle)
 	}
 	if strings.Contains(toggle, "toast(") {
@@ -67,7 +66,7 @@ func sourceLine(t *testing.T, src, prefix string) string {
 		t.Fatalf("missing %q", prefix)
 	}
 	line := src[start:]
-	if end := strings.Index(line, "\n"); end >= 0 {
+	if end := strings.Index(line, "\nfunction "); end >= 0 {
 		line = line[:end]
 	}
 	return line
@@ -82,7 +81,7 @@ func TestProfilePopoverOwnsThemeSwitcher(t *testing.T) {
 	product := readThemeSource(t, "product-v4.css")
 
 	set := sourceLine(t, flows, "function setThemePreference(")
-	for _, want := range []string{"['light','dark','system'].includes(preference)", "localStorage.setItem(THEME_KEY,preference)", "applyTheme(preference)"} {
+	for _, want := range []string{"['light', 'dark', 'system'].includes(preference)", "localStorage.setItem(THEME_KEY, preference)", "applyTheme(preference)"} {
 		if !strings.Contains(set, want) {
 			t.Errorf("setThemePreference should contain %q, got %s", want, set)
 		}
@@ -97,13 +96,13 @@ func TestProfilePopoverOwnsThemeSwitcher(t *testing.T) {
 		t.Error("renderThemeToggle should refresh the profile switcher so storage and system changes stay in sync")
 	}
 
-	apply := sourceLine(t, app, "function applyTheme(")
-	for _, want := range []string{"theme-fading", "prefers-reduced-motion: reduce", "previous!==next"} {
+	apply := app[strings.Index(app, "function applyTheme("):strings.Index(app, "\napplyTheme();")]
+	for _, want := range []string{"theme-fading", "prefers-reduced-motion: reduce", "previous !== next"} {
 		if !strings.Contains(apply, want) {
 			t.Errorf("applyTheme should contain %q, got %s", want, apply)
 		}
 	}
-	if !strings.Contains(app, "profileWrap.addEventListener('mouseenter',()=>snapThemeSegment())") || !strings.Contains(app, "renderThemeSegment({snap:true})") {
+	if !strings.Contains(app, "profileWrap.addEventListener('mouseenter', () => snapThemeSegment())") || !strings.Contains(app, "renderThemeSegment({ snap: true })") {
 		t.Error("opening the profile card should re-measure the switcher once it becomes visible")
 	}
 

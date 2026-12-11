@@ -14,7 +14,7 @@ func TestDefaultProjectPrefersMembershipThenWelcome(t *testing.T) {
 	script := `
 const assert=require('node:assert/strict');
 const code=require('node:fs').readFileSync('` + appBundlePath(t) + `','utf8');
-const start=code.indexOf("const DEFAULT_PROJECT_ID=");
+const start=code.indexOf("const DEFAULT_PROJECT_ID =");
 eval(code.slice(start,code.indexOf('\n',code.indexOf('function defaultProjectId(',start))));
 assert.equal(defaultProjectId([{id:'agent-chat'},{id:'welcome'},{id:'platform'}]),'welcome');
 assert.equal(defaultProjectId([{id:'agentflow'},{id:'platform'}]),'agentflow');

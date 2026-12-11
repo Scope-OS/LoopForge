@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "preserve",
+    "moduleDetection": "legacy",
+    "strict": true,
+    "noEmitOnError": true,
+    "rootDir": "./ts",
+    "outDir": ".",
+    "sourceMap": false,
+    "declaration": false,
+    "removeComments": false,
+    "newLine": "lf",
+    "skipLibCheck": true
+  },
+  "include": ["ts/**/*.ts", "ts/**/*.d.ts"],
+  "exclude": ["ts/extensions/**"]
+}

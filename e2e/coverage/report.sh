@@ -15,6 +15,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 E2E_DIR=$(pwd)
 ROOT=$(cd .. && pwd)
+bash "$ROOT/scripts/build-e2e.sh" || exit 1
 OUT="$E2E_DIR/test-results"
 ROUTE_MIN=${AGENTFLOW_E2E_ROUTE_MIN:-85}
 WEB_MIN=${AGENTFLOW_E2E_WEB_MIN:-85}

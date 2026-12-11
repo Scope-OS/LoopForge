@@ -85,7 +85,7 @@ func TestMCPViewUsesScopeSelect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"window.enhanceSelect?.(mcpScopeSelect)", "scopeSelect.value=state.mcpScope", "mcpInstalledCount"} {
+	for _, want := range []string{"window.enhanceSelect?.(mcpScopeSelect)", "scopeSelect.value = state.mcpScope", "mcpInstalledCount"} {
 		if !strings.Contains(string(app), want) {
 			t.Fatalf("app bundle is missing %q", want)
 		}

@@ -157,11 +157,11 @@ func TestAssetRoutesAreWired(t *testing.T) {
 		"function assetRouteId(",
 		"function assetViewHash(",
 		"function applyAssetRoute(",
-		"if(isProjectSharedAsset(name))applyAssetRoute();",
-		"if(isProjectSharedAsset(name)&&routePart(0)===name&&assetRouteId())",
-		"if(staying&&state.assetType===name){if(state.selectedAsset)closeAssetDetail({force:true})",
-		"$('#newAsset').onclick=()=>openAssetDetail('__new__')",
-		"if(!(await confirmAssetLeave()))return;",
+		"if (isProjectSharedAsset(name))\n            applyAssetRoute();",
+		"if (isProjectSharedAsset(name) && routePart(0) === name && assetRouteId())",
+		"if (staying && state.assetType === name) {\n            if (state.selectedAsset)\n                closeAssetDetail({ force: true });",
+		"$('#newAsset').onclick = () => openAssetDetail('__new__')",
+		"if (!(await confirmAssetLeave()))\n            return;",
 	} {
 		if !strings.Contains(src, want) {
 			t.Fatalf("app.js asset routing is missing %q", want)

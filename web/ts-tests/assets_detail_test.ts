@@ -1,0 +1,353 @@
+import assert = require('assert');
+import fs = require('fs');
+import vm = require('vm');
+
+// argv[2]: app/assets.js, argv[3]: app.js
+const assetsSrc = fs.readFileSync(process.argv[2], 'utf8');
+const appSrc = fs.readFileSync(process.argv[3], 'utf8');
+function slice(src: string, from: string, to: string): string {
+  const start = src.indexOf(from);
+  assert.ok(start >= 0, `${from} not found`);
+  const end = src.indexOf(to, start);
+  assert.ok(end > start, `${to} not found after ${from}`);
+  return src.slice(start, end);
+}
+
+interface AssetItem {
+  id: string;
+  name?: string;
+  description?: string;
+  projectId?: string;
+  shared?: boolean;
+  priority?: number;
+  global?: boolean;
+  workflowIds?: string[];
+  driver?: string;
+  dockerfile?: { content: string };
+  content?: string;
+  files?: Record<string, unknown>;
+  toolchain?: string;
+  fileRefs?: Array<{ path: string; size: number }>;
+}
+interface AssetsState {
+  projectFilter?: string;
+  assetType?: string;
+  selectedAsset?: string | null;
+  assetQuery?: string;
+  assetDirty?: boolean;
+  skillUploadStatus?: string;
+  ruleScope?: string;
+  skillScope?: string;
+  sandboxScope?: string;
+  data?: {
+    projects: Array<{ id: string; name: string }>;
+    agents: Array<{ id: string; name: string; rules?: string[] }>;
+    sandboxes: AssetItem[];
+    workflows: Array<{ id: string; name?: string }>;
+    rules: AssetItem[];
+    skills: AssetItem[];
+  };
+}
+type CallRecord = ['toast', string] | ['api', string, { body: string; [key: string]: unknown }];
+interface AssetsCtx extends vm.Context {
+  state: AssetsState;
+  location: { hash: string };
+  history: { state: null; pushState: () => void; replaceState: () => void; back: () => void };
+  escapeHTML: (v: unknown) => string;
+  lfT: (zh: string) => string;
+  huiIcon: (name: string) => string;
+  catalogOwned: (projectId?: string) => boolean;
+  catalogForeign: (projectId?: string) => boolean;
+  catalogShared: (projectId?: string, shared?: boolean) => boolean;
+  catalogVisible: (projectId?: string, shared?: boolean) => boolean;
+  catalogGeneric: () => boolean;
+  workflowDisplayName: (workflow: { id: string; name?: string }) => string;
+  runnableWorkflowOptions: () => unknown[];
+  renderMarkdown: (md: string) => string;
+  lines: (v: unknown) => string[];
+  toast: (msg: string) => void;
+  api: (url: string, opts: { body: string; [key: string]: unknown }) => Promise<Record<string, unknown>>;
+  afConfirm: () => Promise<boolean>;
+  activeViewName: () => string | undefined;
+  $: (sel?: string) => { innerHTML: string; elements: Record<string, unknown>; querySelectorAll: () => unknown[]; querySelector: () => null } | null;
+  $$: () => unknown[];
+  renderWorkflowMeta: () => void;
+  renderProperties: () => void;
+  renderAgentAssetsPanel: () => void;
+  assetCardHTML: (asset: AssetItem) => string;
+  assetIconName: (type: string) => string;
+  assetFilteredItems: () => AssetItem[];
+  assetGridEmptyHTML: () => string;
+  assetScopeItems: (scope: string) => AssetItem[];
+  assetFindVisible: (id: string) => { scope: string } | null;
+  assetDetailHeadHTML: (asset: AssetItem, opts: { dirty?: boolean; creating?: boolean }) => string;
+  assetOverviewCardHTML: (asset: AssetItem) => string;
+  assetRouteId: () => string;
+  assetViewHash: (type: string, id?: string) => string;
+  renderAssetForm: (asset: AssetItem) => void;
+  saveAsset: (e: { preventDefault: () => void; currentTarget: unknown }) => Promise<void>;
+  uploadSkillFiles: (input: { files: Array<{ name: string; size: number; arrayBuffer: () => Promise<ArrayBuffer> }> }) => Promise<void>;
+  AbortController?: typeof AbortController;
+  Blob?: typeof Blob;
+  FormData?: typeof FormData;
+  setTimeout?: typeof setTimeout;
+  clearTimeout?: typeof clearTimeout;
+  setInterval?: typeof setInterval;
+  clearInterval?: typeof clearInterval;
+  fetch?: (url: string, init: { body: FormData }) => Promise<{ ok: boolean; json: () => Promise<AssetItem> }>;
+}
+
+const calls: CallRecord[] = [];
+const escMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' };
+const ctx: AssetsCtx = {
+  state: {},
+  location: { hash: '' },
+  history: { state: null, pushState() {}, replaceState() {}, back() {} },
+  escapeHTML: (v: unknown) => String(v ?? '').replace(/[&<>'"]/g, (c) => escMap[c] || c),
+  lfT: (zh: string) => zh,
+  huiIcon: (name: string) => `<i data-icon="${name}"></i>`,
+  catalogOwned: (projectId?: string) => !!ctx.state.projectFilter && projectId === ctx.state.projectFilter,
+  catalogForeign: (projectId?: string) => !!projectId && projectId !== ctx.state.projectFilter,
+  catalogShared: (projectId?: string, shared?: boolean) => !projectId || (!!shared && projectId !== ctx.state.projectFilter),
+  catalogVisible: (projectId?: string, shared?: boolean) => ctx.catalogOwned(projectId) || ctx.catalogShared(projectId, shared),
+  catalogGeneric: () => false,
+  workflowDisplayName: (workflow: { id: string; name?: string }) => workflow.name || workflow.id,
+  runnableWorkflowOptions: () => [],
+  renderMarkdown: (md: string) => `<p>${md}</p>`,
+  lines: (v: unknown) => String(v || '').split('\n').map((x) => x.trim()).filter(Boolean),
+  toast: (msg: string) => { calls.push(['toast', msg]); },
+  api: async (url: string, opts: { body: string; [key: string]: unknown }) => { calls.push(['api', url, opts]); return {}; },
+  afConfirm: async () => true,
+  activeViewName: () => ctx.state.assetType,
+  $: () => null,
+  $$: () => [],
+  renderWorkflowMeta() {},
+  renderProperties() {},
+  renderAgentAssetsPanel() {},
+  assetCardHTML: () => '',
+  assetIconName: () => '',
+  assetFilteredItems: () => [],
+  assetGridEmptyHTML: () => '',
+  assetScopeItems: () => [],
+  assetFindVisible: () => null,
+  assetDetailHeadHTML: () => '',
+  assetOverviewCardHTML: () => '',
+  assetRouteId: () => '',
+  assetViewHash: () => '',
+  renderAssetForm: () => {},
+  saveAsset: async () => {},
+  uploadSkillFiles: async () => {},
+};
+vm.createContext(ctx);
+vm.runInContext(assetsSrc, ctx);
+vm.runInContext(slice(appSrc, 'function routePart(', 'function runRouteId('), ctx);
+vm.runInContext(slice(appSrc, 'function assetRouteId(', 'async function applyAgentRoute('), ctx);
+
+function reset(type: string, data: Partial<NonNullable<AssetsState['data']>>): void {
+  ctx.state = {
+    projectFilter: 'p1',
+    assetType: type,
+    selectedAsset: null,
+    assetQuery: '',
+    ruleScope: 'project', skillScope: 'project', sandboxScope: 'project',
+    data: { projects: [{ id: 'p1', name: '本项目' }, { id: 'p2', name: '平台公共' }], agents: [], sandboxes: [], workflows: [], rules: [], skills: [], ...data },
+  };
+}
+
+// ---------- Cards: three share states, no actions on the card ----------
+reset('rules', {
+  rules: [
+    { id: 'core', name: 'LoopForge 核心规则', description: '通用纪律', projectId: 'p1', shared: false, priority: 110, global: true, workflowIds: ['a', 'b'] },
+    { id: 'go-sql', name: 'Go/SQL', description: '', projectId: 'p1', shared: true, priority: 100 },
+    { id: 'tapd', name: 'TAPD 同步', description: '回写约定', projectId: 'p2', shared: true, priority: 80 },
+  ],
+  agents: [{ id: 'clarify', name: '需求澄清', rules: ['core'] }],
+});
+const own = ctx.assetCardHTML(ctx.state.data!.rules[0]);
+assert.ok(own.includes('class="asset-card" role="link" tabindex="0" data-asset-id="core"'), own);
+assert.ok(own.includes('<span class="asset-status "><i></i>未共享</span>'), own);
+assert.ok(own.includes('编辑<i data-icon="chevron-right">'), own);
+assert.ok(own.includes('data-icon="gate"'), 'rules use the gate icon');
+assert.ok(own.includes('优先级 110') && own.includes('全局 · 2 个 LOOP') && own.includes('1 个角色引用'), own);
+const shared = ctx.assetCardHTML(ctx.state.data!.rules[1]);
+assert.ok(shared.includes('<span class="asset-status is-on"><i></i>已共享</span>'), shared);
+assert.ok(shared.includes('暂无说明') && shared.includes('未被引用'), shared);
+const foreign = ctx.assetCardHTML(ctx.state.data!.rules[2]);
+assert.ok(foreign.includes('<span class="asset-status is-from"><i></i>来自 <span data-i18n-skip>平台公共</span></span>'), foreign);
+assert.ok(foreign.includes('查看<i data-icon="chevron-right">'), foreign);
+for (const html of [own, shared, foreign]) {
+  assert.ok(!/<button/.test(html), 'cards carry no buttons');
+  assert.ok(!/data-(share|delete)-asset/.test(html), 'share/delete moved off the card');
+  assert.ok(!/class="[^"]*\bopen\b/.test(html), 'card classes must not collide with .open menu state');
+}
+for (const [type, icon] of [['rules', 'gate'], ['skills', 'skills'], ['sandboxes', 'server']]) {
+  assert.strictEqual(ctx.assetIconName(type), icon);
+}
+
+// ---------- Search filter and scope counts ----------
+assert.deepStrictEqual(ctx.assetFilteredItems().map((a) => a.id), ['core', 'go-sql']);
+ctx.state.assetQuery = 'GO';
+assert.deepStrictEqual(ctx.assetFilteredItems().map((a) => a.id), ['go-sql']);
+ctx.state.assetQuery = '纪律';
+assert.deepStrictEqual(ctx.assetFilteredItems().map((a) => a.id), ['core'], 'description matches');
+ctx.state.assetQuery = 'zzz';
+assert.strictEqual(ctx.assetFilteredItems().length, 0);
+assert.ok(ctx.assetGridEmptyHTML().includes('没有匹配「zzz」的规则'), 'search empty state wins');
+ctx.state.assetQuery = '';
+assert.ok(ctx.assetGridEmptyHTML().includes('当前项目还没有规则') && ctx.assetGridEmptyHTML().includes('data-empty-new'));
+ctx.state.ruleScope = 'shared';
+assert.deepStrictEqual(ctx.assetFilteredItems().map((a) => a.id), ['tapd']);
+assert.ok(ctx.assetGridEmptyHTML().includes('其他项目还没有共享规则'));
+assert.ok(!ctx.assetGridEmptyHTML().includes('data-empty-new'), 'no create in shared scope');
+assert.strictEqual(ctx.assetScopeItems('project').length, 2);
+assert.strictEqual(ctx.assetScopeItems('shared').length, 1);
+assert.deepStrictEqual({ ...ctx.assetFindVisible('tapd') }.scope, 'shared');
+assert.deepStrictEqual({ ...ctx.assetFindVisible('core') }.scope, 'project');
+assert.strictEqual(ctx.assetFindVisible('missing'), null);
+ctx.state.ruleScope = 'project';
+
+// ---------- Detail head: owned, new, read-only, delete blocked ----------
+const buttons = (html: string) => (html.match(/data-asset-(back|cancel|share|delete|save)\b/g) || []).map((s) => s.replace('data-asset-', ''));
+let head = ctx.assetDetailHeadHTML({ id: 'plain', name: 'Plain', projectId: 'p1', shared: false }, {});
+assert.deepStrictEqual(buttons(head), ['back', 'share', 'delete', 'save']);
+assert.ok(head.includes('共享给其他项目') && head.includes('未共享') && head.includes('删除规则'));
+assert.ok(head.includes('data-asset-dirty hidden'), 'dirty hint hidden until edited');
+assert.ok(head.includes('type="submit" form="assetForm"'), 'head save submits the persistent form');
+assert.ok(!head.includes('data-asset-delete disabled'), 'unblocked delete stays enabled');
+assert.ok(ctx.assetDetailHeadHTML({ id: 'plain', name: 'Plain', projectId: 'p1' }, { dirty: true }).includes('data-asset-dirty >'));
+
+head = ctx.assetDetailHeadHTML({ id: 'go-sql', name: 'Go', projectId: 'p1', shared: true }, {});
+assert.ok(head.includes('取消共享') && head.includes('asset-badge is-on">已共享'));
+assert.ok(head.includes('data-asset-delete disabled aria-disabled="true"'));
+assert.ok(head.includes('共享状态的规则不能删除，请先取消共享'), 'shared reason is written out');
+
+head = ctx.assetDetailHeadHTML(ctx.state.data!.rules[0], {});
+assert.ok(head.includes('data-asset-delete disabled') && head.includes('仍被 1 个角色引用（需求澄清）'), head);
+
+reset('sandboxes', { sandboxes: [{ id: 'generic-docker', name: '通用 Docker', projectId: 'p1', driver: 'docker' }] });
+head = ctx.assetDetailHeadHTML(ctx.state.data!.sandboxes[0], {});
+assert.ok(head.includes('内置沙箱 generic-docker 不能删除'), 'builtin reason');
+assert.ok(ctx.assetOverviewCardHTML(ctx.state.data!.sandboxes[0]).includes('<dt>类型</dt><dd>内置</dd>'));
+assert.ok(ctx.assetCardHTML({ id: 'd', projectId: 'p1', driver: 'docker', dockerfile: { content: 'FROM x\nRUN y\n' } }).includes('Dockerfile 2 行'));
+assert.ok(ctx.assetCardHTML({ id: 'd', projectId: 'p1', driver: 'docker' }).includes('Docker'));
+assert.ok(ctx.assetCardHTML({ id: 'n', projectId: 'p1', driver: 'seatbelt' }).includes('系统轻量隔离'));
+assert.ok(ctx.assetCardHTML({ id: 'l', projectId: 'p1', driver: 'local' }).includes('系统轻量隔离'), 'an unmigrated local row reads as native');
+
+reset('skills', {});
+ctx.state.selectedAsset = '__new__';
+head = ctx.assetDetailHeadHTML({ id: '', name: '' }, { creating: true });
+assert.deepStrictEqual(buttons(head), ['back', 'cancel', 'save']);
+assert.ok(head.includes('新建技能') && head.includes('创建技能') && head.includes('在「文件」里上传本地技能'));
+assert.ok(!head.includes('asset-badge'), 'no status badge while creating');
+
+reset('rules', { rules: [{ id: 'tapd', name: 'TAPD', projectId: 'p2', shared: true }] });
+head = ctx.assetDetailHeadHTML(ctx.state.data!.rules[0], {});
+assert.deepStrictEqual(buttons(head), ['back']);
+assert.ok(head.includes('来自 <span data-i18n-skip>平台公共</span>') && head.includes('只读 · 可直接在本项目使用'));
+
+// ---------- Routes ----------
+const route = (hash: string) => { ctx.location.hash = hash; return ctx.assetRouteId(); };
+assert.strictEqual(route('#/rules/a%2Fb'), 'a/b');
+assert.strictEqual(route('#/rules'), '');
+assert.strictEqual(route('#/agents/x'), '');
+assert.strictEqual(route('#/sandboxes/new'), 'new');
+assert.strictEqual(ctx.assetViewHash('rules', 'a/b'), '#/rules/a%2Fb');
+assert.strictEqual(ctx.assetViewHash('skills', '__new__'), '#/skills/new');
+assert.strictEqual(ctx.assetViewHash('skills'), '#/skills');
+
+// ---------- Form fields and save payloads per type ----------
+function fakeForm(values: Record<string, unknown>) {
+  const { contextFiles = {}, ...fields } = values as { contextFiles?: Record<string, string>; [key: string]: unknown };
+  const elements: Record<string, { checked?: boolean; value: unknown }> = {};
+  for (const [name, value] of Object.entries(fields)) elements[name] = typeof value === 'boolean' ? { checked: value, value: '' } : { value };
+  const rows = Object.entries(contextFiles).map(([p, content]) => ({ querySelector: (name: string) => ({ value: name === '[data-context-path]' ? p : content }) }));
+  return { elements, querySelectorAll: (name: string) => name === '[data-context-file]' ? rows : [], querySelector: () => null };
+}
+function renderedFieldNames(type: string, asset: AssetItem): string[] {
+  const form = { innerHTML: '', elements: { driver: { value: asset.driver || 'docker', form: null } }, querySelectorAll: () => [], querySelector: () => null };
+  const saved$ = ctx.$;
+  ctx.$ = (sel?: string) => (sel === '#assetForm' ? form : null);
+  ctx.state.selectedAsset = asset.id;
+  ctx.renderAssetForm(asset);
+  ctx.$ = saved$;
+  return [...form.innerHTML.matchAll(/ name="([^"]+)"/g)].map((m) => m[1]).sort();
+}
+async function save(type: keyof NonNullable<AssetsState['data']>, existing: AssetItem, values: Record<string, unknown>): Promise<Record<string, unknown>> {
+  reset(type, { [type]: [existing] });
+  ctx.state.selectedAsset = existing.id;
+  calls.length = 0;
+  await ctx.saveAsset({ preventDefault() {}, currentTarget: fakeForm(values) });
+  const put = calls.find((c): c is ['api', string, { body: string }] => c[0] === 'api');
+  assert.ok(put, `${type} save issued no request: ${JSON.stringify(calls)}`);
+  assert.strictEqual(put[1], `/api/${type}`);
+  return JSON.parse(put[2].body) as Record<string, unknown>;
+}
+
+(async () => {
+  const base = { name: 'N', description: 'D' };
+  const sandboxFields = [
+    'cpuCores', 'dependencyCache', 'description', 'dockerfileContent', 'driver',
+    'environment', 'id', 'memoryMiB', 'name', 'privileged', 'readOnlyRootFS', 'storageMiB', 'toolchain',
+  ];
+  const cases: Array<[keyof NonNullable<AssetsState['data']>, AssetItem, Record<string, unknown>, Record<string, unknown>, string[]]> = [
+    ['rules', { id: 'r', projectId: 'p1', shared: true, priority: 100, content: 'x' },
+      { id: 'r', ...base, priority: '120', content: '# hi', global: false },
+      { id: 'r', name: 'N', description: 'D', projectId: 'p1', shared: true, priority: 120, content: '# hi', global: false, workflowIds: [] },
+      ['content', 'description', 'global', 'id', 'name', 'priority']],
+    ['skills', { id: 's', projectId: 'p1', fileRefs: [{ path: 'SKILL.md', size: 3 }], content: 'c', files: {} },
+      { id: 's', ...base },
+      { id: 's', name: 'N', description: 'D', projectId: 'p1', shared: false },
+      ['description', 'id', 'name']],
+    ['sandboxes', { id: 'x', projectId: 'p1', driver: 'docker', dockerfile: { content: 'FROM old' } },
+      {
+        id: 'x', ...base, driver: 'docker', toolchain: ' Python 3.12 ', environment: '{}',
+        dockerfileContent: 'FROM x', contextFiles: { a: 'b' }, readOnlyRootFS: true,
+        privileged: true, cpuCores: '1.25', memoryMiB: '1536', storageMiB: '8192',
+      },
+      {
+        id: 'x', ...base, projectId: 'p1', shared: false, driver: 'docker', toolchain: 'Python 3.12',
+        environment: {}, dockerfile: { content: 'FROM x', files: { a: 'b' } }, readOnlyRootFS: true,
+        privileged: true, cpuMillicores: 1250, memoryMiB: 1536, storageMiB: 8192,
+      },
+      sandboxFields],
+    ['sandboxes', { id: 'n', projectId: 'p1', driver: 'native', toolchain: 'JDK 21' },
+      {
+        id: 'n', ...base, driver: 'native', toolchain: '', environment: '{"JAVA_HOME":"/opt/jdk"}',
+        dockerfileContent: 'FROM x', readOnlyRootFS: true,
+        privileged: true, cpuCores: '1.25', memoryMiB: '1536', storageMiB: '8192',
+      },
+      { id: 'n', name: 'N', description: 'D', projectId: 'p1', shared: false, driver: 'native', toolchain: '', environment: { JAVA_HOME: '/opt/jdk' } },
+      sandboxFields],
+  ];
+  for (const [type, existing, values, body, fields] of cases) {
+    assert.deepStrictEqual(await save(type, existing, values), body, `${type} save payload`);
+    assert.deepStrictEqual(renderedFieldNames(type, existing), fields, `${type} form fields`);
+    assert.ok(calls.some((c) => c[0] === 'toast' && c[1] === '资产修改已保存'), `${type} save toast`);
+    assert.strictEqual(ctx.state.assetDirty, false, `${type} save clears dirty`);
+  }
+  reset('rules', { rules: [{ id: 'dup', projectId: 'p1' }] });
+  ctx.state.selectedAsset = '__new__';
+  calls.length = 0;
+  await ctx.saveAsset({ preventDefault() {}, currentTarget: fakeForm({ id: 'dup', name: 'N', description: '' }) });
+  assert.ok(calls.some((c) => c[0] === 'toast' && /该标识已存在/.test(String(c[1]))), 'duplicate id stays on the create page');
+  assert.ok(!calls.some((c) => c[0] === 'api'));
+
+  const skill: AssetItem = { id: 'zip-skill', projectId: 'p1' };
+  const savedSkill: AssetItem = { ...skill, fileRefs: [{ path: 'SKILL.md', size: 179 }, { path: 'rules/marker.txt', size: 19 }] };
+  reset('skills', { skills: [skill] });
+  ctx.state.selectedAsset = skill.id;
+  Object.assign(ctx, {
+    AbortController, Blob, FormData, setTimeout, clearTimeout, setInterval, clearInterval,
+    fetch: async (url: string, { body }: { body: FormData }) => {
+      assert.strictEqual(url, '/api/skills/zip-skill/files');
+      assert.strictEqual((body.get('files') as Blob).size, 410, 'request contains one ZIP');
+      return { ok: true, json: async () => savedSkill };
+    },
+  });
+  calls.length = 0;
+  await ctx.uploadSkillFiles({ files: [{ name: 'skill.zip', size: 410, arrayBuffer: async () => new ArrayBuffer(410) }] });
+  assert.strictEqual(ctx.state.data!.skills[0], savedSkill);
+  assert.match(ctx.state.skillUploadStatus!, /已替换为 2 个文件 · 198 B/);
+  assert.ok(calls.some((c) => c[0] === 'toast' && c[1] === '已替换为 2 个文件 · 198 B'));
+  console.log('assets detail ok');
+})().catch((err: unknown) => { console.error(err); process.exit(1); });

@@ -1,4 +1,4 @@
-.PHONY: run test test-mysql clean-mysql build build-chatbot build-gate-mcp coverage coverage-go coverage-chatbot coverage-web coverage-e2e
+.PHONY: run test test-mysql clean-mysql build build-web build-chatbot build-gate-mcp coverage coverage-go coverage-chatbot coverage-web coverage-e2e
 
 GOCACHE ?= /tmp/agentflow-gocache
 # Use the local toolchain; go.mod requires go >= 1.26.11.
@@ -15,14 +15,14 @@ COVERAGE_P ?= 4
 
 coverage: coverage-go coverage-chatbot coverage-web
 
-coverage-go:
+coverage-go: build-web
 	GOCACHE=$(GOCACHE) GO_TEST_P=$(COVERAGE_P) bash scripts/coverage-go.sh --min 85
 
 coverage-chatbot:
 	[ -d chatbot/node_modules/vitest ] || npm --prefix chatbot ci --include=dev --no-audit --no-fund
 	npm --prefix chatbot run coverage
 
-coverage-web:
+coverage-web: build-web
 	[ -d webtest/node_modules/c8 ] || npm --prefix webtest ci --include=dev --no-audit --no-fund
 	npm --prefix webtest run coverage
 
@@ -61,7 +61,10 @@ build: build-chatbot
 	GOCACHE=$(GOCACHE) go build -o bin/agentflow-runner ./cmd/agentflow-runner
 	$(MAKE) build-gate-mcp
 
-build-chatbot:
+build-web:
+	bash scripts/build-web.sh
+
+build-chatbot: build-web
 	bash scripts/build-chatbot.sh
 
 build-gate-mcp:
