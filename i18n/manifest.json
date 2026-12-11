@@ -1,1 +1,209 @@
-{"version": 1, "entries": {}}
+{
+  "entries": {
+    "local/skills/devflow/agents/devflow-architect.md": {
+      "source_blob": "86378257379d09b6bb19cf85e41c83c6d84719c3",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-code-explorer.md": {
+      "source_blob": "c9e74f27644e97260b1ea995eb09072bffb0dd8c",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-code-reviewer.md": {
+      "source_blob": "25cea51028535b028ca6b4a211feda0ab40ca9d8",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-developer.md": {
+      "source_blob": "58bde2bfa29d64fa91800e23b63f29550a0d04f6",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-knowledge-engineer.md": {
+      "source_blob": "7ef6ee4a681409a1e51c28ad992826d1fa257599",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-knowledge-retriever.md": {
+      "source_blob": "dc7a65c0cdaa15a167f2eb44fdc28da27fd721f1",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-requirement-owner.md": {
+      "source_blob": "986ccd3f56bab9744f099ed144db0de69d08efcb",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-solo-developer.md": {
+      "source_blob": "27c211aa42cbd9310e4c3ba911b7fdf16371a908",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-summarizer.md": {
+      "source_blob": "8d0739ac1e9fa046aeddc3ce742a94a04a7368bf",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/devflow-test-engineer.md": {
+      "source_blob": "0b4803fed5d1887326dedd9ede328209e9a2014e",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/manifest.json": {
+      "source_blob": "0ffd6116b0c6672aafa5231451751461af5f5bbe",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/agents/openai.yaml": {
+      "source_blob": "5aaa85cb2a217cecfd55918ec96b4c80ee5502b2",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/references/backend-workflow.md": {
+      "source_blob": "5d9b9204bd7d84b4c9023746abe954f16a3e15eb",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/references/frontend-workflow.md": {
+      "source_blob": "197b055e948bf40347bc15296aeed1df4c4c2532",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/core.md": {
+      "source_blob": "6add9a118b387c336388ea920e7f64af313d155d",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/manifest.json": {
+      "source_blob": "37c560078ec12dc99eef234ca0ab3dfd94c2535a",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/profiles/golang.md": {
+      "source_blob": "12604924fdadaee3467fa1e59a9556eb1c0f7789",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/profiles/sql.md": {
+      "source_blob": "cd4843a8248a0ea8e325a4f584820eca7f130b74",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/stages/design.md": {
+      "source_blob": "8b2d26c89ef7de8db1fa094836947d727511f7e3",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/stages/implement.md": {
+      "source_blob": "f1de0adf559a1789af2971bc8b0e07e0f31cf139",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/stages/knowledge.md": {
+      "source_blob": "080eb4a0ae326cc0114491794233abebf35a6902",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/stages/requirement.md": {
+      "source_blob": "6008d8b6b170a5868c914d109db8def7e5870580",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/stages/review.md": {
+      "source_blob": "f8cd1574c70ba6a3fc593fb4b58a23253b8879a6",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/stages/solo.md": {
+      "source_blob": "0b4b4713885813cfcb359f6f196d94dc1ff69b09",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/stages/summary.md": {
+      "source_blob": "d85b6cd7dc604d9d71f4622e82b55c30991c0e93",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/rules/stages/test.md": {
+      "source_blob": "dcd81f3edc478afaa320ee7666a018f5a4538e57",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/adapter_registry.py": {
+      "source_blob": "5aeefe60eff2b66f54b37215eac61c60ac6f6ce8",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/agent_registry.py": {
+      "source_blob": "fc380a1d97fe23fa7d375c6306881e82b2a1d03d",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/build_helper_prompt.py": {
+      "source_blob": "f6c7877b1b2f4a152dcc39490f5d32583a1fa014",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/build_stage_prompt.py": {
+      "source_blob": "45f41b4a2740bb9a07fcb8db4cddbdaf9bac01bd",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/install_adapter.py": {
+      "source_blob": "9d61af026ddb8a301200c0cbe119b0c0002fa39f",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/rule_registry.py": {
+      "source_blob": "69c36414ad3f79fe612ecaaf9466efa031eabbf9",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/template_registry.py": {
+      "source_blob": "ee02127e36d83aca2e39a3be82d09f39fb27318d",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/validate_artifacts.py": {
+      "source_blob": "34e1826898d4a2eb46610eeeb7e4544b59a6b07f",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/validate_config.py": {
+      "source_blob": "e4b130482712da7e959b5d628aec1ded8f6797be",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/validate_design_artifacts.py": {
+      "source_blob": "5be49365433b43404bc113b4a8120aa403583188",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/validate_plan.py": {
+      "source_blob": "afc3f225bac0e952a83507f5ad975a742988f8b8",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/scripts/workflow_state.py": {
+      "source_blob": "924243091cd34adac4869fa1bf4af40e991fc23a",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/api-docs.md": {
+      "source_blob": "11f9d82a674f3f458534ebc681c273cc9d6fa6b4",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/change-report.md": {
+      "source_blob": "e7a9cf913a229f08d9cab1bc1df67b79c4e9ffc7",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/design-context-components.md": {
+      "source_blob": "b2453ed76693a59f8cb9afef66d4163b18e67b35",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/design-context-overview.md": {
+      "source_blob": "3d4724cc05a738291f812c60512a799f8a4316bd",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/design-context-section.md": {
+      "source_blob": "4b6dfef8142f704377567bafbf107c4e494af938",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/execution-plan.md": {
+      "source_blob": "d48042c6617280b6dcabfd74916c44ff7fd4ce6c",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/knowledge-report.md": {
+      "source_blob": "d126f54bc7654422c68fa9f8ed2eb0a6c159e756",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/requirement-report.md": {
+      "source_blob": "62873ad48ba9d9db3a14a5eeb28fd33d5bd36846",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/review-report.md": {
+      "source_blob": "4ced503fcd71a0714fb19364b7e0f8a3631bcc0b",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/solo-report.md": {
+      "source_blob": "978ef01dd3a840535210427b5b8becb967e5c005",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/tech-design.md": {
+      "source_blob": "982aa0b41eaec921c57e8bc8c593b271a983cca5",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/test-report.md": {
+      "source_blob": "0e409c60ed507a6d232356cc765cacaa62a90f83",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "local/skills/devflow/templates/workflow-summary.md": {
+      "source_blob": "514c27673b72d6f185ace6c39a109f7d276cab92",
+      "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    }
+  },
+  "version": 1
+}

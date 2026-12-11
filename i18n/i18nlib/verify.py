@@ -101,6 +101,22 @@ class _Blank(ast.NodeTransformer):
     def visit_JoinedStr(self, node):
         return ast.copy_location(ast.Constant("S"), node)
 
+    def _collapse(self, node):
+        # Alias lists may grow ("范围" -> "范围", "Scope"): a run of string elements
+        # in a list/tuple/set literal compares as a single placeholder.
+        self.generic_visit(node)
+        collapsed = []
+        for element in node.elts:
+            is_str = isinstance(element, ast.Constant) and element.value == "S"
+            if is_str and collapsed and isinstance(collapsed[-1], ast.Constant) \
+                    and collapsed[-1].value == "S":
+                continue
+            collapsed.append(element)
+        node.elts = collapsed
+        return node
+
+    visit_List = visit_Tuple = visit_Set = _collapse
+
 
 def _check_python(src: str, en: str) -> List[str]:
     try:

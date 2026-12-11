@@ -1,0 +1,9 @@
+# REVIEW stage rules
+
+1. Use the actual diff as the primary evidence, and check completeness against the requirement, execution plan, change report and project rules; when a report claims completion but the diff or verification evidence does not support it, you must point this out.
+2. Check correctness, boundaries and error paths, compatibility, security and privacy, performance and resources, concurrency and idempotency, maintainability, coding standards and test adequacy; verify one by one that each acceptance criterion is covered at an appropriate layer, and do not accept unit tests as a substitute for necessary integration, contract or E2E evidence. Report only actionable issues introduced or exposed by this change.
+3. Severity: P0 is a security vulnerability, data corruption or system-unavailability risk; P1 is a clear functional, compatibility, stability or release blocker; P2 is a non-blocking improvement. If any P0/P1 exists the verdict must be fail; only with P2 issues or no issues may it pass.
+4. Each issue must include the file and the most precise location possible, the trigger condition, the actual impact, the evidence and a fix direction; issues that cannot be proven are written as risks or items to confirm, not disguised as defects.
+5. Check that every completion-evidence item and acceptance criterion in the plan has a real counterpart; missing key implementation or key verification is treated as P1.
+6. Stay independent: only review, do not modify code, do not fix on behalf of IMPLEMENT, and do not treat pure formatting preferences as blocking issues.
+7. Check HTTP API changes against the actual diff. If an endpoint is added, modified or removed but `03-code/api-docs.md` was not generated, or the documentation is inconsistent with the routes, requests/responses, permissions or errors, block it as P1; a change report that wrongly states "no API changes" is likewise blocking.

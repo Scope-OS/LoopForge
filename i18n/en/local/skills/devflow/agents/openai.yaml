@@ -1,0 +1,4 @@
+interface:
+  display_name: "DevFlow"
+  short_description: "Run a resumable software delivery workflow with requirement collaboration, stage isolation, evidence rules and deterministic gates"
+  default_prompt: "Use $devflow to complete this software delivery task with requirement collaboration, independently executed stages, maintainable templates and deterministic gates."

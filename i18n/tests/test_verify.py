@@ -56,6 +56,14 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(pair("a.py", 'def f(x):\n    return f"任务 {x}" if x > 1 else "无"\n',
                               'def f(x):\n    return f"Task {x}" if x > 1 else "none"\n'), [])
 
+    def test_py_alias_list_extended_ok(self):
+        src = 'H = {"DESIGN": ["范围", "排除项"]}\n'
+        en = 'H = {"DESIGN": ["范围", "Scope", "排除项", "Out of scope"]}\n'
+        self.assertEqual(pair("a.py", src, en), [])
+
+    def test_py_list_with_non_string_added_fails(self):
+        self.assertTrue(pair("a.py", 'H = ["范围"]\n', 'H = ["Scope", len]\n'))
+
     def test_py_logic_change_fails(self):
         self.assertTrue(pair("a.py", 'def f(x):\n    return x > 1\n', 'def f(x):\n    return x >= 1\n'))
 
