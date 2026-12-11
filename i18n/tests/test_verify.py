@@ -2,9 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from i18n.i18nlib.verify import verify_pair
+from i18n.i18nlib.verify import forbidden_literals, protected_literals, verify_pair
+from i18n.tests.helpers import REPO
 
-PROTECTED = ["SOLO -> leader", "E2E"]
+PROTECTED = ["TASK-0"]
+FORBIDDEN = ["SOLO -> leader", "E2E"]
 
 
 def pair(name, src, en):
@@ -14,7 +16,7 @@ def pair(name, src, en):
     e.parent.mkdir(parents=True)
     s.write_text(src, encoding="utf-8")
     e.write_text(en, encoding="utf-8")
-    return verify_pair(s, e, PROTECTED)
+    return verify_pair(s, e, PROTECTED, FORBIDDEN)
 
 
 AGENT_SRC = "---\nname: devflow-leader\ndescription: 负责协调\ntools: Read\n---\n# 角色\n正文\n"
@@ -61,8 +63,16 @@ class VerifyTest(unittest.TestCase):
         self.assertTrue(pair("a.py", 'x = "中"\n', 'x = "en\n'))
 
     def test_protected_literal_dropped_fails(self):
-        errors = pair("a.md", "模式：SOLO -> leader\n", "Mode: SOLO to leader\n")
-        self.assertTrue(any("SOLO -> leader" in e for e in errors), errors)
+        errors = pair("a.md", "任务 TASK-04 测试\n", "Task TASK 04 tests\n")
+        self.assertTrue(any("TASK-0" in e for e in errors), errors)
+
+    def test_forbidden_literal_introduced_fails(self):
+        errors = pair("a.json", '{"d": "按项目实际测试"}', '{"d": "Run E2E tests"}')
+        self.assertTrue(any("E2E" in e for e in errors), errors)
+
+    def test_literal_lists_parsed_from_repo(self):
+        self.assertIn("SOLO -> leader", forbidden_literals(REPO))
+        self.assertIn("TASK-0", protected_literals(REPO))
 
     def test_sh_syntax_error_fails(self):
         self.assertTrue(pair("a.sh", 'echo "中文"\n', 'echo "English\n'))

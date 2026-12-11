@@ -118,7 +118,8 @@ def _check_shell(en_path: Path) -> List[str]:
     return [f"bash -n failed: {proc.stderr.strip()}"] if proc.returncode else []
 
 
-def verify_pair(src_path: Path, en_path: Path, protected: List[str]) -> List[str]:
+def verify_pair(src_path: Path, en_path: Path, protected: List[str],
+                forbidden: List[str] = ()) -> List[str]:
     src = Path(src_path).read_text(encoding="utf-8")
     en = Path(en_path).read_text(encoding="utf-8")
     name = Path(src_path).name
@@ -139,30 +140,44 @@ def verify_pair(src_path: Path, en_path: Path, protected: List[str]) -> List[str
     for literal in protected:
         if literal in src and literal not in en:
             errors.append(f"protected literal dropped: {literal!r}")
+    for literal in forbidden:
+        if literal in en and literal not in src:
+            errors.append(f"forbidden literal introduced: {literal!r}")
     return [f"{en_path}: {e}" for e in errors]
 
 
-def protected_literals(repo: Path) -> List[str]:
+def _literal_block(repo: Path, heading: str) -> List[str]:
     path = Path(repo) / "i18n/TRANSLATING.md"
     if not path.is_file():
         return []
     text = path.read_text(encoding="utf-8")
-    m = re.search(r"^## Protected literals\s*$.*?^```[^\n]*\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
+    pattern = rf"^## {re.escape(heading)}\s*$.*?^```[^\n]*\n(.*?)^```"
+    m = re.search(pattern, text, re.MULTILINE | re.DOTALL)
     if not m:
         return []
     return [line for line in m.group(1).splitlines() if line.strip()]
 
 
+def protected_literals(repo: Path) -> List[str]:
+    """Strings that must survive translation if the source has them."""
+    return _literal_block(repo, "Protected literals")
+
+
+def forbidden_literals(repo: Path) -> List[str]:
+    """Strings upstream checks reject; a translation must not introduce them."""
+    return _literal_block(repo, "Forbidden literals")
+
+
 def verify_all(repo: Path) -> List[str]:
     repo = Path(repo)
-    protected = protected_literals(repo)
+    protected, forbidden = protected_literals(repo), forbidden_literals(repo)
     errors = []
     for path, entry in sorted(manifest.load(repo)["entries"].items()):
         if "depends_on" in entry:
             continue
         src, en = repo / path, manifest.translation_path(repo, path)
         if src.is_file() and en.is_file():
-            errors.extend(verify_pair(src, en, protected))
+            errors.extend(verify_pair(src, en, protected, forbidden))
     en_root = repo / manifest.EN_ROOT
     if en_root.is_dir():
         known = set(manifest.load(repo)["entries"])
@@ -170,5 +185,5 @@ def verify_all(repo: Path) -> List[str]:
             rel = file.relative_to(en_root).as_posix()
             src = repo / rel
             if rel not in known and src.is_file():
-                errors.extend(verify_pair(src, file, protected))
+                errors.extend(verify_pair(src, file, protected, forbidden))
     return errors
