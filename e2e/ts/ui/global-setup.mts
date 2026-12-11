@@ -3,12 +3,14 @@ import {request} from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureProject, tokenOwner } from '../lib/api.mjs';
+import type { ApiUser } from '../lib/api.mjs';
+
 import { cfg } from '../lib/env.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const identityFile = path.join(here, '..', '.auth', 'identity.json');
 
-export default async function globalSetup() {
+export default async function globalSetup(): Promise<void> {
   await ensureProject();
   const user = await tokenOwner();
   fs.mkdirSync(path.dirname(identityFile), { recursive: true });
@@ -17,12 +19,12 @@ export default async function globalSetup() {
   const context=await request.newContext({baseURL:cfg.base});
   try {
     // local.sh seeds password-less accounts and enables the loopback acceptance login instead.
-    const local=await context.get('/api/auth/local').then(r=>r.ok()?r.json():{}).catch(()=>({}));
-    const login=local.enabled
-      ? await context.post('/api/auth/local',{headers:{Origin:cfg.base},data:{}})
-      : await context.post('/api/auth/password',{headers:{Origin:cfg.base},data:{login:process.env.LOOPFORGE_TEST_USER||'admin',password:password()}});
-    if(!login.ok())throw new Error('Real browser-session login failed: HTTP '+login.status());
-    const current=await context.get('/api/auth/current').then(r=>r.json());
+    const local = await context.get('/api/auth/local').then(r => r.ok() ? r.json() : {}).catch(() => ({})) as { enabled?: boolean };
+    const login = local.enabled
+      ? await context.post('/api/auth/local', { headers: { Origin: cfg.base }, data: {} })
+      : await context.post('/api/auth/password', { headers: { Origin: cfg.base }, data: { login: process.env.LOOPFORGE_TEST_USER || 'admin', password: password() } });
+    if (!login.ok()) throw new Error('Real browser-session login failed: HTTP ' + login.status());
+    const current = await context.get('/api/auth/current').then(r => r.json()) as { user: ApiUser };
     if(current.user.id!==user.id)throw new Error('Browser and API credentials must belong to the same account');
     await context.storageState({path:path.join(here,'../.auth/browser.json')});
     fs.chmodSync(path.join(here,'../.auth/browser.json'),0o600);

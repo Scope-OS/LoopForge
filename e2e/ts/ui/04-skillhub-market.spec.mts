@@ -2,14 +2,15 @@
 // so the journey does not depend on the deployment reaching skillhub.cn;
 // nothing is installed.
 import { test, expect, watchErrors, openView } from './fixtures.mjs';
+import type { Page } from '@playwright/test';
 
 const items = [
   { slug: 'pdf-tools', namespace: 'team', name: 'PDF 处理', description: '读取、拆分、合并 PDF。', category: 'office-efficiency', version: '1.3.0', ownerName: 'PDF Team', homepage: 'https://skillhub.cn/skills/team/pdf-tools', downloads: 98000, stars: 412, labels: { requires_api_key: 'false' } },
   { slug: 'find-skill', namespace: 'solo', name: 'find skill', description: '在 SkillHub 查找技能。', category: 'ai-agent', version: '1.0.2', ownerName: 'solo', homepage: 'https://skillhub.cn/skills/solo/find-skill', downloads: 4300, stars: 17, labels: { requires_api_key: 'true' } },
 ];
 
-async function mockSkillhub(page) {
-  const seen = [];
+async function mockSkillhub(page: Page) {
+  const seen: string[] = [];
   await page.route('**/api/skillhub/**', route => {
     const url = new URL(route.request().url());
     seen.push(url.pathname + url.search);

@@ -14,7 +14,7 @@ test('bundled IDE: open a real workspace, load its file and render the editor',a
   await expect(page.getByText('note.txt',{exact:true}).first()).toBeVisible({timeout:30_000});
   await page.getByText('note.txt',{exact:true}).first().dblclick();
   await expect(page.locator('.monaco-editor .view-lines')).toContainText('browser editor acceptance',{timeout:30_000});
-  expect((await get(`/api/runs/${id}/workspace/file?path=note.txt`)).content).toBe('browser editor acceptance\n');
+  expect((await get<{ content?: string }>(`/api/runs/${id}/workspace/file?path=note.txt`)).content).toBe('browser editor acceptance\n');
   expect(errors).toEqual([]);
 });
 

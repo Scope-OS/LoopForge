@@ -3,16 +3,29 @@
 // viewer or member is offered on the bot page. Fixtures are created through the
 // API and removed afterwards; nothing here calls a model or WeCom.
 import { test, expect, watchErrors, openView, openPageAs } from './fixtures.mjs';
-import { api, get, post, put, del, list, track, cleanup, tokenOwner, tokenBSkip, asB, withProjectMember } from '../lib/api.mjs';
+import { api, get, post, put, del, list, track, cleanup, tokenOwner, tokenBSkip, asB, withProjectMember, type ApiUser } from '../lib/api.mjs';
 import { cfg, uid } from '../lib/env.mjs';
+
+interface UIUserRecord extends ApiUser {
+  agentCliCredentials?: { zcode?: { apiKeyConfigured?: boolean } };
+  codexApiKeyConfigured?: boolean;
+  gitHubCredentialConfigured?: boolean;
+}
+interface NotificationBot {
+  id: string;
+  botId?: string;
+  name?: string;
+  enabled?: boolean;
+  secretConfigured?: boolean;
+}
 
 const P = cfg.projectId;
 test.afterAll(cleanup);
 
 const stamp = () => `${cfg.runTag}-${Date.now() % 100000}`;
-const userById = async id => list(await get('/api/users')).find(u => u.id === id);
+const userById = async (id: number) => list<UIUserRecord>(await get('/api/users')).find(u => u.id === id);
 
-for (const [layout, width] of [['desktop', 1440], ['narrow', 390]]) {
+for (const [layout, width] of [['desktop', 1440], ['narrow', 390]] as const) {
   test(`AI workbench: the ${layout} settings language persists in the workbench`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await openView(page, 'collaboration');
@@ -48,8 +61,8 @@ for (const [layout, width] of [['desktop', 1440], ['narrow', 390]]) {
   });
 }
 
-async function createBot(name, extra = {}) {
-  const bot = await post('/api/notification-bots', { projectId: P, name, botId: uid('ui-bot'), secret: `e2e-${cfg.runTag}`, enabled: false, ...extra });
+async function createBot(name: string, extra: Record<string, unknown> = {}) {
+  const bot = await post<NotificationBot>('/api/notification-bots', { projectId: P, name, botId: uid('ui-bot'), secret: `e2e-${cfg.runTag}`, enabled: false, ...extra });
   track(`notification bot ${bot.id}`, () => del(`/api/notification-bots/${bot.id}`));
   return bot;
 }
@@ -68,7 +81,7 @@ test('AI workbench: a saved conversation is listed, opened, searched, renamed, a
   const errors = watchErrors(page);
   await openView(page, 'collaboration');
   const app = page.frameLocator('#chatNextFrame');
-  const row = text => app.locator('.session-row').filter({ hasText: text });
+  const row = (text: string) => app.locator('.session-row').filter({ hasText: text });
   const dialog = app.getByRole('dialog');
 
   await expect(row(title)).toBeVisible({ timeout: 30_000 });
@@ -92,13 +105,13 @@ test('AI workbench: a saved conversation is listed, opened, searched, renamed, a
   await app.getByRole('menuitem', { name: '重命名' }).click();
   await dialog.locator('input').fill(renamed);
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await expect.poll(async () => (await get(`/api/assistant/sessions/${id}`)).title).toBe(renamed);
-  expect((await get(`/api/assistant/sessions/${id}`)).titleEdited).toBe(true);
+  await expect.poll(async () => (await get<{ title?: string }>(`/api/assistant/sessions/${id}`)).title).toBe(renamed);
+  expect((await get<{ titleEdited?: boolean }>(`/api/assistant/sessions/${id}`)).titleEdited).toBe(true);
   await expect(row(renamed)).toBeVisible();
 
   await row(renamed).locator('.session-link').click({ button: 'right' });
   await app.getByRole('menuitem', { name: '归档' }).click();
-  await expect.poll(async () => (await get(`/api/assistant/sessions/${id}`)).archived).toBe(true);
+  await expect.poll(async () => (await get<{ archived?: boolean }>(`/api/assistant/sessions/${id}`)).archived).toBe(true);
   await expect(row(renamed)).toHaveCount(0);
   await app.getByRole('button', { name: '筛选会话' }).click();
   await app.getByRole('menuitemradio', { name: '已归档' }).click();
@@ -133,7 +146,7 @@ test('ZCode reports platform CLI availability before credentials are saved', asy
   await page.getByRole('listbox', { name: '新增执行器', exact: true }).getByRole('option', { name: 'ZCode', exact: true }).click();
   const response = await probe;
   expect(response.ok()).toBe(true);
-  const { status } = await response.json();
+  const { status } = await response.json() as { status: string };
   expect(['installed', 'missing']).toContain(status);
   await expect(page.locator('#credentialWizard [data-credential-runtime]'))
     .toContainText(status === 'installed' ? '平台服务器已检测到 ZCode CLI' : '平台服务器缺少 ZCode CLI');
@@ -144,12 +157,12 @@ test('desktop settings navigation reopens on the current page', async ({ page })
   await openView(page, 'settings');
   const collapse = page.locator('#settingsSidebarToggle');
   const expand = page.getByRole('button', { name: '展开设置导航', exact: true });
-  for (const reducedMotion of ['reduce', 'no-preference']) {
+  for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await page.emulateMedia({ reducedMotion });
     await collapse.click();
     await expect(page.locator('#settingsSidebar')).toHaveAttribute('aria-hidden', 'true');
     await expect(expand).toBeFocused();
-    await expand.evaluate(button => {
+    await expand.evaluate((button: HTMLElement) => {
       delete button.dataset.focusAfterClick;
       button.addEventListener('click', () => {
         button.dataset.focusAfterClick = document.activeElement?.id || '';
@@ -184,7 +197,7 @@ test('desktop settings returns keyboard focus after the reopened button becomes 
       await new Promise(resolve => requestAnimationFrame(resolve));
     }
   });
-  await visibilityDelay.evaluate(style => style.remove());
+  await visibilityDelay.evaluate(style => (style as HTMLElement).remove());
   await expect(collapse).toBeFocused();
 });
 
@@ -239,7 +252,7 @@ test('personal credentials: the add wizard validates, saves write-only, and the 
   await next.click();
 
   await expect(wizard).toBeHidden({ timeout: 20_000 });
-  const saved = await userById(me.id);
+  const saved = (await userById(me.id))!;
   expect(saved.codexApiKeyConfigured).toBe(true);
   expect(JSON.stringify(saved)).not.toContain(key);
 
@@ -250,7 +263,7 @@ test('personal credentials: the add wizard validates, saves write-only, and the 
   await row.locator('[data-credential-act="delete"]').click();
   await row.locator('[data-credential-act="confirm-delete"]').click();
   await expect(row).toHaveCount(0, { timeout: 20_000 });
-  expect((await userById(me.id)).codexApiKeyConfigured).toBeFalsy();
+  expect((await userById(me.id))?.codexApiKeyConfigured).toBeFalsy();
   expect(errors).toEqual([]);
 });
 
@@ -288,7 +301,7 @@ test('personal credentials: the 代码仓库 row opens read-only and swaps in th
   await expect(replace).toBeVisible();
   await row.locator('.credential-row-main').click();
   await expect(row).not.toHaveClass(/is-open/);
-  expect((await userById(me.id)).gitHubCredentialConfigured).toBe(true);
+  expect((await userById(me.id))?.gitHubCredentialConfigured).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -307,33 +320,34 @@ test('notification bots: create through the editor, list, delete', async ({ page
   await form.locator('input[name="interactionEnabled"]').setChecked(false);
   await form.locator('button[type="submit"]').click();
 
-  let bot;
+  let bot: NotificationBot | undefined;
   await expect.poll(async () => {
-    bot = list(await get(`/api/notification-bots?projectId=${P}`)).find(b => b.botId === botId);
+    bot = list<NotificationBot>(await get(`/api/notification-bots?projectId=${P}`)).find(b => b.botId === botId);
     return bot?.id || '';
   }, { timeout: 20_000 }).not.toBe('');
-  track(`notification bot ${bot.id}`, () => del(`/api/notification-bots/${bot.id}`));
-  expect(bot).toMatchObject({ name, enabled: false, secretConfigured: true });
+  const createdBot = bot!;
+  track(`notification bot ${createdBot.id}`, () => del(`/api/notification-bots/${createdBot.id}`));
+  expect(createdBot).toMatchObject({ name, enabled: false, secretConfigured: true });
   // Saved credentials move the editor to step ② (pick a recipient).
   await expect(page.locator('#botRefreshSessions')).toBeVisible();
 
   await page.locator('#botsContent [data-bot-back]').first().click();
-  const row = page.locator(`[data-bot-row="${bot.id}"]`);
+  const row = page.locator(`[data-bot-row="${createdBot.id}"]`);
   await expect(row).toContainText(name);
   await expect(row).toContainText('已停用');
-  await row.locator(`[data-bot-delete="${bot.id}"]`).click();
+  await row.locator(`[data-bot-delete="${createdBot.id}"]`).click();
   await page.locator('#confirmModal.open #confirmOkBtn').click();
   await expect(row).toHaveCount(0, { timeout: 20_000 });
-  expect(list(await get(`/api/notification-bots?projectId=${P}`)).some(b => b.id === bot.id)).toBe(false);
+  expect(list<NotificationBot>(await get(`/api/notification-bots?projectId=${P}`)).some(b => b.id === createdBot.id)).toBe(false);
   expect(errors).toEqual([]);
 });
 
 test('bot page: a viewer is read-only, a member can add but not manage others\' bots', async ({ browser }) => {
-  test.skip(!!tokenBSkip, tokenBSkip);
+  if (tokenBSkip) test.skip(true, tokenBSkip);
   const userB = await tokenOwner(cfg.tokenB);
   const bot = await createBot(`E2E UI 只读机器人 ${stamp()}`);
 
-  const asRole = async role => {
+  const asRole = async (role: string) => {
     const restore = await withProjectMember(userB.id, role);
     const { context, page } = await openPageAs(browser, { token: cfg.tokenB, user: userB, projectId: P });
     try {

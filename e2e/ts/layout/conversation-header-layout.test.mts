@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 
-async function loadChatbotCSS() {
-  const read = name => readFile(new URL(`../../chatbot/src/${name}`, import.meta.url), 'utf8');
+async function loadChatbotCSS(): Promise<string> {
+  const read = (name: string) => readFile(new URL(`../../chatbot/src/${name}`, import.meta.url), 'utf8');
   const [referenceInput, styles, navigation, machine, sandbox, changes, artifactLayout] = await Promise.all([
     read('reference-input.css'),
     read('styles.css'),
@@ -75,18 +75,18 @@ test('conversation header hides sr-only visibility copy and keeps the session ti
     await page.setContent(`<!doctype html><html><style>${css}</style><body>${headerHTML(scenario)}</body></html>`);
 
     const metrics = await page.evaluate(() => {
-      const header = document.querySelector('.conversation-header');
-      const titleBox = header.querySelector('.conversation-title');
-      const titleBtn = titleBox.querySelector('button:not(.icon-button)');
-      const visibility = titleBox.querySelector('.conversation-visibility');
-      const srOnly = visibility.querySelector('.sr-only');
+      const header = document.querySelector('.conversation-header')!;
+      const titleBox = header.querySelector('.conversation-title')!;
+      const titleBtn = titleBox.querySelector('button:not(.icon-button)')!;
+      const visibility = titleBox.querySelector('.conversation-visibility')!;
+      const srOnly = visibility.querySelector('.sr-only')!;
       const srStyle = getComputedStyle(srOnly);
       const srRect = srOnly.getBoundingClientRect();
       const visStyle = getComputedStyle(visibility);
       const visRect = visibility.getBoundingClientRect();
       const titleRect = titleBtn.getBoundingClientRect();
       const headerRect = header.getBoundingClientRect();
-      const actionsRect = header.querySelector('.header-actions').getBoundingClientRect();
+      const actionsRect = header.querySelector('.header-actions')!.getBoundingClientRect();
       return {
         srPosition: srStyle.position,
         srWidth: srRect.width,

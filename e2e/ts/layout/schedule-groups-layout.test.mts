@@ -4,10 +4,12 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { chromium } from '@playwright/test';
 
+const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' };
+
 test('AI schedule group names and counts fit narrow cards with visible keyboard focus', async (t) => {
   const context = vm.createContext({
     window: { addEventListener() {} },
-    escapeHTML: value => String(value ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c])),
+    escapeHTML: (value: unknown) => String(value ?? '').replace(/[&<>'"]/g, c => HTML_ESCAPES[c] ?? c),
     knownTime: () => null,
   });
   for (const name of ['shared-schedules', 'sync-schedule']) {
@@ -17,12 +19,13 @@ test('AI schedule group names and counts fit narrow cards with visible keyboard 
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
-  for (const scenario of [
+  const scenarios: Array<{ width: number; theme: string; forcedColors: 'none' | 'active' }> = [
     { width: 390, theme: 'light', forcedColors: 'none' },
     { width: 320, theme: 'dark', forcedColors: 'none' },
     { width: 390, theme: 'light', forcedColors: 'active' },
     { width: 1280, theme: 'light', forcedColors: 'none' },
-  ]) {
+  ];
+  for (const scenario of scenarios) {
     await page.setViewportSize({ width: scenario.width, height: 800 });
     await page.emulateMedia({ forcedColors: scenario.forcedColors });
     const jobs = [1, 2].map(id => ({ id: `check-${id}`, projectId: 'project-1', name: 'AtlasProductionInfrastructureHealthCheck', skipDispatch: true, enabled: true, intervalSec: 3600 }));
@@ -33,10 +36,10 @@ test('AI schedule group names and counts fit narrow cards with visible keyboard 
       ${css}
     </style><main id="aiSchedulesView"><section class="ai-schedule-panel">${html}</section></main></html>`);
     await page.keyboard.press('Tab');
-    const result = await page.locator('.schedule-job-group-head').evaluate(head => {
-      const name = head.querySelector('.schedule-job-group-name');
-      const badge = head.querySelector('.hui-badge');
-      const panelBounds = head.closest('.ai-schedule-panel').getBoundingClientRect();
+    const result = await page.locator('.schedule-job-group-head').evaluate((head) => {
+      const name = head.querySelector('.schedule-job-group-name')!;
+      const badge = head.querySelector('.hui-badge')!;
+      const panelBounds = head.closest('.ai-schedule-panel')!.getBoundingClientRect();
       const nameBounds = name.getBoundingClientRect(), badgeBounds = badge.getBoundingClientRect();
       const style = getComputedStyle(head);
       return {

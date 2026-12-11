@@ -1,8 +1,7 @@
-import {test,expect} from '@playwright/test';
-import fs from 'node:fs';
+import {test,expect,type Page} from '@playwright/test';
 import {password, appReady, switchProject, openSettingsPage} from './helpers.mjs';
 
-async function signIn(page){
+async function signIn(page: Page){
   await page.goto('/login.html');
   await page.locator('[name="login"]').fill(process.env.LOOPFORGE_TEST_USER || 'admin');
   await page.locator('[name="password"]').fill(password());
@@ -12,14 +11,14 @@ async function signIn(page){
 }
 
 test('password authentication loads the upstream workspace',async({page,request,baseURL})=>{
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors: string[]=[];page.on('pageerror',e=>errors.push(e.message));
   const anonymous=await request.get('/api/bootstrap');expect(anonymous.status()).toBe(401);
   const forged=await request.post('/api/auth/password',{headers:{Origin:'https://attacker.invalid'},data:{login:'admin',password:password()}});expect(forged.status()).toBe(403);
   await signIn(page);
   await expect(page.locator('.nav[data-view="issues"]')).toBeVisible();
   await expect(page.locator('#railSettingsEntry')).toBeVisible();
   expect(errors).toEqual([]);
-  const cookie=(await page.context().cookies(baseURL)).find(c=>c.name==='agentflow_user');
+  const cookie=(await page.context().cookies(baseURL)).find(c=>c.name==='agentflow_user')!;
   expect(cookie.httpOnly).toBe(true);expect(cookie.sameSite).toBe('Lax');
   await page.request.post('/api/auth/logout');
   await page.goto('/');
@@ -42,7 +41,7 @@ for (const failure of ['server error', 'network error']) {
 }
 
 test('Chinese/English and light/dark preferences persist across reloads',async({page},info)=>{
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors: string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await signIn(page);
   await page.locator('.nav[data-view="issues"]').click();
   await expect(page.locator('html')).toHaveAttribute('lang','zh-CN');
@@ -84,15 +83,16 @@ test('real script artifacts survive UI approval and execution continues',async({
   await signIn(page);
   const response=await page.request.post('/api/runs',{data:{workflowId:'welcome-workflow',projectId:'welcome',input:'Browser acceptance: artifacts, approval and continuation'}});
   expect(response.ok()).toBe(true);
-  const run=await response.json();
+  const run=await response.json() as { id: string };
   try {
-  const read=async()=>{const r=await page.request.get(`/api/runs/${run.id}`);expect(r.ok()).toBe(true);return r.json()};
+  interface PublicRunDetail { status: string; humanContext?: string; nodes: Record<string, { status: string }>; artifacts: Array<{ id: string; name: string }>; }
+  const read=async(): Promise<PublicRunDetail>=>{const r=await page.request.get(`/api/runs/${run.id}`);expect(r.ok()).toBe(true);return r.json() as Promise<PublicRunDetail>};
   await expect.poll(async()=>(await read()).status,{timeout:30_000}).toBe('waiting');
   let detail=await read();expect(detail.nodes.prepare.status).toBe('succeeded');
   // Fresh MySQL installations need the generated adapter column used by run details.
   const telemetry=await page.request.get(`/api/runs/${run.id}/telemetry?adapter=live`);
   expect(telemetry.ok(),await telemetry.text()).toBe(true);
-  const artifact=detail.artifacts.find(a=>a.name==='welcome');expect(artifact).toBeTruthy();
+  const artifact=detail.artifacts.find(a=>a.name==='welcome')!;expect(artifact).toBeTruthy();
   const content=await page.request.get(`/api/runs/${run.id}/artifacts/${encodeURIComponent(artifact.id)}`);
   expect(await content.text()).toContain('LoopForge');
   await page.goto(`/#/runs/${encodeURIComponent(run.id)}`);

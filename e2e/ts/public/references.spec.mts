@@ -11,7 +11,7 @@ for(const variant of [
   {name:'mobile-English-dark',width:390,height:844,lang:'en',theme:'dark'},
 ]){
   test(`@ references stay visible, scroll and remain selectable: ${variant.name}`,async({page},info)=>{
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const errors: string[]=[];page.on('pageerror',e=>errors.push(e.message));
     await page.setViewportSize({width:variant.width,height:variant.height});
     await page.addInitScript(({lang,theme})=>{
       localStorage.setItem('loopforge.lang',lang);localStorage.setItem('agentflow.theme.v3',theme);
@@ -32,7 +32,8 @@ for(const variant of [
     const loading=page.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/api/assistant/references'&&u.searchParams.get('type')==='sop'&&!u.searchParams.get('q')});
     await options.and(frame.locator('[data-mention-type="sop"]')).click();
     const loaded=await loading;expect(loaded.ok()).toBe(true);
-    const data=await loaded.json(),items=Array.isArray(data)?data:data.items;
+    const data=await loaded.json() as Array<{ id: string; name?: string }> | { items: Array<{ id: string; name?: string }> };
+    const items=Array.isArray(data)?data:data.items;
     expect(items.length).toBeGreaterThan(0);
     await expect(options.first().locator('strong')).toHaveText(items[0].name||items[0].id);
     await expect.poll(()=>fitsFrame(picker)).toBe(true);

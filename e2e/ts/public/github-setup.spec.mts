@@ -4,7 +4,7 @@ import {password,appReady} from './helpers.mjs';
 test.use({trace:'off',screenshot:'off'});
 
 test('GitHub authorization has a separate manual token path',async({page},info)=>{
-  const errors=[],failed=[];
+  const errors: string[]=[],failed: string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.on('response',response=>{if(response.status()>=500)failed.push(response.status()+' '+response.url())});
   await page.goto('/login.html');

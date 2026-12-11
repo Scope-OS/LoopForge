@@ -8,6 +8,16 @@ import { createWorkflow, createAgent, script, approval, agentNode, startRun, tra
 
 test.afterAll(cleanup);
 
+interface WorkflowDetail {
+  id: string;
+  revision: number;
+  nodes: Array<{ id: string; name?: string; rejectTo?: string; onFailure?: string }>;
+  edges: Array<{ source: string; target: string }>;
+}
+interface UIIssue { id: string; source?: string; workflowId?: string; title?: string; sopMode?: string; automationState?: string; }
+interface UIIssueRunRef { id?: string; runId?: string; }
+interface UIDispatchReadiness { blocker?: string; steps?: Array<{ id: string; type: string }>; }
+
 test('requirement composer: create, find and dispatch a requirement from its drawer', async ({ page }) => {
   const errors = watchErrors(page);
   const title = `E2E UI 需求 ${cfg.runTag}-${Date.now() % 100000}`;
@@ -29,7 +39,7 @@ test('requirement composer: create, find and dispatch a requirement from its dra
     page.locator('#reqCreate').click(),
   ]);
   expect(created.ok()).toBe(true);
-  const issue = await created.json();
+  const issue = await created.json() as UIIssue;
   track(`issue ${issue.id}`, () => post(`/api/issues/${issue.id}/close`, {}, { expect: [200, 404, 409] }));
   expect(issue.source || 'local').toBe('local');
   expect(issue.workflowId).toBe(wf);
@@ -58,7 +68,7 @@ test('requirement composer: create, find and dispatch a requirement from its dra
     dispatch.click(),
   ]);
   expect(preflight.ok()).toBe(true);
-  const readiness = await preflight.json();
+  const readiness = await preflight.json() as UIDispatchReadiness;
   expect(readiness.blocker || '').toBe('');
   expect(readiness.steps).toContainEqual(expect.objectContaining({ id: 'only', type: 'script' }));
   expect(list(await get(`/api/issues/${issue.id}/runs`))).toHaveLength(0);
@@ -70,13 +80,13 @@ test('requirement composer: create, find and dispatch a requirement from its dra
   ]);
   expect(dispatched.ok()).toBe(true);
   const runId = await waitFor('UI-dispatched requirement run', async () => {
-    const runs = list(await get(`/api/issues/${issue.id}/runs`));
+    const runs = list<UIIssueRunRef>(await get(`/api/issues/${issue.id}/runs`));
     return runs[0]?.id || runs[0]?.runId;
   }, { timeoutMs: 30_000 });
   trackRun(runId);
   const run = await waitRun(runId, r => r.status === 'succeeded', { label: 'requirement LOOP succeeds' });
   expect(run.workflowId).toBe(wf);
-  expect(run.nodes.only.status).toBe('succeeded');
+  expect(run.nodes?.only?.status).toBe('succeeded');
   await page.goto(`/?projectId=${encodeURIComponent(cfg.projectId)}#/runs/${encodeURIComponent(runId)}`);
   const runHeader = page.locator('.run-header-main');
   await expect(runHeader.getByRole('heading', { level: 2 })).toHaveText(title);
@@ -99,7 +109,7 @@ test('requirement composer: create and clarify opens the chat with the requireme
     page.locator('#reqCreateChat').click(),
   ]);
   expect(created.ok()).toBe(true);
-  const issue = await created.json();
+  const issue = await created.json() as UIIssue;
   track(`issue ${issue.id}`, () => post(`/api/issues/${issue.id}/close`, {}, { expect: [200, 404, 409] }));
   expect(issue.title).toBe(title);
   expect(issue.sopMode).toBe('none');
@@ -166,7 +176,7 @@ test('run detail: tabs render and a waiting approval is approved from the UI', a
   await page.locator('[data-run-node="gate"]').click();
   await approve.click();
   const run = await waitRun(id, r => r.status === 'succeeded', { label: 'succeeded after UI approval' });
-  expect(run.nodes.finish.status).toBe('succeeded');
+  expect(run.nodes?.finish?.status).toBe('succeeded');
   await expect(page.locator('.run-status-wrap .status')).toContainText(/成功|完成|已完成|succeeded/, { timeout: 30_000 });
   expect(errors).toEqual([]);
 });
@@ -202,7 +212,7 @@ test('approvals queue: approve a waiting run with context from the sidebar', asy
   await expect(close).toBeFocused();
   await expect(page.locator('#artifactPreview')).toContainText('Review fixture');
   const [linkBox, closeBox] = await Promise.all([newWindow.boundingBox(), close.boundingBox()]);
-  expect(linkBox.x + linkBox.width).toBeLessThanOrEqual(closeBox.x);
+  expect(linkBox!.x + linkBox!.width).toBeLessThanOrEqual(closeBox!.x);
   await newWindow.click({ trial: true });
   await page.keyboard.press('Shift+Tab');
   await expect(newWindow).toBeFocused();
@@ -225,8 +235,8 @@ test('approvals queue: approve a waiting run with context from the sidebar', asy
   ]);
   expect(response.ok()).toBe(true);
   const run = await waitRun(id, r => r.status === 'succeeded', { label: 'succeeded after queue approval' });
-  expect(run.nodes.gate.status).toBe('succeeded');
-  expect(run.nodes.finish.status).toBe('succeeded');
+  expect(run.nodes?.gate?.status).toBe('succeeded');
+  expect(run.nodes?.finish?.status).toBe('succeeded');
   expect(run.humanContext).toBe(context);
   await expect(card).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -234,7 +244,7 @@ test('approvals queue: approve a waiting run with context from the sidebar', asy
 
 test('LOOP designer: rename a node and save a new revision', async ({ page }) => {
   const wf = await createWorkflow('ui-designer', [script('first', 'echo 1'), script('second', 'echo 2')]);
-  const before = await get(`/api/workflows/${wf}`);
+  const before = await get<WorkflowDetail>(`/api/workflows/${wf}`);
   const errors = watchErrors(page);
   await page.goto(`/#/flow/${encodeURIComponent(wf)}`);
   await expect(page.locator('#canvas .flow-node')).toHaveCount(2);
@@ -245,8 +255,8 @@ test('LOOP designer: rename a node and save a new revision', async ({ page }) =>
   await name.dispatchEvent('change');
   await expect(page.locator('#canvas .flow-node[data-id="second"]')).toContainText('UI 改名节点');
   await page.locator('#saveWorkflow').click();
-  await expect.poll(async () => (await get(`/api/workflows/${wf}`)).nodes.find(n => n.id === 'second').name, { timeout: 20_000 }).toBe('UI 改名节点');
-  const after = await get(`/api/workflows/${wf}`);
+  await expect.poll(async () => (await get<WorkflowDetail>(`/api/workflows/${wf}`)).nodes.find(n => n.id === 'second')?.name, { timeout: 20_000 }).toBe('UI 改名节点');
+  const after = await get<WorkflowDetail>(`/api/workflows/${wf}`);
   expect(after.revision).toBeGreaterThan(before.revision);
   expect(errors).toEqual([]);
 });
@@ -262,8 +272,8 @@ test('LOOP designer: all nodes stay in view when the AI assistant closes', async
   await expect(nodes).toHaveCount(3);
   const paletteWidth = () => palette.evaluate(el => Math.round(el.getBoundingClientRect().width));
   const nodesFit = () => nodes.evaluateAll(items => {
-    const canvas = document.getElementById('canvas').getBoundingClientRect();
-    const drawer = document.getElementById('aiOrchestrator');
+    const canvas = document.getElementById('canvas')!.getBoundingClientRect();
+    const drawer = document.getElementById('aiOrchestrator')!;
     const right = drawer.hidden ? canvas.right : drawer.getBoundingClientRect().left;
     return items.every(node => {
       const rect = node.getBoundingClientRect();
@@ -271,7 +281,7 @@ test('LOOP designer: all nodes stay in view when the AI assistant closes', async
         rect.top >= canvas.top && rect.bottom <= canvas.bottom;
     });
   });
-  for (const reducedMotion of ['no-preference', 'reduce']) {
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await page.emulateMedia({ reducedMotion });
     await expect.poll(paletteWidth).toBe(256);
     await expect.poll(nodesFit).toBe(true);
@@ -293,22 +303,22 @@ test('LOOP designer: all nodes stay in view when the AI assistant closes', async
 
 test('LOOP designer: drag the failure outlet onto an upstream step to route rework', async ({ page }) => {
   const wf = await createWorkflow('ui-reject', [script('first', 'echo 1'), script('second', 'echo 2')]);
-  const before = await get(`/api/workflows/${wf}`);
+  const before = await get<WorkflowDetail>(`/api/workflows/${wf}`);
   const errors = watchErrors(page);
   await page.goto(`/#/flow/${encodeURIComponent(wf)}`);
   await expect(page.locator('#canvas .flow-node')).toHaveCount(2);
   const outlet = page.locator('#canvas .flow-node[data-id="second"] [data-outlet="reject"]');
-  const from = await outlet.boundingBox();
-  const to = await page.locator('#canvas .flow-node[data-id="first"]').boundingBox();
+  const from = (await outlet.boundingBox())!;
+  const to = (await page.locator('#canvas .flow-node[data-id="first"]').boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
   await page.mouse.up();
   await expect(page.locator('#edges [data-reject-from="second"]')).toHaveCount(1);
   await page.locator('#saveWorkflow').click();
-  await expect.poll(async () => (await get(`/api/workflows/${wf}`)).nodes.find(n => n.id === 'second').rejectTo, { timeout: 20_000 }).toBe('first');
-  const after = await get(`/api/workflows/${wf}`);
-  expect(after.nodes.find(n => n.id === 'second').onFailure).toBe('reject');
+  await expect.poll(async () => (await get<WorkflowDetail>(`/api/workflows/${wf}`)).nodes.find(n => n.id === 'second')?.rejectTo, { timeout: 20_000 }).toBe('first');
+  const after = await get<WorkflowDetail>(`/api/workflows/${wf}`);
+  expect(after.nodes.find(n => n.id === 'second')?.onFailure).toBe('reject');
   expect(after.edges.map(e => [e.source, e.target])).toEqual(before.edges.map(e => [e.source, e.target]));
   expect(errors).toEqual([]);
 });
@@ -323,10 +333,10 @@ test('LOOP designer: header controls keep one 32px row at narrow widths', async 
     for (const id of ['#flowHistory', '#flowSettingsToggle', '#saveWorkflow', '#publishWorkflow']) {
       const box = await page.locator(id).boundingBox();
       expect(box, `${id} at ${width}px`).not.toBeNull();
-      expect(Math.round(box.height), `${id} height at ${width}px`).toBe(32);
+      expect(Math.round(box!.height), `${id} height at ${width}px`).toBe(32);
     }
     const tops = await Promise.all(['#flowSwitch', '#saveWorkflow', '#publishWorkflow'].map(async id => {
-      const b = await page.locator(id).boundingBox();
+      const b = (await page.locator(id).boundingBox())!;
       return b.y + b.height / 2;
     }));
     expect(Math.max(...tops) - Math.min(...tops), `header row at ${width}px`).toBeLessThan(16);
@@ -342,13 +352,13 @@ test('LOOP designer: the agent drawer shows name, role and on-failure in the fir
   await page.goto(`/#/flow/${encodeURIComponent(wf)}`);
   await expect(page.locator('#canvas .flow-node')).toHaveCount(2);
   await page.locator('#canvas .flow-node[data-id="worker"]').click();
-  const body = await page.locator('#properties .fd-db').boundingBox();
+  const body = (await page.locator('#properties .fd-db').boundingBox())!;
   await expect(page.locator('#properties details[data-fold="gates"]')).not.toHaveAttribute('open', '');
   await expect(page.locator('#properties details[data-fold="adv"]')).not.toHaveAttribute('open', '');
   for (const sel of ['[data-p="name"]', '[data-p="agentId"]', '[data-fail="reject"]']) {
     const box = await page.locator(`#properties ${sel}`).boundingBox();
     expect(box, sel).not.toBeNull();
-    expect(box.y + box.height, `${sel} in the first screen`).toBeLessThanOrEqual(body.y + body.height + 1);
+    expect(box!.y + box!.height, `${sel} in the first screen`).toBeLessThanOrEqual(body.y + body.height + 1);
   }
   expect(errors).toEqual([]);
 });
@@ -364,8 +374,8 @@ test('LOOP designer: Auto layout stays clickable beside the step drawer', async 
   for (const width of [1060, 1080]) {
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(() => toolbar.evaluate(el => {
-      const canvas = el.parentElement.getBoundingClientRect();
-      const drawer = document.getElementById('properties').getBoundingClientRect();
+      const canvas = el.parentElement!.getBoundingClientRect();
+      const drawer = document.getElementById('properties')!.getBoundingClientRect();
       return Math.abs(drawer.right - canvas.right) < 1 && el.getBoundingClientRect().right <= drawer.left;
     })).toBe(true);
     await arrange.click();

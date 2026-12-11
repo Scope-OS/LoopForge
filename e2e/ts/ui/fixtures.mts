@@ -2,11 +2,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Browser, type BrowserContext, type Cookie, type Page } from '@playwright/test';
+import type { ApiUser } from '../lib/api.mjs';
 import { cfg } from '../lib/env.mjs';
 import { identityFile } from './global-setup.mjs';
 
-const identity = () => JSON.parse(fs.readFileSync(identityFile, 'utf8'));
+export interface E2EIdentity {
+  user: ApiUser;
+  projectId: string;
+}
+
+const identity = (): E2EIdentity => JSON.parse(fs.readFileSync(identityFile, 'utf8')) as E2EIdentity;
 
 // Noise that is not a product defect: aborted polling when the page navigates,
 // the avatar CDN that the test network cannot reach, the resource lines that
@@ -31,9 +37,9 @@ const IGNORED = [
 // deployed to the target environment, so the rest of the suite stays useful.
 const KNOWN = process.env.AGENTFLOW_E2E_KNOWN_ERRORS ? [new RegExp(process.env.AGENTFLOW_E2E_KNOWN_ERRORS)] : [];
 
-export function watchErrors(page, { allow = [] } = {}) {
-  const errors = [];
-  const skip = text => [...IGNORED, ...KNOWN, ...allow].some(re => re.test(text));
+export function watchErrors(page: Page, { allow = [] }: { allow?: RegExp[] } = {}): string[] {
+  const errors: string[] = [];
+  const skip = (text: string) => [...IGNORED, ...KNOWN, ...allow].some(re => re.test(text));
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !skip(m.text())) errors.push(`console: ${m.text()}`); });
   page.on('response', r => {
@@ -46,7 +52,7 @@ export function watchErrors(page, { allow = [] } = {}) {
 
 // The browser context already carries a real password session (setup-auth);
 // only pin the active project on the first page load.
-async function signIn(page, { projectId }) {
+async function signIn(page: Page, { projectId }: { projectId: string }): Promise<void> {
   await page.addInitScript(({ projectId }) => {
     if (location.protocol === 'about:') return;
     if (!sessionStorage.getItem('e2e-init')) {
@@ -62,15 +68,21 @@ async function signIn(page, { projectId }) {
 const COVERAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'test-results', 'web-coverage');
 const THIRD_PARTY = /^\/(vendor|monaco|vscode-web|extensions|native-chat|chatbot)\//;
 
-async function startCoverage(page) {
+interface KeptCoverageEntry {
+  path: string;
+  sourceLength: number | null;
+  functions: unknown;
+}
+
+async function startCoverage(page: Page): Promise<() => Promise<void>> {
   if (process.env.AGENTFLOW_E2E_JS_COVERAGE !== '1') return async () => {};
   await page.coverage.startJSCoverage({ resetOnNavigation: false });
   return async () => {
     const entries = await page.coverage.stopJSCoverage().catch(() => []);
     const origin = new URL(cfg.base).origin;
-    const kept = [];
+    const kept: KeptCoverageEntry[] = [];
     for (const e of entries) {
-      let url;
+      let url: URL;
       try { url = new URL(e.url); } catch { continue; }
       if (url.origin !== origin || !url.pathname.endsWith('.js') || THIRD_PARTY.test(url.pathname)) continue;
       kept.push({ path: url.pathname, sourceLength: e.source?.length ?? null, functions: e.functions });
@@ -81,7 +93,7 @@ async function startCoverage(page) {
   };
 }
 
-export const test = base.extend({
+export const test = base.extend<{ identity: E2EIdentity }>({
   identity: async ({}, use) => use(identity()),
   page: async ({ page, identity }, use) => {
     await signIn(page, identity);
@@ -93,7 +105,7 @@ export const test = base.extend({
 
 // openPageAs opens the app in a separate browser context signed in as another
 // user (their API token and identity); close the returned context when done.
-export async function openPageAs(browser, { token, user, projectId }) {
+export async function openPageAs(browser: Browser, { token, user, projectId }: { token: string; user: ApiUser; projectId: string }): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     baseURL: cfg.base,
     extraHTTPHeaders: { Authorization: `Bearer ${token}` },
@@ -116,7 +128,7 @@ export async function openPageAs(browser, { token, user, projectId }) {
   return { context, page };
 }
 
-export async function openView(page, view) {
+export async function openView(page: Page, view: string): Promise<void> {
   await page.goto(`/#/${view}`);
   await page.waitForLoadState('networkidle');
 }

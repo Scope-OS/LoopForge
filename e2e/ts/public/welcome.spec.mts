@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type FrameLocator} from '@playwright/test';
 import {signInUnconfigured, appReady, switchProject, chat, openHome, openExecutorSetup, fitsFrame} from './helpers.mjs';
 
 // Default journeys use an account with no model key, joined to the welcome
@@ -7,7 +7,7 @@ import {signInUnconfigured, appReady, switchProject, chat, openHome, openExecuto
 // Do not record the authentication request or settings form in trace artifacts.
 test.use({trace:'off',screenshot:'off'});
 
-function loopStarter(frame){
+function loopStarter(frame: FrameLocator){
   return frame.locator('[data-starter="sop"]').or(frame.locator('.home-starter').filter({hasText:'选用 LOOP 与角色'}));
 }
 
@@ -18,7 +18,7 @@ for(const variant of [
   {name:'small-mobile',width:320,height:700,lang:'zh',theme:'light'},
 ]){
   test(`home explains the missing key, offers starters and keeps the composer reachable: ${variant.name}`,async({page},info)=>{
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const errors: string[]=[];page.on('pageerror',e=>errors.push(e.message));
     await page.setViewportSize({width:variant.width,height:variant.height});
     await page.addInitScript(({lang,theme})=>{
       localStorage.setItem('loopforge.lang',lang);
@@ -149,28 +149,28 @@ for(const variant of [
       localStorage.setItem('loopforge.lang',lang);localStorage.setItem('agentflow.theme.v3',theme);
     },variant);
     await signInUnconfigured(page);
-    const identity=(await page.request.get('/api/auth/current').then(r=>r.json())).user;
+    const identity=(await page.request.get('/api/auth/current').then(r=>r.json()) as { user: { id: number } }).user;
     // Projects have no delete endpoint. Reuse one dedicated acceptance fixture;
     // every repository created below is removed and its settings are restored.
     const projectId='e2e-onboarding';
     let original=await page.request.get(`/api/projects/${projectId}`);
-    let project;
+    let project: { ownerId: number; defaultRepositoryId?: string };
     if(original.status()===404){
       const created=await page.request.post('/api/projects',{data:{id:projectId,key:'GUIDE',name:'E2E onboarding',ownerId:identity.id}});
-      expect(created.ok()).toBe(true);project=await created.json();
-    }else{expect(original.ok()).toBe(true);project=await original.json()}
+      expect(created.ok()).toBe(true);project=await created.json() as { ownerId: number; defaultRepositoryId?: string };
+    }else{expect(original.ok()).toBe(true);project=await original.json() as { ownerId: number; defaultRepositoryId?: string }}
     expect(project.ownerId).toBe(identity.id);
     let repositoryId='';
     try{
       await page.reload();
       await switchProject(page,projectId);
       await page.locator('.nav[data-view="issues"]').click();
-      await page.evaluate(()=>openRepositoryModal());
+      await page.evaluate(()=>(window as unknown as { openRepositoryModal: () => void }).openRepositoryModal());
       const modal=page.locator('#repositoryModal');
       await expect(modal).toHaveClass(/open/);
       const checkbox=modal.locator('[name="makeDefault"]');
       const label=modal.locator('label.toggle-row span');
-      const cb=await checkbox.boundingBox(),text=await label.boundingBox();
+      const cb=(await checkbox.boundingBox())!,text=(await label.boundingBox())!;
       expect(cb.width).toBeLessThanOrEqual(20);
       expect(Math.abs(cb.y+cb.height/2-text.y-text.height/2)).toBeLessThan(3);
       expect(text.x-cb.x-cb.width).toBeLessThanOrEqual(12);
@@ -181,12 +181,12 @@ for(const variant of [
       await modal.locator('[name="repoUrl"]').fill('https://github.com/example/loopforge-e2e-fixture');
       const saved=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/repositories');
       await modal.locator('button[type="submit"]').click();
-      const response=await saved;expect(response.ok()).toBe(true);repositoryId=(await response.json()).id;
-      await expect.poll(async()=>(await page.request.get(`/api/projects/${projectId}`).then(r=>r.json())).defaultRepositoryId).toBe(repositoryId);
+      const response=await saved;expect(response.ok()).toBe(true);repositoryId=((await response.json()) as { id: string }).id;
+      await expect.poll(async()=>(await page.request.get(`/api/projects/${projectId}`).then(r=>r.json()) as { defaultRepositoryId?: string }).defaultRepositoryId).toBe(repositoryId);
       await expect(modal.locator('#repositoryCredentialHint')).toHaveAttribute('data-configured','false');
       // The token link opens credentials for any HTTPS host.
       // first-run also runs this journey against the pinned published release.
-      const hostCredentials=await page.evaluate(()=>typeof openGitHTTPCredentials==='function');
+      const hostCredentials=await page.evaluate(()=>typeof (window as unknown as { openGitHTTPCredentials?: unknown }).openGitHTTPCredentials==='function');
       await modal.locator('[data-repository-configure-token]').click();
       await expect(modal).not.toHaveClass(/open/);
       if(hostCredentials){

@@ -5,7 +5,7 @@ import { test, expect, watchErrors } from './fixtures.mjs';
 
 // Keep in sync with viewTitles() in web/app.js; a renamed or dropped view is
 // a visible product change the suite should notice.
-const TITLES = {
+const TITLES: Record<string, string> = {
   collaboration: 'AI 工作台', issues: '需求列表', aiSchedules: '定时任务', bots: '通道管理', assistant: 'AI 助手', runs: '运行记录',
   approvals: '待我确认', sops: '流程模板', flow: '流程设计', agents: '角色定义', mcp: '能力资产', rules: '能力资产', skills: '能力资产',
   knowledge: '我的知识库', sandboxes: '沙箱管理', observability: '统计', evolution: 'RSI工作台', projects: '项目配置', projectCredentials: '凭据管理',
@@ -36,8 +36,8 @@ test('legacy routes land on their replacements', async ({ page }) => {
 });
 
 test('the latest deep link wins while the platform is loading', async ({ page }) => {
-  let release;
-  const bootstrap = new Promise(resolve => { release = resolve; });
+  let release!: () => void;
+  const bootstrap = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/bootstrap', async route => {
     await bootstrap;
     await route.continue();
@@ -59,8 +59,8 @@ test('the latest deep link wins while the platform is loading', async ({ page })
 test('capability pages show their type tabs and 沙箱管理 shows none', async ({ page }) => {
   const errors = watchErrors(page);
   const visibleTabs = () => page.evaluate(() => [...document.querySelectorAll('[data-asset-type-tab]')]
-    .filter(el => el.getClientRects().length).map(el => el.dataset.assetTypeTab));
-  const cases = [
+    .filter(el => el.getClientRects().length).map(el => (el as HTMLElement).dataset.assetTypeTab));
+  const cases: Array<[string, string[], string]> = [
     ['mcp', ['mcp', 'rules', 'skills'], 'mcp'],
     ['rules', ['mcp', 'rules', 'skills'], 'rules'],
     ['skills', ['mcp', 'rules', 'skills'], 'skills'],
@@ -86,7 +86,7 @@ for (const project of projects) {
     const errors = watchErrors(page);
     await page.goto('/#/collaboration');
     await expect(page.locator('#pageTitle')).toHaveText(TITLES.collaboration);
-    const views = await page.$$eval('[data-view]', els => [...new Set(els.map(e => e.dataset.view))]);
+    const views = await page.$$eval('[data-view]', els => [...new Set(els.map(e => (e as HTMLElement).dataset.view).filter((v): v is string => !!v))]);
     expect(views.length).toBeGreaterThanOrEqual(15);
     expect(views.filter(v => RETIRED.includes(v)), 'retired modules are not offered').toEqual([]);
     expect(views.filter(v => !TITLES[v]), 'navigation entries without a known title').toEqual([]);

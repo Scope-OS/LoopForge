@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test';
 
 // Mirrors the rows renderAgents writes: two same-named roles of one LOOP and a
 // role whose name is unique.
-const row = (id, owner, name = '开发实现') => `<div class="agent-row" role="button" tabindex="0" data-agent-id="${id}">
+const row = (id: string, owner: string, name = '开发实现'): string => `<div class="agent-row" role="button" tabindex="0" data-agent-id="${id}">
   <div class="agent-row-who"><div><b>${name}</b><span class="agent-row-owner">1 个节点 · ${owner}</span><small>根据已确认的方案实现改动</small></div></div>
   <div class="agent-row-model">deepseek-v4.1-flash</div>
   <div class="agent-row-config agent-col-config"><span class="empty">未配置</span></div>
@@ -26,17 +26,17 @@ test('role list keeps the role name column and its owner LOOP at every list widt
         <div class="agent-row agent-row-head" aria-hidden="true"><div>角色</div><div>模型</div><div class="agent-col-config">配置</div><div class="agent-col-uses">引用</div><div></div></div>
         ${row('dev-ui', '后端交付 LOOP / 更新 UI')}${row('dev-api', '后端交付 LOOP / 更新 API')}${row('release', '后端交付 LOOP', '发布验收')}
       </div></main></html>`);
-    const result = await page.locator('#agentList').evaluate(list => {
-      const visible = el => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+    const result = await page.locator('#agentList').evaluate((list) => {
+      const visible = (el: Element | null): boolean => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
       const rows = [...list.querySelectorAll('.agent-row[data-agent-id]')];
-      const head = list.querySelector('.agent-row-head');
+      const head = list.querySelector('.agent-row-head')!;
       return {
-        nameWidth: Math.min(...rows.map(r => r.querySelector('.agent-row-who').getBoundingClientRect().width)),
-        headAligned: rows.every(r => Math.abs(r.querySelector('.agent-row-who').getBoundingClientRect().width - head.firstElementChild.getBoundingClientRect().width) < 1),
+        nameWidth: Math.min(...rows.map(r => r.querySelector('.agent-row-who')!.getBoundingClientRect().width)),
+        headAligned: rows.every(r => Math.abs(r.querySelector('.agent-row-who')!.getBoundingClientRect().width - head.firstElementChild!.getBoundingClientRect().width) < 1),
         ownerShown: rows.map(r => visible(r.querySelector('.agent-row-uses em')) || visible(r.querySelector('.agent-row-owner'))),
         ownerTwice: rows.some(r => visible(r.querySelector('.agent-row-uses em')) && visible(r.querySelector('.agent-row-owner'))),
         rowsFit: rows.every(r => r.scrollWidth <= r.clientWidth + 1) && list.scrollWidth <= list.clientWidth + 1,
-        whoFits: rows.every(r => { const who = r.querySelector('.agent-row-who > div').getBoundingClientRect(), box = r.getBoundingClientRect(); return who.top >= box.top && who.bottom <= box.bottom; }),
+        whoFits: rows.every(r => { const who = r.querySelector('.agent-row-who > div')!.getBoundingClientRect(), box = r.getBoundingClientRect(); return who.top >= box.top && who.bottom <= box.bottom; }),
       };
     });
     const label = `list width ${width}px`;

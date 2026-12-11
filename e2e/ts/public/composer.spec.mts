@@ -5,14 +5,14 @@ import {password as adminPassword, signInUnconfigured, appReady, switchProject, 
 test.use({trace:'off',screenshot:'off'});
 
 test('a user without model credentials can draft, configure credentials and return without losing text',async({page})=>{
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors: string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await signInUnconfigured(page);
-  const current=await page.request.get('/api/auth/current').then(r=>r.json());
+  const current=await page.request.get('/api/auth/current').then(r=>r.json()) as { user: { id: number } };
   const path=`/api/users/${current.user.id}/credentials`;
   // This is an inert value for a UI state transition. No model request is sent.
   const marker='e2e-placeholder-credential-not-for-model-use';
   const draft='保留这份尚未发送的需求草稿';
-  let clearCredential;
+  let clearCredential: Record<string, unknown> | undefined;
   try {
     let input=await openHome(page);
     await input.fill(draft);
@@ -37,8 +37,8 @@ test('a user without model credentials can draft, configure credentials and retu
       await expect(wizard.locator('[data-wizard-done]')).toBeVisible({timeout:20_000});
       await wizard.locator('[data-wizard-done]').click();
     }
-    const users=await page.request.get('/api/users').then(r=>r.json());
-    const saved=users.find(u=>u.id===current.user.id);
+    const users=await page.request.get('/api/users').then(r=>r.json()) as Array<{ id: number; agentCliCredentials?: { zcode?: { apiKeyConfigured?: boolean } }; codeBuddyApiKeyConfigured?: boolean }>;
+    const saved=users.find(u=>u.id===current.user.id)!;
     expect(chooser?saved.agentCliCredentials?.zcode?.apiKeyConfigured:saved.codeBuddyApiKeyConfigured).toBe(true);
     expect(JSON.stringify(saved)).not.toContain(marker);
     input=await openHome(page);
@@ -56,7 +56,7 @@ test('a user without model credentials can draft, configure credentials and retu
 test('the configured home composer sends a real model reply and reloads its saved conversation',async({page})=>{
   test.skip(process.env.AGENTFLOW_E2E_MODEL!=='1','Real model calls require AGENTFLOW_E2E_MODEL=1');
   test.setTimeout(300_000);
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors: string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('/login.html');
   await page.locator('[name="login"]').fill(process.env.LOOPFORGE_TEST_USER||'admin');
   await page.locator('[name="password"]').fill(adminPassword());
@@ -81,7 +81,8 @@ test('the configured home composer sends a real model reply and reloads its save
     },{timeout:30_000}).toBe('completed');
     const saved=await page.request.get(`/api/assistant/sessions/${sessionId()}`);
     expect(saved.ok()).toBe(true);
-    expect((await saved.json()).messages.some(m=>m.role==='assistant'&&m.content.includes(marker))).toBe(true);
+    const savedData=await saved.json() as { messages: Array<{ role: string; content: string }> };
+    expect(savedData.messages.some(m=>m.role==='assistant'&&m.content.includes(marker))).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     if(sessionId())await page.request.delete(`/api/assistant/sessions/${sessionId()}`);

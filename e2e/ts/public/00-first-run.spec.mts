@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 import {password, appReady, chat, composer, openHome, openExecutorSetup} from './helpers.mjs';
 
@@ -14,7 +14,7 @@ const admin=process.env.LOOPFORGE_TEST_USER||'admin';
 const member=process.env.LOOPFORGE_UNCONFIGURED_USER||'first-run-member';
 const memberPassword=()=>process.env.LOOPFORGE_UNCONFIGURED_PASSWORD||(process.env.LOOPFORGE_UNCONFIGURED_PASSWORD_FILE?fs.readFileSync(process.env.LOOPFORGE_UNCONFIGURED_PASSWORD_FILE,'utf8').trim():'first-run-member-password');
 
-async function createAccount(page,login,secret){
+async function createAccount(page: Page, login: string, secret: string){
   await page.locator('[name="login"]').fill(login);
   await page.locator('[name="password"]').fill(secret);
   await page.locator('[name="confirm"]').fill(secret);
@@ -23,7 +23,7 @@ async function createAccount(page,login,secret){
 }
 
 test('the first visitor creates the administrator from the browser',async({page,request},info)=>{
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors: string[]=[];page.on('pageerror',e=>errors.push(e.message));
   expect(await request.get('/api/auth/setup').then(r=>r.json())).toEqual({needsSetup:true,signupEnabled:true});
   await page.goto('/');
   await expect(page).toHaveURL(/login\.html/);
@@ -37,7 +37,7 @@ test('the first visitor creates the administrator from the browser',async({page,
   await expect(page.locator('#loginError')).toHaveText('Passwords do not match');
   await createAccount(page,admin,password());
   await page.screenshot({path:info.outputPath('first-run-home.png')});
-  const current=await page.request.get('/api/auth/current').then(r=>r.json());
+  const current=await page.request.get('/api/auth/current').then(r=>r.json()) as { user: { id: number; loginName: string } };
   expect(current.user.loginName).toBe(admin);
   expect(await page.request.get('/api/platform/admins').then(r=>r.status())).toBe(200);
   expect((await request.get('/api/auth/setup').then(r=>r.json())).needsSetup).toBe(false);
@@ -45,7 +45,7 @@ test('the first visitor creates the administrator from the browser',async({page,
 });
 
 test('the home page guides a new account and explains the missing model key',async({page})=>{
-  const errors=[],failed=[];
+  const errors: string[]=[],failed: string[]=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('response',r=>{if(r.status()>=500)failed.push(r.status()+' '+r.url())});
   await page.goto('/login.html');
@@ -71,10 +71,10 @@ test('a teammate signs up without administrator rights',async({page,request})=>{
   await expect(page.locator('#loginSwitch')).toBeVisible();
   await page.locator('#switchMode').click();
   await createAccount(page,member,memberPassword());
-  const current=await page.request.get('/api/auth/current').then(r=>r.json());
+  const current=await page.request.get('/api/auth/current').then(r=>r.json()) as { user: { id: number; loginName: string } };
   expect(current.user.loginName).toBe(member);
   expect(await page.request.get('/api/platform/admins').then(r=>r.status())).toBe(403);
-  const welcome=await page.request.get('/api/projects/welcome').then(r=>r.json());
+  const welcome=await page.request.get('/api/projects/welcome').then(r=>r.json()) as { members: Array<{ userId: number }> };
   expect(welcome.members.some(m=>m.userId===current.user.id)).toBe(true);
   await openHome(page);
   await expect(chat(page).locator('.credential-notice')).toBeVisible();

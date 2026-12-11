@@ -1,15 +1,15 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type FrameLocator,type Locator,type Page} from '@playwright/test';
 import {signInUnconfigured, switchProject, chat, openHome, fitsFrame, openSettingsPage} from './helpers.mjs';
 
 test.use({trace:'off',screenshot:'off'});
 
 // The published image labels the picker 执行器. The source build labels it CLI.
-const executorButton = (frame) => frame.getByRole('button', { name: /^(执行器|CLI)$/ });
+const executorButton = (frame: FrameLocator) => frame.getByRole('button', { name: /^(执行器|CLI)$/ });
 const testKey='e2e-inert-executor-key-for-menu-tests';
-const putCredentials=async(page,path,data)=>expect((await page.request.put(path,{data})).ok()).toBe(true);
+const putCredentials=async(page: Page,path: string,data: Record<string, unknown>)=>expect((await page.request.put(path,{data})).ok()).toBe(true);
 
-async function emptyCredentialsPath(page){
-  const {user}=await page.request.get('/api/auth/current').then(r=>r.json());
+async function emptyCredentialsPath(page: Page){
+  const {user}=await page.request.get('/api/auth/current').then(r=>r.json()) as { user: { id: number; codeBuddyApiKeyConfigured?: boolean; codexApiKeyConfigured?: boolean; claudeCodeApiKeyConfigured?: boolean } };
   expect(!!user.codeBuddyApiKeyConfigured).toBe(false);
   expect(!!user.codexApiKeyConfigured).toBe(false);
   expect(!!user.claudeCodeApiKeyConfigured).toBe(false);
@@ -18,7 +18,7 @@ async function emptyCredentialsPath(page){
 
 for(const viewport of [{width:1280,height:400},{width:390,height:600}]){
   test(`the executor and model menus stay usable at ${viewport.width}x${viewport.height}`,async({page})=>{
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const errors: string[]=[];page.on('pageerror',e=>errors.push(e.message));
     // appReady may reload a stalled first load; only the document under test counts.
     page.on('request',r=>{if(r.isNavigationRequest()&&r.frame()===page.mainFrame())errors.length=0});
     await page.setViewportSize(viewport);
@@ -29,7 +29,7 @@ for(const viewport of [{width:1280,height:400},{width:390,height:600}]){
       await page.reload();await openHome(page);
       const frame=chat(page);
       const cli=executorButton(frame),cliMenu=frame.locator('.permission-menu[role="menu"]');
-      const fits=async menu=>{
+      const fits=async(menu: Locator)=>{
         await expect(menu).toBeVisible();
         await expect.poll(()=>fitsFrame(menu)).toBe(true);
       };
@@ -92,12 +92,12 @@ test('executor selection has independent models, credentials and a persistent ch
     await putCredentials(page,path,{codeBuddyApiKey:testKey,codeBuddyInternetEnvironment:'',claudeCodeApiKey:testKey});
     await page.reload();
     const input=await openHome(page);
-    const choose=async label=>{
+    const choose=async(label: string)=>{
       await executor.click();
       await options.filter({hasText:label}).click();
       await expect(executor).toContainText(label);
     };
-    const {engines}=await page.request.get('/api/assistant/models').then(r=>r.json());
+    const {engines}=await page.request.get('/api/assistant/models').then(r=>r.json()) as { engines: Array<{ id: string; serverMissing?: boolean }> };
     for(const [id,label] of [['codex','Codex'],['claude-code','Claude Code'],['codebuddy','CodeBuddy']]){
       await choose(label);
       await expect(input).toHaveValue(draft);
@@ -117,9 +117,9 @@ test('executor selection has independent models, credentials and a persistent ch
 
 test('LOOP readiness checks each role executor rather than always requiring CodeBuddy',async({page})=>{
   await signInUnconfigured(page);
-  const {user}=await page.request.get('/api/auth/current').then(r=>r.json());
+  const {user}=await page.request.get('/api/auth/current').then(r=>r.json()) as { user: { id: number; codexApiKeyConfigured?: boolean } };
   expect(!!user.codexApiKeyConfigured).toBe(false);
-  const projectId='e2e-executors',suffix=Date.now().toString(36),ids=[];
+  const projectId='e2e-executors',suffix=Date.now().toString(36),ids: string[]=[];
   const project=await page.request.get('/api/projects/'+projectId);
   if(project.status()===404)expect((await page.request.post('/api/projects',{data:{id:projectId,key:'E2EX',name:'E2E executor setup',ownerId:user.id}})).ok()).toBe(true);
   else expect((await project.json()).ownerId).toBe(user.id);
@@ -131,7 +131,7 @@ test('LOOP readiness checks each role executor rather than always requiring Code
     }
     await page.reload();await switchProject(page,projectId);
     await openSettingsPage(page,'sops');
-    const expectRows=async configured=>{
+    const expectRows=async(configured: boolean)=>{
       for(const [i,label] of ['CodeBuddy','Codex','Claude Code'].entries()){
         const chips=page.locator(`[data-sop="${ids[i]}"] .sop-requirements .sop-badge`);
         const row=chips.filter({hasText:new RegExp(`(^|\\s)${label} API Key`)});

@@ -11,7 +11,7 @@ test('execution metrics fit the content area at 1040px and smaller widths', asyn
   // schedule-executions.js renders its labels through the page's lfT i18n
   // helper (index.html loads it ahead of the app scripts). Stub it with the
   // default Chinese text, like the harness stubs in the groups layout test.
-  const context = vm.createContext({ lfT: zh => zh });
+  const context = vm.createContext({ lfT: (zh: string) => zh });
   vm.runInContext(template, context, { filename: 'schedule-executions.js' });
   const css = await readFile(new URL('../../web/sync.css', import.meta.url), 'utf8');
   const browser = await chromium.launch({ headless: true });
@@ -36,9 +36,9 @@ test('execution metrics fit the content area at 1040px and smaller widths', asyn
       ${css}
     </style><main id="aiSchedulesView"><section class="sched-exec-card"><div class="sched-exec-overview-main"><h3 class="sched-exec-card-title">执行概览 <span class="muted">最近 7 天</span></h3><div class="sched-exec-metrics">${metrics}</div></div></section></main>`);
     const geometry = await page.evaluate(() => {
-      const grid = document.querySelector('.sched-exec-metrics');
+      const grid = document.querySelector('.sched-exec-metrics')!;
       const cards = [...grid.querySelectorAll('.sched-exec-metric')];
-      const result = { columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, overflow: [] };
+      const result: { columns: number; overflow: Array<string | null> } = { columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, overflow: [] };
       for (const card of cards) {
         const bounds = card.getBoundingClientRect();
         for (const child of card.querySelectorAll('.sched-exec-metric-body, .sched-exec-metric-body > *')) {

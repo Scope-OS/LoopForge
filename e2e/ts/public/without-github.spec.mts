@@ -1,34 +1,48 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 import {signInUnconfigured, switchProject, openSettingsPage} from './helpers.mjs';
+
+interface PublicUser {
+  id: number;
+  gitHubCredentialConfigured?: boolean;
+  codeBuddyApiKeyConfigured?: boolean;
+  codeBuddyInternetEnvironment?: string;
+}
+interface WithoutGithubRun {
+  id: string;
+  status: string;
+  repositories?: unknown[];
+  nodes: Record<string, { status: string }>;
+  artifacts: Array<{ id: string; name: string }>;
+}
 
 // Acceptance uses a dedicated account without Git credentials. The optional
 // model case reads a protected local key file; never capture request bodies.
 test.use({trace:'off',screenshot:'off'});
 
-async function setup(page){
+async function setup(page: Page){
   await signInUnconfigured(page);
-  const identity=(await page.request.get('/api/auth/current').then(r=>r.json())).user;
-  const users=await page.request.get('/api/users').then(r=>r.json());
-  const user=users.find(u=>u.id===identity.id);
+  const identity=(await page.request.get('/api/auth/current').then(r=>r.json()) as { user: PublicUser }).user;
+  const users=await page.request.get('/api/users').then(r=>r.json()) as PublicUser[];
+  const user=users.find(u=>u.id===identity.id)!;
   expect(!!user.gitHubCredentialConfigured).toBe(false);
   expect(!!user.codeBuddyApiKeyConfigured).toBe(false);
   const projectId='e2e-onboarding';
   let response=await page.request.get(`/api/projects/${projectId}`);
   if(response.status()===404)response=await page.request.post('/api/projects',{data:{id:projectId,key:'GUIDE',name:'E2E onboarding',ownerId:user.id}});
   expect(response.ok()).toBe(true);
-  const project=await response.json();expect(project.ownerId).toBe(user.id);
+  const project=await response.json() as { ownerId: number; defaultRepositoryId?: string };expect(project.ownerId).toBe(user.id);
   expect(project.defaultRepositoryId||'').toBe('');
-  const repositories=await page.request.get('/api/repositories').then(r=>r.json());
+  const repositories=await page.request.get('/api/repositories').then(r=>r.json()) as Array<{ projectId: string }>;
   expect(repositories.filter(r=>r.projectId===projectId)).toEqual([]);
   return {projectId,user};
 }
 
-async function readRun(page,id){
+async function readRun(page: Page, id: string): Promise<WithoutGithubRun>{
   const response=await page.request.get(`/api/runs/${id}`);expect(response.ok()).toBe(true);
-  return response.json();
+  return response.json() as Promise<WithoutGithubRun>;
 }
-async function removeRun(page,id){
+async function removeRun(page: Page, id: string){
   if(!id)return;
   const run=await readRun(page,id);
   if(!['succeeded','failed','cancelled','rejected'].includes(run.status)){
@@ -100,7 +114,7 @@ test('a real Agent generates a document with a model key and no GitHub repositor
   const suffix=Date.now().toString(36),agentId=`e2e-no-git-writer-${suffix}`,workflowId=`e2e-no-git-document-${suffix}`,marker=`NO-GITHUB-${suffix}`;
   let runId='',agentSaved=false,workflowSaved=false;
   try{
-    const saved=await page.request.put(credentialPath,{data:{codeBuddyApiKey:fs.readFileSync(process.env.LOOPFORGE_MODEL_KEY_FILE,'utf8').trim(),codeBuddyInternetEnvironment:process.env.LOOPFORGE_MODEL_KEY_ENVIRONMENT||''}});
+    const saved=await page.request.put(credentialPath,{data:{codeBuddyApiKey:fs.readFileSync(process.env.LOOPFORGE_MODEL_KEY_FILE!,'utf8').trim(),codeBuddyInternetEnvironment:process.env.LOOPFORGE_MODEL_KEY_ENVIRONMENT||''}});
     expect(saved.ok()).toBe(true);
     const agent=await page.request.put('/api/agents',{data:{id:agentId,name:'E2E document writer without GitHub',projectId,executorId:'codebuddy',model:process.env.AGENTFLOW_E2E_MODEL_ID||process.env.LOOPFORGE_TEST_MODEL||'default',prompt:`Write report.md in the current workspace with a short three-item to-do plan and the literal marker ${marker}. Do not use Git, access the network, install dependencies or modify other files. Reply when done.`}});
     expect(agent.ok()).toBe(true);agentSaved=true;
@@ -115,11 +129,11 @@ test('a real Agent generates a document with a model key and no GitHub repositor
     await expect.poll(async()=>(await readRun(page,runId)).status,{timeout:240_000,intervals:[1000,2000,5000]}).toMatch(/^(succeeded|failed|cancelled)$/);
     const run=await readRun(page,runId);expect(run.status).toBe('succeeded');expect(run.repositories||[]).toEqual([]);
     expect(run.nodes.write.status).toBe('succeeded');expect(run.nodes.verify.status).toBe('succeeded');
-    const artifact=run.artifacts.find(a=>a.name==='report');expect(artifact).toBeTruthy();
+    const artifact=run.artifacts.find(a=>a.name==='report')!;expect(artifact).toBeTruthy();
     const content=await page.request.get(`/api/runs/${runId}/artifacts/${encodeURIComponent(artifact.id)}`);
     expect(content.ok()).toBe(true);expect(await content.text()).toContain(marker);
-    const currentUsers=await page.request.get('/api/users').then(r=>r.json());
-    expect(!!currentUsers.find(u=>u.id===user.id).gitHubCredentialConfigured).toBe(false);
+    const currentUsers=await page.request.get('/api/users').then(r=>r.json()) as PublicUser[];
+    expect(!!currentUsers.find(u=>u.id===user.id)!.gitHubCredentialConfigured).toBe(false);
   }finally{
     try{
       await removeRun(page,runId);
