@@ -1,5 +1,17 @@
 {
   "entries": {
+    "AGENTS.md": {
+      "source_blob": "acf0e3fc889a6949d239a2ef4b752d438d170b57",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
+    },
+    "CODE_OF_CONDUCT.md": {
+      "source_blob": "06544c89171013c39e50f9776bd0e9d4f7a914f9",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
+    },
+    "e2e/README.md": {
+      "source_blob": "cec4972313d55c6b6325853a19dfa33730232dbb",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
+    },
     "i18n/ROLES.md": {
       "depends_on": {
         "local/skills/devflow/agents/devflow-architect.md": "86378257379d09b6bb19cf85e41c83c6d84719c3",
@@ -17,6 +29,14 @@
         "local/skills/devflow/templates/manifest.json": "5b197f8724589533b56ba5672060fce15b166e48"
       },
       "source_commit": "334c248a03a5b97b594fa8f055dc05693798b3cf"
+    },
+    "local/README.md": {
+      "source_blob": "10a061ebe3106616c9e3a4c32e2a078722360d62",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
+    },
+    "local/dsh-plugin/README.md": {
+      "source_blob": "0896e108179bba222559daf33fc992183a214f55",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
     },
     "local/skills/devflow/agents/devflow-architect.md": {
       "source_blob": "86378257379d09b6bb19cf85e41c83c6d84719c3",
@@ -221,6 +241,22 @@
     "local/skills/devflow/templates/workflow-summary.md": {
       "source_blob": "514c27673b72d6f185ace6c39a109f7d276cab92",
       "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
+    },
+    "scripts/im-sdk-probe/README.md": {
+      "source_blob": "c61017bcc301819c2b9d671680ea6a971275e110",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
+    },
+    "skills/report-workflow-usage/SKILL.md": {
+      "source_blob": "00bf7cd7acd894dad635d6a00ed2033f95cebff6",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
+    },
+    "skills/report-workflow-usage/references/contract.md": {
+      "source_blob": "ba99ada95a03b5f90dc664cfa7ae03e19984da00",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
+    },
+    "skills/report-workflow-usage/references/workflow-integration.md": {
+      "source_blob": "cbd7f62eec94eab91fef8c86011461aca88daf59",
+      "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
     }
   },
   "version": 1
