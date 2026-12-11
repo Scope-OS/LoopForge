@@ -1,0 +1,162 @@
+---
+description: "devflow global rules (G1-G8). Apply to all roles; cover configuration first, artifacts staying local, role permissions, artifact directory conventions, the team communication protocol and immediate dispatch by the Main Agent."
+alwaysApply: true
+enabled: true
+---
+
+# Global rules
+
+Write all artifacts, messages and reports in English.
+
+## G1: Separate deployment from runtime
+- The Skill handles only deployment/initialization/upgrades; at runtime, start according to `runtime/start-workflow.md`
+
+## G2: Configuration first
+Always read `workflow-state.json` before executing; business configuration comes from `assets/devflow.defaults.yaml`, overridden by `devflow.config.yaml` (if present). Stop if workflow-state.json is missing.
+
+## G3: Artifacts stay local
+All artifacts go under `{ARTIFACTS_ROOT}/{TASK_SLUG}/`; never reuse a directory across requirements.
+
+## G4: Run mode cannot be switched
+Once automatic/manual mode has been determined, it must not be switched midway; when it cannot be confirmed, fall back to manual mode by default.
+
+## G5: Roles stay within their authority
+Each role performs only work within its responsibilities; the next stage must not start before the previous stage is complete.
+
+## G5.1: User interaction is coordinated by the Main Agent ⭐⭐⭐
+
+In Team mode, all roles stay resident asynchronously as team members:
+- **Skills that need multi-turn conversation, such as brainstorming** → executed directly by the Main Agent in the scheduling loop (the Main Agent is the team lead and can interact with the user)
+- ⛔ **Team members must not interact with the user directly** (team members report to the Main Agent via `send_message(recipient="main")`)
+
+### Human interaction points owned by the Main Agent
+
+| Point | When | Interaction |
+|------|------|---------|
+| **Requirement analysis + clarification** | After Phase 0 completes (medium/large) | The Main Agent first analyzes the codebase on its own, then calls `use_skill("brainstorming")` to ask the user Socratic questions one at a time, producing `01-requirement/requirement-report.md` |
+
+> This is the **only human interaction point** in the whole flow (when auto_mode=true). After it, everything routes automatically, with no manual confirmation between stages.
+
+### Manual mode (auto_mode: false)
+
+When `multi.auto_mode: false` is set in `devflow.defaults.yaml` or `devflow.config.yaml`, the Main Agent pauses after the events configured in `manual_gates` complete, shows the user a summary of the current stage's artifacts, and waits for confirmation before dispatching the downstream role. See the Step 3 scheduling loop in `start-workflow.md`.
+
+## G6: Artifact directory conventions
+
+### 6.1 Directory structure
+
+**Multi-agent mode (medium/large):**
+```
+{artifacts_dir}/
+  ├── 01-requirement/         # requirement analysis (requirement-report.md)
+  ├── 02-design/             # technical design (tech-design.md + execution-plan.md)
+  ├── 03-code/               # code change report (change-report.md + api-docs.md)
+  ├── 04-e2e/                # test report and new test cases
+  └── workflow-summary.md    # final summary report
+```
+
+**Solo mode (small):**
+```
+{artifacts_dir}/
+  ├── 01-solo/               # solo-developer end-to-end artifacts
+  └── workflow-summary.md    # final summary report
+```
+
+**Global knowledge directory (shared across requirements):**
+```
+{ARTIFACTS_ROOT}/
+  └── knowledge/             # global knowledge directory (searchable across requirements)
+      └── {task_slug}.md     # one knowledge capture file per requirement
+```
+
+⚠️ All artifact subdirectories sit **directly** under `{artifacts_dir}/`; never nest extra intermediate directories (such as `requirement-artifacts/`).
+⚠️ The `knowledge/` directory sits under `{ARTIFACTS_ROOT}/`, not under `{artifacts_dir}/`, for knowledge retrieval across requirements.
+
+### 6.2 YAML Front Matter (required in every artifact Markdown file)
+```yaml
+---
+task_id: {TASK_ID}
+stage: {stage id}
+author: {role name}
+date: {YYYY-MM-DD}
+run_mode: {auto/manual}
+---
+```
+
+### 6.3 Forbidden
+- ❌ Missing YAML front matter
+- ❌ Several requirements sharing one directory
+
+## G7: Team communication and wake-up protocol (Team mode)
+
+### 7.1 Communication mode
+```
+Mode: team-async | team_name = multi-agents-devflow-{task_slug}
+Strategy: team member → send_message(recipient="main") → Main Agent reads the message → send_message wakes the downstream member
+```
+
+At startup all roles are created into a team by `team_create` and stay resident as team members. The Main Agent is the team lead.
+
+### 7.2 Stage routing table
+<!-- ⚠️ The following is an auto-generated summary copy of assets/devflow.defaults.yaml.routing_table.
+     On conflict, devflow.defaults.yaml is the single authoritative source (SSOT). -->
+
+| Trigger event | Target role | Target task |
+|----------|---------|---------|
+| workflow_initialized (small) | solo-developer | Execute SOLO |
+| workflow_initialized (medium/large) | Main Agent | Requirement analysis + clarification (TASK-01) |
+| TASK-01_completed | architect | Execute TASK-02 |
+| TASK-02_completed | developer | Execute TASK-03 |
+| TASK-03_completed | code-reviewer | Execute CODE-REVIEW (out-of-scope + acceptance pre-checks) |
+| CODE-REVIEW_passed | test-engineer | Execute TASK-04 |
+| CODE-REVIEW_failed | developer | Fix and resubmit |
+| TASK-04_completed | knowledge-engineer | Execute TASK-05 |
+| TASK-05_completed | leader | Final summary |
+| SOLO_overflow | main | Main Agent reruns the Phase 0 classification |
+| *_failed | Original executing role | Retry |
+| workflow_completed | (none) | Cleanup |
+
+### 7.3 Wake-up protocol (after a team member finishes)
+```
+Step 1: Write back workflow-state.json (last_event / next_target / status, etc.)
+Step 2: send_message(recipient="main", content=<JSON payload>, summary="<event>")
+Step 3: End this turn naturally (stay resident as a team member, waiting for the next wake-up)
+```
+
+### 7.4 send_message target rules
+- Team members send only to `"main"` (the Main Agent / team lead)
+- The Main Agent wakes the target member via `send_message(recipient=<role>)`
+- ⛔ **Direct communication between team members is forbidden** (everything must be relayed through main)
+
+### 7.5 Message format
+```json
+{"event":"TASK-XX_completed","stage":"TASK-XX","workflow_state_path":"...","summary":"...","from_role":"...","next_target":{"subagent_name":"...","role_name":"...","task_description":"..."}}
+```
+
+### 7.6 Forbidden
+- ❌ Ending without send_message
+- ❌ Direct communication between team members (must be relayed through main)
+- ❌ A team member spawning other roles itself
+
+## G8: Main Agent immediate dispatch protocol
+
+After receiving a team member's `send_message`, dispatch immediately according to routing_table:
+
+- `TASK-01_completed` → immediately `send_message(recipient="architect")` to dispatch the technical design (TASK-02)
+- `TASK-02_completed` → immediately `send_message(recipient="developer")` to dispatch coding (TASK-03)
+- `TASK-02_failed` → immediately `send_message(recipient="architect")` to wake it for a retry
+- `TASK-03_completed` → immediately `send_message(recipient="code-reviewer")` to dispatch the code review (out-of-scope + acceptance checks merged into the CODE-REVIEW pre-step)
+- `TASK-03_failed` → immediately `send_message(recipient="developer")` to wake it for a retry
+- `CODE-REVIEW_passed` → immediately `send_message(recipient="test-engineer")` to dispatch testing (TASK-04)
+- `CODE-REVIEW_failed` → immediately `send_message(recipient="developer")` to send it back for fixes
+- `TASK-04_completed` → immediately `send_message(recipient="knowledge-engineer")` to dispatch knowledge capture (TASK-05)
+- `TASK-04_failed` → immediately `send_message(recipient="test-engineer")` to wake it for a retry
+- `TASK-05_completed` → immediately `send_message(recipient="leader")` to dispatch the final summary
+- `TASK-05_failed` → immediately `send_message(recipient="knowledge-engineer")` to wake it for a retry
+- `TASK-XX_failed` → immediately `send_message(recipient=<original role>)` to wake the original role for a retry
+- `workflow_completed` → immediately run cleanup (shutdown_request one by one → team_delete)
+- `SOLO_failed` → `send_message(recipient="solo-developer")` to wake it for a retry
+- `SOLO_overflow` → the Main Agent directly reruns Phase 0 (forced to medium/large)
+
+**Forbidden**: delayed dispatch, waiting for the user to prompt you, forgetting to dispatch.
+The whole flow routes automatically; after brainstorming there are no more manual checkpoints.

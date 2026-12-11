@@ -1,0 +1,153 @@
+# === multi-agents-devflow default configuration ===
+# Users can partially override it in .codebuddy/devflow.config.yaml
+
+artifacts:
+  root_dir: "{project_root}/artifacts"
+
+e2e:
+  search_dirs:
+    - "e2e"
+    - "tests/e2e"
+    - "test/e2e"
+    - "__tests__/e2e"
+    - "tests/integration"
+
+# Run mode
+solo:
+  auto_mode: true          # The Solo path defaults to auto mode (skips manual checkpoints)
+multi:
+  auto_mode: true          # The multi-agent path defaults to auto mode (fully automatic after brainstorming)
+  # Token optimization (option 2): after requirement clarification, compact the Main Agent context,
+  # dropping the code-explorer research summary + brainstorming conversation history (the artifact is already saved as requirement-report.md),
+  # so the dispatch loop starts from a lightweight context instead of replaying one heavy context across 6+ dispatches.
+  compact_after_brainstorming: true
+
+# Manual-mode gates (only effective when auto_mode: false)
+# Configures which events pause after completion and wait for user confirmation before continuing
+# Users can override this in devflow.config.yaml
+manual_gates:
+  - TASK-02_completed      # confirm after the technical design is done
+  - CODE-REVIEW_passed     # confirm after the code review passes
+  - TASK-04_completed      # confirm after testing is done
+
+# Knowledge capture
+knowledge:
+  # Global knowledge directory (searchable across requirements)
+  global_dir: "{project_root}/artifacts/knowledge"
+  # Output goes directly to {global_dir}/{task_slug}.md
+
+# runtime_mode — the runtime mode; determines how the Main Agent dispatches sub-agents
+#   Fixed value: ide — team-async mode, team_create + send_message, asynchronous and resident
+#   All roles stay resident as team members and communicate via send_message
+#   Immutable for the whole flow once written to workflow-state.json
+runtime_mode: ide
+
+# Parallelism limit (the number of sub-developers dispatched at once does not exceed this value)
+max_parallel_sub_developers: 6
+
+# Routing Table (SSOT, the single authoritative source; hard-coded constants that devflow.config.yaml cannot override)
+# Other documents (global.mdc §7.2 / leader.md §review routing table / start-workflow.md §stage mapping)
+# are all summary references to this table; on conflict, this table wins.
+#
+# Routing mode: stage completes → route directly to the next stage (no leader gate review)
+# leader only does the final summary at the end of the medium/large flow; small is summarized by solo-developer itself
+# Phase 0 is performed directly by the Main Agent
+routing_table:
+  workflow_initialized_small: solo-developer
+  workflow_initialized_other: main               # Main Agent performs requirement analysis + clarification (TASK-01)
+  # TASK-01 path (requirement analysis + clarification)
+  TASK-01_completed: architect                   # requirement analysis done → route directly to architect for TASK-02
+  # SOLO path (the final summary is done by solo-developer itself, which then sends workflow_completed directly)
+  SOLO_failed: solo-developer
+  SOLO_overflow: main                            # escalation fallback → Main Agent reruns the Phase 0 classification
+  # Multi path: stage completes → route directly to the next stage's executing role
+  TASK-02_completed: developer                   # design done → route directly to developer for TASK-03
+  TASK-02_failed: architect                      # architect's own failure → retry
+  TASK-03_completed: code-reviewer               # coding done → route directly to code-reviewer (out-of-scope + acceptance checks merged into the CODE-REVIEW pre-step)
+  TASK-03_failed: developer                      # developer's own failure → retry
+  CODE-REVIEW_passed: test-engineer              # code review passed → route directly to test-engineer for TASK-04
+  CODE-REVIEW_failed: developer                  # code-reviewer sends back → developer fixes
+  TASK-04_completed: knowledge-engineer          # testing done → route directly to knowledge-engineer for TASK-05
+  TASK-04_failed: test-engineer                  # test-engineer's own failure → retry
+  TASK-05_completed: leader                      # knowledge capture done → leader generates the final summary (no review)
+  TASK-05_failed: knowledge-engineer             # knowledge-engineer's own failure → retry
+  workflow_completed: main
+
+# ===== Auto-Dispatch Hook configuration =====
+# A PreToolUse hook intercepts members' send_message; if the event is in routing_table
+# and the payload contains dispatch_prompt, it uses modifiedInput to change recipient to the downstream role —
+# the message goes straight downstream, main is not woken up, and main's LLM round-trip tokens are saved.
+# Verified: modifiedInput works for send_message (tested 2026-07-14).
+auto_dispatch:
+  enabled: true
+  hook_script: ".codebuddy/hooks/devflow-auto-dispatch.py"
+  # *_completed events that can be auto-dispatched (all others go back to main)
+  events:
+    - TASK-01_completed      # sent by main itself after brainstorming (this one still goes through main, since main is the sender)
+    - TASK-02_completed      # architect → developer
+    - TASK-03_completed      # developer → code-reviewer
+    - CODE-REVIEW_passed     # code-reviewer → test-engineer
+    - TASK-04_completed      # test-engineer → knowledge-engineer
+    - TASK-05_completed      # knowledge-engineer → leader
+  # Not auto-dispatchable (still go back to main):
+  # - *_failed (main must check retry_count)
+  # - manual_gates events (need user confirmation when auto_mode=false)
+  # - workflow_completed (main must run the cleanup shutdown + team_delete)
+  # - SOLO_overflow (main must rerun Phase 0)
+
+# ===== Suggestions for reducing flow duration (optional, not enabled by default) =====
+# optimization_hints:
+#   1. Run CODE-REVIEW and TASK-04 in parallel: start code-reviewer and test-engineer at the same time
+#      - Precondition: test-engineer writes cases based on change-report (not review-report)
+#      - Can cut ~20% of serial waiting, but issues found by the review may force test rework
+#   2. Deferred spawn: reverted. Currently roles are pre-spawned by size_class (small → 1 role; medium/large → 6 roles),
+#      with zero spawns in the scheduling loop; on a SOLO_overflow escalation the 6 multi roles are spawned additionally.
+#   [Implemented] 3. Merged gate: the TASK-03 gate has been merged into the CODE-REVIEW pre-checks
+#   [Implemented] 4. Removed the leader gate review: each stage routes directly to the next stage on completion
+
+# ===== Global agent rules (injected into the prompt at spawn time) =====
+# When spawning any team member, the Main Agent must append the following to the prompt parameter.
+# This way only this one copy needs maintaining, instead of repeating it in every agent .md file.
+global_agent_rules: |
+  [Global communication rules ⭐⭐⭐]
+  0. Write all artifacts, messages and reports in English.
+  1. After completing a task, you must report via send_message(recipient="main", ...).
+  2. recipient must be the string "main" (the team lead / Main Agent).
+  3. ⚠️ Never send to "leader"! "leader" is another team member role, not the team lead.
+  4. ⚠️ Never send to any other team member (direct communication between members is forbidden).
+  5. Sending to the wrong target deadlocks the workflow, and there is no recovery mechanism.
+  6. After sending, end this turn naturally and stay resident, waiting for the next wake-up.
+  7. ⚠️ The report message content must be complete JSON (Rule G7.5 format), always including event, stage,
+     next_target (with subagent_name) and workflow_state_path. This lets main dispatch without rereading
+     workflow-state.json (a hard precondition of Token optimization option 3; missing fields force main to reread everything).
+  8. ⭐ Auto-Dispatch (Token optimization option 4): when completing a task, the content JSON must additionally carry
+     a "dispatch_prompt" field — the task instruction you pre-assemble for the downstream role. Format requirements:
+     - Start with "You are {downstream role name}, executing {task name}."
+     - List the upstream artifact paths the downstream role needs to read (e.g. 01-requirement/requirement-report.md)
+     - List the key constraints/decisions from you as this stage's executor (1-3 items, referenced rather than inlined in full)
+     - List the output artifact paths
+     The hook intercepts your send_message; if the event can be auto-dispatched, it uses modifiedInput to change
+     recipient to the downstream role and inject dispatch_prompt — the message goes straight downstream and main is not woken up.
+     Without dispatch_prompt the hook lets the message through to main, which assembles the instruction itself (fallback).
+     Example:
+     "dispatch_prompt": "You are developer, executing TASK-03.\nRequirement report: 01-requirement/requirement-report.md\nTechnical design: 02-design/tech-design.md\nExecution plan: 02-design/execution-plan.md\nArtifact directory: 03-code/\nKey constraints: implement strictly according to parallel_tasks in execution-plan.md; keep existing public interface signatures unchanged.\nRead the files above first, then implement the code according to execution-plan.md."
+
+# Team Members (pre-spawned according to size_class)
+team_members:
+  solo:
+    - solo-developer
+  multi:
+    - architect
+    - developer
+    - code-reviewer
+    - test-engineer
+    - knowledge-engineer
+    - leader
+
+# Required Skills
+dependencies:
+  skills:
+    - brainstorming
+    - tech-design
+    - knowledge-distillation
+  mcp_tools: []

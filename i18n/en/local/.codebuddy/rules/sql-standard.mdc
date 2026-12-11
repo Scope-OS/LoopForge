@@ -1,0 +1,57 @@
+---
+description: "SQL development conventions: indexing, slow-SQL prevention, query optimization, pagination, transaction control. Loaded by developer / code-reviewer as needed."
+globs: "**/*.sql,**/*.go,**/*.py,**/*.java,**/*.js,**/*.ts"
+alwaysApply: false
+---
+
+# SQL development conventions
+
+## S1: Parameterized queries (mandatory)
+
+- All SQL must use parameterized queries (PreparedStatement / ? placeholders / $N placeholders)
+- ⛔ Building SQL by string concatenation is forbidden (including ORM raw queries)
+- Dynamic table names/column names/ORDER BY must be validated against a whitelist
+
+## S2: Indexing
+
+- Columns used in WHERE, JOIN and ORDER BY must be backed by indexes
+- Composite indexes follow the leftmost-prefix rule
+- No more than 5 indexes per table (special cases need a stated reason)
+- Never apply functions to indexed columns (e.g. `WHERE DATE(create_time) = ...`)
+- New indexes must be assessed for their impact on write performance
+
+## S3: Query optimization
+
+- ⛔ `SELECT *` is forbidden; the column list must be explicit
+- ⛔ Executing SQL inside loops (the N+1 problem) is forbidden; query in batches instead
+- Queries on large tables must have a LIMIT or use streaming reads
+- No more than 3 tables in a JOIN (beyond that, split it or use subqueries)
+- LIKE queries must not use leading wildcards (`LIKE '%keyword'`)
+
+## S4: Pagination
+
+- Standard pagination uses `LIMIT + OFFSET`, but deep paging (offset > 10000) must switch to cursor pagination
+- Recommended cursor pagination format: `WHERE id > :last_id ORDER BY id LIMIT :page_size`
+- Every paginated endpoint must cap page_size (recommended ≤ 100)
+
+## S5: Transaction control
+
+- Keep transaction scope minimal; never make RPC/HTTP calls inside a transaction
+- Recommended transaction timeout ≤ 5 seconds
+- Rollback handling is required (defer rollback or try-catch-rollback)
+- Avoid nested transactions (use SAVEPOINT if nesting is needed)
+
+## S6: DDL
+
+- New tables must have a primary key (auto-increment ID or UUID recommended)
+- New tables must have `created_at` and `updated_at` columns
+- Columns must have a NOT NULL constraint + DEFAULT value (unless the business explicitly needs NULL)
+- String columns use VARCHAR with a reasonable length (do not overuse TEXT)
+- Large columns (TEXT/BLOB) go in a separate table so they don't hurt main-table query performance
+
+## S7: Data safety
+
+- Sensitive fields (passwords, phone numbers, national ID numbers) must be stored encrypted
+- Never print full sensitive information in logs (mask it)
+- Soft deletes are recommended for DELETE operations (an `is_deleted` flag)
+- Bulk UPDATE/DELETE must be limited by a WHERE condition; full-table updates are forbidden

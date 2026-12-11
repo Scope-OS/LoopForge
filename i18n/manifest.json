@@ -82,6 +82,62 @@
       },
       "source_commit": "334c248a03a5b97b594fa8f055dc05693798b3cf"
     },
+    "local/.codebuddy/README.md": {
+      "source_blob": "405a93c1aa730a52b77acb8bfb646bdd92d9c1b1",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/agents/architect.md": {
+      "source_blob": "8a955e9b62471289d6273ea202e425f31b070d0e",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/agents/code-reviewer.md": {
+      "source_blob": "b9b38192e8c9bde9f14390e7f40a3deb86764862",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/agents/developer.md": {
+      "source_blob": "7b412337e45a2248d06b669952bcb4d9cad0fa3c",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/agents/knowledge-engineer.md": {
+      "source_blob": "795913d408841933eb0fa817626b612b1894f972",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/agents/leader.md": {
+      "source_blob": "f33bbe9aab721e6c6ce1d76975e9c169bdc9ee00",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/agents/solo-developer.md": {
+      "source_blob": "097f7e2d6f748b0bad2a4388599e490284dfe866",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/agents/test-engineer.md": {
+      "source_blob": "5492458b4869d215faa90fe898be7340f6d85119",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/assets/archived/lang-sql.mdc": {
+      "source_blob": "d3d9018823a20a72ae8e942f2a342dfabb8dcf7e",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/assets/devflow.defaults.yaml": {
+      "source_blob": "921bbd6ecef7e338f70e419b90ad660419dc888e",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/assets/sub-developer-prompt.md": {
+      "source_blob": "cf1a6fffa0af2ef72f8dd9f9defa6928e1369790",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/assets/workflow-state-template.json": {
+      "source_blob": "dd2be921b78e646c6da2a565c892cecfe05c9ed7",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/checklists/gate-code-review.md": {
+      "source_blob": "3fa88da3e07999792c659b7febf8892d9dc73795",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/checklists/gate-task-03.md": {
+      "source_blob": "fcc1cfad7000ccbb61bd61199519a61549145b6a",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
     "local/.codebuddy/commands/abort-devflow.md": {
       "source_blob": "9a75995b499b94ad0c97442213446f83043203b0",
       "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
@@ -129,6 +185,58 @@
     "local/.codebuddy/commands/status-devflow.md": {
       "source_blob": "6b52f8f25ef222252bdc62c506a4269c52ed4773",
       "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/devflow.config.yaml.example": {
+      "source_blob": "068f6b14237230cf71cd7817acebfa899076757b",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/architect.mdc": {
+      "source_blob": "0e7aa5c8e18fc413b112abde5b27f359c91f5bdd",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/code-review.mdc": {
+      "source_blob": "2e2b07a64dd0588a08bdc28c5d9a7764f39e46dc",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/developer.mdc": {
+      "source_blob": "3728f4e04a6eb5bbf69d1d9bf17ff12b4fcb80d8",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/global.mdc": {
+      "source_blob": "5335b9e2881d2669fab7eb55248dc002531cd390",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/knowledge-engineer.mdc": {
+      "source_blob": "3890acc5328fd5c9cfb6cd049d62b84ab44a312d",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/lang-golang.mdc": {
+      "source_blob": "53874587b444f635c4648e96010ea70d8b00149b",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/leader.mdc": {
+      "source_blob": "1781ae23ca3b72515e1aa0c42080ddec120ae6ee",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/sql-standard.mdc": {
+      "source_blob": "c1ee7c4ecbc8a895d492d79a443339feeb4a9230",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/rules/tester.mdc": {
+      "source_blob": "057f6d016b3f18c0ec963ebcd53d5c64bb522338",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/runtime/runtime-adapter.md": {
+      "source_blob": "fea1d7178688e3fbd720b079d4ab4e6ec313fd00",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/runtime/start-workflow.md": {
+      "source_blob": "17da82d4f2910767ab49ff231520f1e7e6cefeaa",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
+    },
+    "local/.codebuddy/runtime/workflow-state-spec.md": {
+      "source_blob": "264e306a6c9b69763412b885797b1a4e8552f0bd",
+      "source_commit": "07f4aee06b123fccca61fbc147630657b2b93963"
     },
     "local/.codebuddy/skills/agent-observability/references/quickstart.md": {
       "source_blob": "e5c082321db3e284ace15ae51b54f68fb0c33d0b",

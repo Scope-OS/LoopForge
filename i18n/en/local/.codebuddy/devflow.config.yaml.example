@@ -1,0 +1,32 @@
+# devflow.config.yaml configuration override example
+#
+# Copy this file to .codebuddy/devflow.config.yaml and edit as needed.
+# Write only the fields you need to override; fields you omit use the defaults in devflow.defaults.yaml.
+# ⚠️ routing_table is the SSOT (single authoritative source) and cannot be overridden by this file.
+
+# Artifact root directory (default {project_root}/artifacts)
+# artifacts:
+#   root_dir: "{project_root}/artifacts"
+
+# Search paths for E2E test directories
+# e2e:
+#   search_dirs:
+#     - "e2e"
+#     - "tests/e2e"
+#     - "test/e2e"
+#     - "__tests__/e2e"
+#     - "tests/integration"
+
+# Run mode
+# solo:
+#   auto_mode: true          # whether the Solo path uses auto mode
+# multi:
+#   auto_mode: true          # whether the multi-agent path uses auto mode (fully automatic after brainstorming)
+
+# Parallelism limit (the number of sub-developers dispatched at once does not exceed this value)
+# max_parallel_sub_developers: 6
+
+# Project-specific configuration (coding standards etc. can be added here)
+# project_config:
+#   default_branch: "master"
+#   coding_standards: ""

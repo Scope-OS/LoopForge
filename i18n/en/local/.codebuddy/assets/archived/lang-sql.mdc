@@ -1,0 +1,37 @@
+---
+description: "[ARCHIVED] multi-agents-devflow SQL coding conventions. Archived; load manually when needed."
+alwaysApply: false
+enabled: false
+---
+
+# SQL coding conventions (archived)
+
+> This file has been removed from the active rules. To use it, copy it manually to `.codebuddy/rules/lang-sql/RULE.mdc`.
+> For the original content see the git history or the skills/multi-agents-devflow/references/rules/ directory.
+
+## Key points at a glance
+
+### Preventing slow SQL (Rule 0)
+- Columns in WHERE/JOIN ON/ORDER BY must be indexed
+- No functions/expressions on indexed columns
+- No SELECT *; LIMIT is mandatory
+- JOIN ≤ 3 tables, IN ≤ 1000 items
+- UPDATE/DELETE must hit an index
+- Run large batch operations in batches
+- Self-check with EXPLAIN before committing
+
+### Naming
+- All lowercase + underscores; no camelCase/reserved words
+- Database name ≤ 30 characters, table name ≤ 50 characters, column ≤ 32 characters
+
+### Formatting
+- Consistent keyword case, lines ≤ 120 characters
+- 4-space indentation, one SELECT column per line
+- Header comment includes program name/purpose/author/date
+
+### DDL/DML
+- CREATE: one column per line + comment
+- INSERT: declare columns explicitly
+- Use DROP with caution
+
+> For the full conventions see the original devops-lang-sql/RULE.mdc (237 lines).

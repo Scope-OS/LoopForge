@@ -1,0 +1,82 @@
+---
+description: "Golang coding conventions (language level). Loaded as needed by developer/test-engineer only when the repository being changed is primarily Go."
+alwaysApply: false
+enabled: true
+---
+
+# Golang coding conventions
+
+> Load only when the repository being changed is primarily Go (mostly `go.mod` / `.go`). Where not stated explicitly, follow the Google Go style guide.
+> `project_config.coding_standards` takes precedence over these conventions.
+
+## Requirement levels
+- **Must**: a violation is an error | **Recommended**: exceptions allowed in special cases | **Optional**: decide case by case
+
+## Code style
+
+### [Must] Formatting
+Use `gofmt` + `goimports`.
+
+### [Recommended] Line wrapping
+Recommended ≤ 120 columns. Exceptions: long strings/signatures/imports/generated code/struct tags.
+
+### [Recommended] Line limits
+Files ≤ 800 lines, functions ≤ 80 lines; unit test files ≤ 1600 lines, unit test functions ≤ 160 lines.
+
+### [Must] Import
+goimports rules apply; full paths, in three groups (standard library / internal / third-party), sorted alphabetically.
+
+## Error handling
+
+### [Must] Error
+- Errors must be handled or explicitly ignored; error is the last return value
+- Separate error flow, `errors.New` / `fmt.Errorf("%w")`
+
+### [Must] Panic
+- Never use panic for ordinary error handling; it may be used for invariant assertions
+- An exported method that must panic is named `MustXXX`
+
+### [Must] Recover
+- Must be used inside defer; do not abuse it to catch all exceptions
+
+## Comments
+
+### [Must] General
+- Exported names must have doc comments; delete commented-out code before review
+
+### [Must] Package/struct/method/variable/constant/type comments
+- Format: `// Name description`
+
+## Naming
+
+### [Recommended] Package names
+Short lowercase words, matching the directory, without underscores/mixed case.
+
+### [Must] File/struct/variable/constant/function naming
+- Files: lowercase with underscores | Everything else: camelCase, with the first letter controlling export
+- Proper nouns/initialisms: `apiClient` / `APIClient` / `repoID`
+- Create a type first for enum constants
+
+## Control structures
+- [Must] In range, if you only need the key drop the value; if you only need the value use `_` for the first item
+- [Must] switch needs a default
+- [Recommended] Return early
+- [Must] goto is forbidden
+
+## Functions
+- [Recommended] ≤ 5 parameters/return values; pass by value where possible
+- [Must] defer right after acquiring a resource, defer only after checking the error, no defer inside loops
+- [Must] Nesting ≤ 4 levels
+- [Must] Replace magic numbers with constants
+
+## Unit tests
+- File `example_test.go`, functions `TestXxx` / `Test_Foo` / `TestBar_Foo`
+- Line limits for test files/functions are twice the normal ones
+
+## Dependency management
+- [Must] Use go modules with Go 1.11+
+- [Recommended] `go.sum` must be committed
+
+## Application services
+- [Recommended] Have a README.md
+- [Must] Have API tests; important exported functions have unit tests
