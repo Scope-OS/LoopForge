@@ -5,11 +5,15 @@
 // bindings. Nothing in this file contacts WeCom.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, get, post, put, del, list, track, cleanup, ensureProject, tokenOwner, browserSession } from '../lib/api.mjs';
+import { api, get, post, put, del, list, track, cleanup, ensureProject, tokenOwner, browserSession, type ApiOptions, type ApiUser } from '../lib/api.mjs';
 import { cfg, uid } from '../lib/env.mjs';
 
+interface NotificationBot { id: string; secretConfigured?: boolean; ownerId?: number; health?: string; model?: string; name?: string; }
+interface InsightSource { id: string; tokenPrefix?: string; }
+interface BusinessDomainList { items: Array<{ domain: { id: string }; canManage?: boolean; canView?: boolean }>; canAdmin: boolean; }
+
 const P = cfg.projectId;
-let me;
+let me!: ApiUser;
 before(async () => {
   await ensureProject();
   me = await tokenOwner();
@@ -28,7 +32,7 @@ test('notification bots: create, update, secret stays write-only, delete', async
 
   const secret = `e2e-secret-${cfg.runTag}`;
   const res = await api('POST', '/api/notification-bots', { projectId: P, name, botId, secret, enabled: false }, { raw: true });
-  const bot = res.data;
+  const bot = res.data as NotificationBot;
   track(`notification bot ${bot.id}`, () => del(`/api/notification-bots/${bot.id}`));
   assert.ok(!res.text.includes(secret), 'the bot secret must never be echoed');
   assert.equal(bot.secretConfigured, true);
@@ -71,14 +75,14 @@ test('notification preview renders a binding and deliveries are listed', async (
   await api('POST', `/api/notification-deliveries/delivery-missing/retry?projectId=${P}`, {}, { expect: 404 });
 });
 
-const execution = (id, extra = {}) => ({
+const execution = (id: string, extra: Record<string, unknown> = {}) => ({
   id, type: 'workflow_execution', externalExecutionId: `${id}-exec`,
   workflow: { id: 'e2e-ext-wf', name: 'E2E 外部工作流' }, status: 'succeeded',
   startedAt: new Date(Date.now() - 60_000).toISOString(), finishedAt: new Date().toISOString(),
   usage: [{ provider: 'e2e', model: 'e2e-model', inputTokens: 100, outputTokens: 20, cacheReadTokens: 10, cacheWriteTokens: 0, reasoningTokens: 5, costUsd: 0.01, costStatus: 'reported' }],
   ...extra,
 });
-const ingest = (token, body, expect) => api('POST', '/api/insights/v1/ingest', body, { auth: false, headers: token ? { Authorization: `Bearer ${token}` } : {}, expect });
+const ingest = (token: string, body: unknown, expect: number | number[]) => api('POST', '/api/insights/v1/ingest', body, { auth: false, headers: token ? { Authorization: `Bearer ${token}` } : {}, expect });
 
 test('insight sources: scoped ingest token, validation, idempotency and revocation', async () => {
   const base = '/api/insights/v1/sources';
@@ -89,12 +93,12 @@ test('insight sources: scoped ingest token, validation, idempotency and revocati
   await api('POST', base, { projectId: 'e2e-missing-project', name: 'x' }, { expect: 404 });
 
   const created = await api('POST', base, { projectId: P, name: `E2E 数据源 ${cfg.runTag}`, userMappings: { 'ext-owner': me.id }, expiresInDays: 1 }, { expect: 201, raw: true });
-  const { source, token } = created.data;
+  const { source, token } = created.data as { source: InsightSource; token: string };
   track(`insight source ${source.id}`, () => del(`${base}/${source.id}`));
   assert.match(token, /^afi_/);
   assert.equal(created.headers.get('cache-control'), 'no-store');
   const sources = await api('GET', `${base}?projectId=${P}`, undefined, { raw: true });
-  assert.ok(list(sources.data).some(s => s.id === source.id && s.tokenPrefix && token.startsWith(s.tokenPrefix)));
+  assert.ok(list<InsightSource>(sources.data).some(s => s.id === source.id && s.tokenPrefix && token.startsWith(s.tokenPrefix)));
   assert.ok(!sources.text.includes(token), 'listing must not leak the ingest token');
 
   await ingest('', execution('x'), 401);
@@ -125,7 +129,7 @@ test('insight sources: scoped ingest token, validation, idempotency and revocati
 test('business domains: validation, optimistic upsert and report filters', async () => {
   const id = 'e2e-auto-domain';
   const name = 'E2E 自动化业务域';
-  const domains = await get('/api/business-domains');
+  const domains = await get<BusinessDomainList>('/api/business-domains');
   assert.ok(Array.isArray(domains.items) && 'canAdmin' in domains);
   for (const bad of [{ id: 'all', name }, { id: 'unclassified', name }, { id: 'bad id!', name }, { id, name: '' }, { id, name: 'x'.repeat(101) }]) {
     await api('PUT', '/api/business-domains', bad, { expect: [400, 403] });
@@ -146,22 +150,22 @@ test('business domains: validation, optimistic upsert and report filters', async
   await api('PUT', '/api/business-domains?createOnly=true', { id: uid('bd'), name, active: true }, { expect: 409 });
   await api('PUT', '/api/business-domains', { id, name, active: true, managerIds: [me.id, me.id] }, { expect: 400 });
   await api('PUT', '/api/business-domains', { id, name, active: true, viewerIds: [987654321] }, { expect: 400 });
-  const items = (await get('/api/business-domains')).items;
+  const items = (await get<BusinessDomainList>('/api/business-domains')).items;
   assert.ok(items.some(i => i.domain.id === id && i.canManage && i.canView));
   const report = await get(`/api/business-domain-report?businessDomainId=${id}&grain=day`);
   assert.ok(report);
 });
 
 test('project business-domain assignment: compare-and-set and history (platform admin)', async t => {
-  if (!(await get('/api/business-domains')).canAdmin) return t.skip('token owner is not a platform admin');
+  if (!(await get<BusinessDomainList>('/api/business-domains')).canAdmin) return t.skip('token owner is not a platform admin');
   const id = 'e2e-auto-domain';
-  const original = (await get(`/api/projects/${P}`)).businessDomainId || '';
+  const original = (await get<{ businessDomainId?: string }>(`/api/projects/${P}`)).businessDomainId || '';
   const restore = () => put(`/api/projects/${P}/business-domain`, { businessDomainId: original, expectedDomainId: id, reason: 'e2e 恢复' }, { expect: [200, 409] });
   if (original !== id) {
     await api('PUT', `/api/projects/${P}/business-domain`, { businessDomainId: id, expectedDomainId: `${original}-stale`, reason: 'e2e' }, { expect: 409 });
     await api('PUT', `/api/projects/${P}/business-domain`, { businessDomainId: id, expectedDomainId: original, reason: 'x'.repeat(501) }, { expect: 400 });
     track(`project ${P} business domain`, restore);
-    const assigned = await put(`/api/projects/${P}/business-domain`, { businessDomainId: id, expectedDomainId: original, reason: `e2e ${cfg.runTag}` });
+    const assigned = await put<{ businessDomainId?: string; project?: { businessDomainId?: string } }>(`/api/projects/${P}/business-domain`, { businessDomainId: id, expectedDomainId: original, reason: `e2e ${cfg.runTag}` });
     assert.equal(assigned.businessDomainId ?? assigned.project?.businessDomainId, id);
   }
   assert.equal((await get(`/api/projects/${P}`)).businessDomainId, id);
@@ -176,7 +180,7 @@ test('WeCom identity bindings: browser session only, malformed claim and cross-s
   await api('POST', '/api/bot-bindings/claim', { token: 'a'.repeat(64) }, { expect: 401 });
   const cookie = await browserSession();
   if (!cookie) return t.skip('acceptance login disabled (run through local.sh)');
-  const s = opts => ({ cookie, ...opts });
+  const s = (opts: ApiOptions = {}): ApiOptions => ({ cookie, ...opts });
   assert.ok(Array.isArray(list(await get('/api/bot-bindings', s()))));
   await api('POST', '/api/bot-bindings/claim', { token: 'short' }, s({ expect: 400 }));
   await api('POST', '/api/bot-bindings/status', { token: 'a'.repeat(64) }, s({ expect: 400 }));

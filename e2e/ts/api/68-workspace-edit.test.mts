@@ -7,19 +7,22 @@
 // hash is what prevents lost updates.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, get, post, cleanup, ensureProject, tokenOwner, waitRun, tokenBSkip, asB, withProjectMember } from '../lib/api.mjs';
+import { api, get, post, cleanup, ensureProject, tokenOwner, waitRun, tokenBSkip, asB, withProjectMember, type ApiOptions } from '../lib/api.mjs';
 import { createWorkflow, createRepository, dispatchWithRepository, repoScript, approval, repoSkip, localRemoteBranches } from '../lib/fixtures.mjs';
 import { cfg } from '../lib/env.mjs';
 
-let runId;
-let dir;
-let remoteBefore;
+interface WorkspaceFile { content?: string; sha256: string; }
+interface WorkspaceDiff { diff: string; original: string; modified: string; }
+
+let runId = '';
+let dir = '';
+let remoteBefore: string | null = null;
 before(ensureProject);
 after(cleanup);
 
 const ws = (path = '') => `/api/runs/${runId}/workspace${path}`;
-const file = path => get(`${ws('/file')}?path=${encodeURIComponent(dir + path)}`);
-const write = (path, content, expectedSha256, opts = {}) => api('PUT', ws('/file'), { path: dir + path, content, expectedSha256 }, opts);
+const file = (path: string) => get<WorkspaceFile>(`${ws('/file')}?path=${encodeURIComponent(dir + path)}`);
+const write = (path: string, content: string, expectedSha256: string, opts: ApiOptions = {}) => api<WorkspaceFile>('PUT', ws('/file'), { path: dir + path, content, expectedSha256 }, opts);
 
 test('setup: a repository-bound run waits at the gate with a written file', { skip: repoSkip, timeout: 600_000 }, async () => {
   remoteBefore = localRemoteBranches();
@@ -80,7 +83,7 @@ test('another member may edit the workspace; the hash prevents lost updates', { 
   const userB = await tokenOwner(cfg.tokenB);
   const restore = await withProjectMember(userB.id, 'member');
   const mine = await file('edit.txt');
-  const theirs = await api('PUT', ws('/file'), { path: `${dir}edit.txt`, content: 'three\n', expectedSha256: mine.sha256 }, asB());
+  const theirs = await api<WorkspaceFile>('PUT', ws('/file'), { path: `${dir}edit.txt`, content: 'three\n', expectedSha256: mine.sha256 }, asB());
   assert.match(theirs.sha256, /^[0-9a-f]{64}$/);
   // My copy is now stale, so my write must not silently overwrite theirs.
   await write('edit.txt', 'mine\n', mine.sha256, { expect: 409 });
@@ -90,15 +93,15 @@ test('another member may edit the workspace; the hash prevents lost updates', { 
 });
 
 test('workspace projections show the human edit', { skip: repoSkip }, async () => {
-  const diff = await get(`${ws('/diff')}?path=${encodeURIComponent(`${dir}README.md`)}`);
+  const diff = await get<WorkspaceDiff>(`${ws('/diff')}?path=${encodeURIComponent(`${dir}README.md`)}`);
   assert.match(diff.diff, /\+human/);
   // The original is the committed README of whichever repository the suite
   // uses; it is non-empty and does not carry the edit.
   assert.ok(String(diff.original).length > 0 && !/human/.test(String(diff.original)), 'original must be the committed README');
   assert.match(String(diff.modified), /human/);
-  const all = await get(ws('/diff'));
+  const all = await get<{ diff: string }>(ws('/diff'));
   assert.match(all.diff, /README\.md/);
-  const found = await get(`${ws('/search')}?q=human`);
+  const found = await get<{ results: unknown[] }>(`${ws('/search')}?q=human`);
   assert.ok(found.results.length > 0, 'search must find the human edit');
   await api('GET', `${ws('/search')}?q=x`, undefined, { expect: 400 });
   const tree = await get(`${ws('/tree')}?path=${encodeURIComponent(dir)}`);
@@ -126,10 +129,10 @@ test('release hands back; resume cannot skip the human gate, approval continues 
   await post(ws('/release'), {});
   // Resume must not skip the human gate.
   await api('POST', `/api/runs/${runId}/resume`, {}, { expect: 400 });
-  assert.equal((await get(`/api/runs/${runId}`)).nodes.hold.status, 'waiting_approval');
+  assert.equal((await get<{ nodes: { hold: { status: string } } }>(`/api/runs/${runId}`)).nodes.hold.status, 'waiting_approval');
   await post(`/api/runs/${runId}/approve`, { nodeId: 'hold' });
   // The check node fails unless it reads all the human edits.
   const done = await waitRun(runId, r => r.status === 'succeeded', { label: 'run succeeded after the human edit' });
-  assert.equal(done.nodes.check.status, 'succeeded');
+  assert.equal(done.nodes?.check?.status, 'succeeded');
   if (remoteBefore !== null) assert.equal(localRemoteBranches(), remoteBefore, 'the remote repository changed');
 });

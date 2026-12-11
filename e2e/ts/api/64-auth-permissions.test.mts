@@ -6,11 +6,11 @@
 //    own permissions. The project roster is restored afterwards.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, get, post, put, del, list, cleanup, ensureProject, tokenOwner, browserSession, tokenBSkip, asB, withProjectMember } from '../lib/api.mjs';
+import { api, get, post, del, list, cleanup, ensureProject, tokenOwner, browserSession, tokenBSkip, asB, withProjectMember, type ApiOptions, type ApiUser } from '../lib/api.mjs';
 import { cfg, uid } from '../lib/env.mjs';
 
 const P = cfg.projectId;
-let me;
+let me!: ApiUser;
 before(async () => {
   await ensureProject();
   me = await tokenOwner();
@@ -29,8 +29,8 @@ test('acceptance login is loopback + same-origin only', async t => {
 test('personal API tokens: create, use, list without secret, revoke', async t => {
   const cookie = await browserSession();
   if (!cookie) return t.skip('acceptance login disabled (run through local.sh)');
-  const s = opts => ({ cookie, ...opts });
-  const current = await get('/api/auth/current', s());
+  const s = (opts: ApiOptions = {}): ApiOptions => ({ cookie, ...opts });
+  const current = await get<{ user?: ApiUser }>('/api/auth/current', s());
   assert.equal(current.user?.loginName, me.loginName, 'the session must belong to the token owner');
 
   await api('POST', '/api/auth/tokens', { name: '' }, s({ expect: 400 }));
@@ -38,7 +38,7 @@ test('personal API tokens: create, use, list without secret, revoke', async t =>
   await api('POST', '/api/auth/tokens', { name: 'e2e', expiresInDays: 366 }, s({ expect: 400 }));
   await api('POST', '/api/auth/tokens', { name: 'e2e', expiresInDays: -1 }, s({ expect: 400 }));
 
-  const created = await api('POST', '/api/auth/tokens', { name: uid('token'), expiresInDays: 1 }, s({ expect: 201 }));
+  const created = await api<{ token: string; metadata: { id: string } }>('POST', '/api/auth/tokens', { name: uid('token'), expiresInDays: 1 }, s({ expect: 201 }));
   const { token, metadata } = created;
   assert.match(token, /^afp_/);
   let revoked = false;
@@ -52,7 +52,7 @@ test('personal API tokens: create, use, list without secret, revoke', async t =>
     await api('POST', `/api/auth/tokens/${metadata.id}/reveal`, undefined, { token, expect: 401 });
     await api('DELETE', `/api/auth/tokens/${metadata.id}`, undefined, { token, expect: 401 });
 
-    const listed = await api('GET', '/api/auth/tokens', undefined, s({ raw: true }));
+    const listed = await api('GET', '/api/auth/tokens', undefined, { cookie, raw: true });
     const listedItem = list(listed.data).find(x => x.id === metadata.id);
     assert.ok(listedItem, 'new token missing from the list');
     assert.equal(listedItem.retrievable, true);
@@ -76,11 +76,11 @@ test('logout clears the session cookie', async t => {
   const res = await api('POST', '/api/auth/logout', {}, { cookie, raw: true });
   const cleared = res.headers.getSetCookie().join('\n');
   assert.match(cleared, /Max-Age=0|Expires=Thu, 01 Jan 1970/i, `logout did not expire the cookie: ${cleared}`);
-  assert.ok(res.data.user?.isGuest ?? true);
+  assert.ok((res.data as { user?: { isGuest?: boolean } } | null)?.user?.isGuest ?? true);
 });
 
-let userB;
-const B = (method, path, body, expect) => api(method, path, body, asB({ expect }));
+let userB: ApiUser | undefined;
+function B<T = Record<string, unknown>>(method: string, path: string, body: unknown, expect: number | number[]) { return api<T>(method, path, body, asB({ expect })); }
 
 test('user B as a non-member: project data and admin surfaces are refused', { skip: tokenBSkip }, async () => {
   userB = await tokenOwner(cfg.tokenB);
@@ -123,21 +123,21 @@ test('user B as viewer reads the project space but cannot speak or manage', { sk
 });
 
 test('user B as member speaks in spaces; only maintainers manage insight sources', { skip: tokenBSkip }, async () => {
-  userB ||= await tokenOwner(cfg.tokenB);
-  let restore = await withProjectMember(userB.id, 'member');
+  const currentUserB = userB = await tokenOwner(cfg.tokenB);
+  let restore = await withProjectMember(currentUserB.id, 'member');
   const space = list(await get(`/api/spaces?projectId=${P}`))[0];
-  const sent = await B('POST', `/api/spaces/${space.id}/messages`, { body: `e2e member B ${cfg.runTag}` }, 201);
-  assert.equal(sent.message.userId, userB.id);
+  const sent = await B<{ message: { userId: number } }>('POST', `/api/spaces/${space.id}/messages`, { body: `e2e member B ${cfg.runTag}` }, 201);
+  assert.equal(sent.message.userId, currentUserB.id);
   await B('GET', `/api/insights/v1/sources?projectId=${P}`, undefined, 403);
   // Project settings stay with the owner even for members.
   await B('PUT', '/api/projects', { ...(await get(`/api/projects/${P}`)), name: 'hijacked' }, 403);
   await restore();
 
-  restore = await withProjectMember(userB.id, 'maintainer');
+  restore = await withProjectMember(currentUserB.id, 'maintainer');
   assert.ok(Array.isArray(list(await B('GET', `/api/insights/v1/sources?projectId=${P}`, undefined, 200))));
   await restore();
-  const after = await get(`/api/projects/${P}`);
-  assert.ok(!(after.members || []).some(m => m.userId === userB.id), 'the roster must be restored');
+  const after = await get<{ members?: Array<{ userId: number }> }>(`/api/projects/${P}`);
+  assert.ok(!(after.members || []).some(m => m.userId === currentUserB.id), 'the roster must be restored');
 });
 
 test('assistant attachments are private to the uploader', { skip: tokenBSkip }, async () => {

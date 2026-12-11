@@ -5,20 +5,35 @@
 // fixed spaces across runs instead of leaking one per run.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, get, post, put, del, list, track, cleanup, ensureProject, tokenOwner } from '../lib/api.mjs';
+import { api, get, post, put, del, list, track, cleanup, ensureProject, tokenOwner, type ApiOptions } from '../lib/api.mjs';
 import { cfg } from '../lib/env.mjs';
+
+interface SpaceRequirement { id: string; number: number; title?: string; priority?: string; }
+interface SpaceView {
+  id: string;
+  title?: string;
+  projectId?: string;
+  summary?: string;
+  pinned?: boolean;
+  createdBy?: number;
+  members?: Array<{ userId: number }>;
+  artifacts?: unknown[];
+  threads?: unknown[];
+  lanes?: unknown[];
+  requirement?: SpaceRequirement | null;
+}
 
 const P = cfg.projectId;
 const MAIN = 'E2E 自动化会话';
 const REQ = 'E2E 自动化需求会话';
-const patch = (path, body, opts) => api('PATCH', path, body, opts);
+function patch<T = Record<string, unknown>>(path: string, body?: unknown, opts?: ApiOptions): Promise<T> { return api<T>('PATCH', path, body, opts); }
 
-async function fixedSpace(title) {
-  const found = list(await get(`/api/spaces?projectId=${P}`)).find(s => s.title === title);
-  return found ? get(`/api/spaces/${found.id}`) : post('/api/spaces', { projectId: P, title, summary: 'e2e 自动化用例复用的会话（勿删）' });
+async function fixedSpace(title: string): Promise<SpaceView> {
+  const found = list<{ id: string; title?: string }>(await get(`/api/spaces?projectId=${P}`)).find(s => s.title === title);
+  return found ? get<SpaceView>(`/api/spaces/${found.id}`) : post<SpaceView>('/api/spaces', { projectId: P, title, summary: 'e2e 自动化用例复用的会话（勿删）' });
 }
 
-let space;
+let space!: SpaceView;
 before(async () => {
   await ensureProject();
   space = await fixedSpace(MAIN);
@@ -40,7 +55,7 @@ test('create validates project, title, summary and invitees', async () => {
 
 test('the creator is a member and the space is listed with its title', async () => {
   const me = await tokenOwner();
-  const view = await get(`/api/spaces/${space.id}`);
+  const view = await get<SpaceView>(`/api/spaces/${space.id}`);
   assert.equal(view.title, MAIN);
   assert.equal(view.projectId, P);
   assert.ok(Array.isArray(view.members) && Array.isArray(view.artifacts) && Array.isArray(view.threads) && Array.isArray(view.lanes));
@@ -72,20 +87,21 @@ test('messages: validation, main timeline and threads stay separate', async () =
   await api('POST', `${base}/messages`, { body: 'hi', attachments: [{ id: 'att-missing' }] }, { expect: 400 });
   await api('GET', `${base}/messages?threadId=thr-missing`, undefined, { expect: 404 });
 
-  const main = await post(`${base}/messages`, { body: `e2e 主线消息 ${cfg.runTag}` });
+  const main = await post<{ message?: { id: string }; reply?: unknown }>(`${base}/messages`, { body: `e2e 主线消息 ${cfg.runTag}` });
   assert.ok(main.message?.id);
+  const mainMessageId = main.message.id;
   assert.equal(main.reply, undefined, 'a message not addressed to AI gets no reply');
 
   await api('POST', `${base}/threads`, { title: '' }, { expect: 400 });
   await api('POST', `${base}/threads`, { title: 'x'.repeat(81) }, { expect: 400 });
   await api('POST', `${base}/threads`, { title: 'run', runId: 'run-not-from-this-space' }, { expect: 400 });
-  const thread = await post(`${base}/threads`, { title: `e2e 子线程 ${cfg.runTag}` });
+  const thread = await post<{ id: string }>(`${base}/threads`, { title: `e2e 子线程 ${cfg.runTag}` });
   assert.ok(thread.id);
-  const inThread = await post(`${base}/messages`, { body: `e2e 子线程消息 ${cfg.runTag}`, threadId: thread.id });
+  const inThread = await post<{ message: { id: string; threadId?: string } }>(`${base}/messages`, { body: `e2e 子线程消息 ${cfg.runTag}`, threadId: thread.id });
   assert.equal(inThread.message.threadId, thread.id);
 
   const timeline = list(await get(`${base}/messages`));
-  assert.ok(timeline.some(m => m.id === main.message.id), 'main message missing from the timeline');
+  assert.ok(timeline.some(m => m.id === mainMessageId), 'main message missing from the timeline');
   assert.ok(!timeline.some(m => m.id === inThread.message.id), 'thread message leaked into the main timeline');
   const threadMessages = list(await get(`${base}/messages?threadId=${thread.id}`));
   assert.deepEqual(threadMessages.map(m => m.id), [inThread.message.id]);
@@ -93,10 +109,10 @@ test('messages: validation, main timeline and threads stay separate', async () =
   assert.equal(threads.find(t => t.id === thread.id)?.count, 1);
 
   // A thread opened from a main-line message is idempotent and titled from it.
-  const fromMsg = await post(`${base}/threads`, { messageId: main.message.id });
-  assert.equal(fromMsg.messageId, main.message.id);
+  const fromMsg = await post<{ id: string; messageId?: string; title: string }>(`${base}/threads`, { messageId: mainMessageId });
+  assert.equal(fromMsg.messageId, mainMessageId);
   assert.match(fromMsg.title, /e2e 主线消息/);
-  assert.equal((await post(`${base}/threads`, { messageId: main.message.id })).id, fromMsg.id);
+  assert.equal((await post(`${base}/threads`, { messageId: mainMessageId })).id, fromMsg.id);
   await api('POST', `${base}/threads`, { messageId: inThread.message.id }, { expect: 400 });
 });
 
@@ -108,14 +124,14 @@ test('requirement: one per space, linked issue, and reopening by issue returns t
     await api('POST', base, { title: 'x'.repeat(201) }, { expect: 400 });
     await api('POST', base, { title: 't', description: 'x'.repeat(8001) }, { expect: 400 });
     await api('POST', base, { title: 't', priority: 'p0' }, { expect: 400 });
-    const view = await post(base, { title: `E2E 会话需求 ${cfg.runTag}`, description: '由 e2e 会话创建', priority: 'high' });
+    const view = await post<{ requirement?: SpaceRequirement }>(base, { title: `E2E 会话需求 ${cfg.runTag}`, description: '由 e2e 会话创建', priority: 'high' });
     assert.ok(view.requirement?.id && view.requirement.number > 0);
     assert.equal(view.requirement.priority, 'high');
     const timeline = list(await get(`/api/spaces/${req.id}/messages`));
-    assert.ok(timeline.some(m => m.issueId === view.requirement.id), 'creating a requirement must note it on the timeline');
+    assert.ok(timeline.some(m => m.issueId === view.requirement!.id), 'creating a requirement must note it on the timeline');
     req.requirement = view.requirement;
   }
-  const { issue } = await get(`/api/issues/${req.requirement.id}`);
+  const { issue } = await get<{ issue: { id: string; projectId: string; title: string } }>(`/api/issues/${req.requirement.id}`);
   assert.equal(issue.projectId, P);
   assert.equal(issue.title, req.requirement.title);
   track(`issue ${issue.id}`, () => post(`/api/issues/${issue.id}/close`, {}, { expect: [200, 404, 409] }));
@@ -151,21 +167,21 @@ test('artifacts: validation, versioning, revisions and sandboxed raw views', asy
 
   const revisions = list(await get(`${base}/${v1.id}/revisions`));
   assert.ok(revisions.length >= 2, `expected 2 revisions, got ${revisions.length}`);
-  assert.match((await get(`${base}/${v1.id}/revisions/1`)).body, /# v1/);
+  assert.match((await get<{ body: string }>(`${base}/${v1.id}/revisions/1`)).body, /# v1/);
   await api('GET', `${base}/${v1.id}/revisions/abc`, undefined, { expect: 400 });
   await api('GET', `${base}/${v1.id}/revisions/99`, undefined, { expect: 404 });
 
   // Raw views are served with headers that keep user content from running
   // with the platform's origin.
   const text = await api('GET', `${base}/${v1.id}/raw`, undefined, { raw: true });
-  assert.match(text.headers.get('content-type'), /text\/plain/);
+  assert.match(text.headers.get('content-type') || '', /text\/plain/);
   assert.equal(text.headers.get('x-content-type-options'), 'nosniff');
   assert.match(text.headers.get('content-security-policy') || '', /default-src 'none'/);
 
   const html = await api('POST', base, { kind: 'prototype', title: `E2E 原型 ${cfg.runTag}`, format: 'html', body: '<h1>proto</h1>' }, { expect: 201 });
   track(`artifact ${html.id}`, () => del(`${base}/${html.id}`));
   const page = await api('GET', `${base}/${html.id}/raw`, undefined, { raw: true });
-  assert.match(page.headers.get('content-type'), /text\/html/);
+  assert.match(page.headers.get('content-type') || '', /text\/html/);
   assert.match(page.headers.get('content-security-policy') || '', /sandbox/);
   assert.equal(page.text, '<h1>proto</h1>');
 

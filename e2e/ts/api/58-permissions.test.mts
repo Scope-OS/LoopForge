@@ -9,13 +9,14 @@ before(ensureProject);
 after(cleanup);
 
 test('separate account cannot access private conversations, edit workspaces or impersonate credentials',{skip:!process.env.LOOPFORGE_UNCONFIGURED_USER},async()=>{
-  const login=await fetch(cfg.base+'/api/auth/password',{method:'POST',headers:{Origin:cfg.base,'Content-Type':'application/json'},body:JSON.stringify({login:process.env.LOOPFORGE_UNCONFIGURED_USER,password:process.env.LOOPFORGE_UNCONFIGURED_PASSWORD||fs.readFileSync(process.env.LOOPFORGE_UNCONFIGURED_PASSWORD_FILE,'utf8').trim()})});
+  const login=await fetch(cfg.base+'/api/auth/password',{method:'POST',headers:{Origin:cfg.base,'Content-Type':'application/json'},body:JSON.stringify({login:process.env.LOOPFORGE_UNCONFIGURED_USER,password:process.env.LOOPFORGE_UNCONFIGURED_PASSWORD||fs.readFileSync(process.env.LOOPFORGE_UNCONFIGURED_PASSWORD_FILE!,'utf8').trim()})});
   assert.equal(login.status,200,'second account login');
-  const identity=(await login.json()).user;
-  const cookie=login.headers.get('set-cookie').split(';')[0];
-  const second=async(method,path,body,expected)=>{
+  const identity=(await login.json() as { user: { id: number; loginName: string } }).user;
+  const cookie=(login.headers.get('set-cookie')||'').split(';')[0];
+  const second=async(method: string,path: string,body: unknown,expected: number | number[])=>{
     const r=await fetch(cfg.base+path,{method,headers:{Cookie:cookie,Origin:cfg.base,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
-    assert.ok([].concat(expected).includes(r.status),`${method} ${path}: HTTP ${r.status}`);
+    const allowed=Array.isArray(expected)?expected:[expected];
+    assert.ok(allowed.includes(r.status),`${method} ${path}: HTTP ${r.status}`);
     return r;
   };
   const owner=await tokenOwner();

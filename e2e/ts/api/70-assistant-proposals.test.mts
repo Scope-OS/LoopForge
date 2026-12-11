@@ -7,7 +7,12 @@ import {cfg, uid} from '../lib/env.mjs';
 before(ensureProject);
 after(cleanup);
 
-function proposalSession(draft) {
+interface ProposalActionResponse {
+  followUp: { text: string } | null;
+  session: { messages: Array<{ content: string }> };
+}
+
+function proposalSession(draft: Record<string, unknown>) {
   return {
     projectId: cfg.projectId,
     title: 'LOOP proposal',
@@ -51,12 +56,12 @@ test('declining a start proposal returns one follow-up and then stays closed', a
   const id = uid('proposal');
   track(`session ${id}`, () => del(`/api/assistant/sessions/${id}`));
   await put(`/api/assistant/sessions/${id}`, proposalSession(startProposal));
-  const declined = await post(`/api/assistant/sessions/${id}/proposals`, {
+  const declined = await post<ProposalActionResponse>(`/api/assistant/sessions/${id}/proposals`, {
     messageIndex: 1,
     draftIndex: 0,
     decision: 'declined',
   });
-  assert.equal(declined.followUp.text, '不走 LOOP，这件事由你直接完成。');
+  assert.equal(declined.followUp!.text, '不走 LOOP，这件事由你直接完成。');
   assert.equal(JSON.parse(declined.session.messages[1].content).drafts[0].decision, 'declined');
   await api('POST', `/api/assistant/sessions/${id}/proposals`, {
     messageIndex: 1,
@@ -69,7 +74,7 @@ test('accepting a proposal records the decision without a follow-up', async () =
   const id = uid('proposal');
   track(`session ${id}`, () => del(`/api/assistant/sessions/${id}`));
   await put(`/api/assistant/sessions/${id}`, proposalSession(startProposal));
-  const accepted = await post(`/api/assistant/sessions/${id}/proposals`, {
+  const accepted = await post<ProposalActionResponse>(`/api/assistant/sessions/${id}/proposals`, {
     messageIndex: 1,
     draftIndex: 0,
     decision: 'accepted',
@@ -86,7 +91,7 @@ test('muting an optional proposal does not continue the turn, and a plain draft 
     body: {projectId: cfg.projectId, title: '积分排行榜', kind: 'requirement', workflowId: 'delivery'},
     proposal: {reason: '可选的后续工作', timing: 'end'},
   }));
-  const muted = await post(`/api/assistant/sessions/${id}/proposals`, {
+  const muted = await post<ProposalActionResponse>(`/api/assistant/sessions/${id}/proposals`, {
     messageIndex: 1,
     draftIndex: 0,
     decision: 'muted',

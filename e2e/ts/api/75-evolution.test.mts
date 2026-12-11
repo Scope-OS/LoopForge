@@ -45,7 +45,7 @@ test('evolution overview, diagnosis, SOP policies, asset versions and rollback',
   });
 
   // Overview, list, findings, proposals, policies, samples
-  const overview = await get(`/api/evolution/overview?projectId=${P}`);
+  const overview = await get<{ projectId: string; sops: Array<{ workflowId: string }> }>(`/api/evolution/overview?projectId=${P}`);
   assert.equal(overview.projectId, P);
   assert.ok(Array.isArray(overview.sops));
   assert.ok(overview.sops.some(s => s.workflowId === wfId));
@@ -62,7 +62,7 @@ test('evolution overview, diagnosis, SOP policies, asset versions and rollback',
   assert.ok(Array.isArray(await get(`/api/evolution/samples?projectId=${P}`)));
 
   // Deterministic diagnosis (no model call) & legacy project SOP detection toggle off
-  const diag = await post('/api/evolution/diagnose', { projectId: P });
+  const diag = await post<{ findings: unknown[] }>('/api/evolution/diagnose', { projectId: P });
   assert.ok(Array.isArray(diag.findings));
   const detect = await put(`/api/evolution/sop-detection?projectId=${P}`, { enabled: false, model: '' });
   assert.equal(detect.enabled, false);
@@ -91,7 +91,7 @@ test('evolution overview, diagnosis, SOP policies, asset versions and rollback',
   assert.equal(pol.level, 1);
 
   // Immutable asset versions timeline & rollback to v1
-  const versions = await get(`/api/evolution/assets/agent/${agentId}/versions`);
+  const versions = await get<{ assetId: string; versions?: unknown[] }>(`/api/evolution/assets/agent/${agentId}/versions`);
   assert.equal(versions.assetId, agentId);
   assert.ok((versions.versions || []).length >= 2, 'editing agent must record baseline + manual versions');
   const rolled = await post(`/api/evolution/assets/agent/${agentId}/rollback`, { version: 1, note: 'e2e rollback' });

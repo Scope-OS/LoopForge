@@ -6,8 +6,10 @@
 // platform-wide sync/knowledge settings.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, get, post, put, cleanup, track } from '../lib/api.mjs';
+import { api, get, post, cleanup, track, type ApiOptions } from '../lib/api.mjs';
 import { cfg } from '../lib/env.mjs';
+
+interface ErrorBody { error?: string; valid?: boolean; next?: unknown[]; }
 
 after(cleanup);
 
@@ -15,22 +17,22 @@ const MISSING = `${cfg.prefix}-missing-${cfg.runTag}`;
 
 // status sends one request and returns the status after checking it is one of
 // the accepted ones (api throws with the body otherwise).
-async function status(method, path, body, expect, opts = {}) {
+async function status(method: string, path: string, body: unknown, expect: number | number[], opts: ApiOptions = {}) {
   const res = await api(method, path, body, { expect, raw: true, ...opts });
   return res;
 }
 
 // binary fetches a download endpoint without reading the (large) body.
-async function binary(path) {
+async function binary(path: string) {
   const res = await fetch(cfg.base + path, { headers: { Authorization: `Bearer ${cfg.token}` }, signal: AbortSignal.timeout(60_000) });
   await res.body?.cancel();
   return res;
 }
 
-test('assistant entry points refuse to start a generation without a model key', { skip: cfg.model && 'a model key is configured: these calls would start real generations' }, async () => {
+test('assistant entry points refuse to start a generation without a model key', { skip: cfg.model ? 'a model key is configured: these calls would start real generations' : false }, async () => {
   for (const path of ['/api/assistant/chat', '/api/assistant/generations', `/api/assistant/tasks/${MISSING}/run`]) {
     const res = await status('POST', path, {}, [400, 404]);
-    assert.ok(res.data.error, `${path} explains the refusal`);
+    assert.ok((res.data as ErrorBody).error, `${path} explains the refusal`);
   }
   assert.ok(Array.isArray(await get('/api/assistant/references')));
 });
@@ -38,7 +40,7 @@ test('assistant entry points refuse to start a generation without a model key', 
 test('auth edges: code exchange needs a code, unconfigured OAuth and photo answer cleanly', async () => {
   for (const method of ['GET', 'POST']) {
     const res = await status(method, '/api/auth/exchange', method === 'POST' ? {} : undefined, [400]);
-    assert.match(res.data.error, /code/);
+    assert.match(String((res.data as ErrorBody).error ?? ''), /code/);
   }
   for (const path of ['/api/auth/gongfeng/start', '/api/auth/gongfeng/callback']) {
     const res = await fetch(cfg.base + path, { redirect: 'manual', headers: { Authorization: `Bearer ${cfg.token}` } });
@@ -49,7 +51,7 @@ test('auth edges: code exchange needs a code, unconfigured OAuth and photo answe
 });
 
 test('clarification endpoints validate the project and the issue', async () => {
-  assert.match((await status('POST', '/api/chat-clarify', {}, [400])).data.error, /projectId/);
+  assert.match(String(((await status('POST', '/api/chat-clarify', {}, [400])).data as ErrorBody).error ?? ''), /projectId/);
   assert.equal((await post('/api/chat-clarify/cancel', {})).cancelled, true);
   for (const sub of ['chat-clarify', 'chat-clarify/cancel', 'clarification']) {
     await status('GET', `/api/issues/${MISSING}/${sub}`, undefined, [404]);
@@ -57,8 +59,8 @@ test('clarification endpoints validate the project and the issue', async () => {
 });
 
 test('TAPD import and tracker sync reject incomplete requests before calling out', async () => {
-  assert.match((await status('POST', '/api/issues/import-tapd', {}, [400])).data.error, /projectId/);
-  assert.match((await status('POST', '/api/sync/create', {}, [400])).data.error, /issueId/);
+  assert.match(String(((await status('POST', '/api/issues/import-tapd', {}, [400])).data as ErrorBody).error ?? ''), /projectId/);
+  assert.match(String(((await status('POST', '/api/sync/create', {}, [400])).data as ErrorBody).error ?? ''), /issueId/);
 });
 
 test('knowledge: check reports its state, search and document validate input, the runner proxy is guarded', async () => {
@@ -89,7 +91,7 @@ test('MCP market install and import validate their payloads', async () => {
   await status('POST', '/api/mcp-market/install', {}, [400]);
   await status('POST', '/api/mcp-servers/import', {}, [400]);
   const res = await status('POST', '/api/mcp-servers/import', { projectId: cfg.projectId, json: 'not json' }, [400]);
-  assert.ok(res.data.error);
+  assert.ok((res.data as ErrorBody).error);
 });
 
 test('unknown bots, rooms and spaces answer 404', async () => {
@@ -101,7 +103,8 @@ test('unknown bots, rooms and spaces answer 404', async () => {
 
 test('schedule cron preview and shared-schedule publish/version edges answer cleanly', async () => {
   const preview = await status('GET', '/api/schedule-jobs/cron-preview?cron=0+9+*+*+1-5', undefined, [200]);
-  assert.ok(Array.isArray(preview.data?.next) && preview.data.next.length > 0, `cron-preview: ${JSON.stringify(preview.data)}`);
+  const next = (preview.data as ErrorBody | null)?.next;
+  assert.ok(Array.isArray(next) && next.length > 0, `cron-preview: ${JSON.stringify(preview.data)}`);
   await status('GET', '/api/schedule-jobs/cron-preview?cron=invalid', undefined, [400]);
   await status('GET', `/api/schedule-jobs/${MISSING}/publish-preview`, undefined, [404]);
   await status('POST', `/api/schedule-jobs/${MISSING}/publish`, {}, [404]);
@@ -109,7 +112,7 @@ test('schedule cron preview and shared-schedule publish/version edges answer cle
 });
 
 test('read-only status endpoints answer for a signed-in user', async () => {
-  const install = await get('/api/assistant/cli-install?engine=codex');
+  const install = await get<{ status: string }>('/api/assistant/cli-install?engine=codex');
   assert.ok(['installed', 'missing', 'installing', 'failed'].includes(install.status), install.status);
   await status('GET', '/api/assistant/cli-install?engine=not-a-cli', undefined, [400]);
 });
@@ -120,9 +123,9 @@ test('OTLP ingest accepts an empty export', async () => {
 
 test('platform admins and repository registration validate required fields', async () => {
   await status('PUT', '/api/platform/admins', {}, [400, 403]);
-  assert.match((await status('PUT', '/api/repositories', {}, [400])).data.error, /projectId/);
+  assert.match(String(((await status('PUT', '/api/repositories', {}, [400])).data as ErrorBody).error ?? ''), /projectId/);
   const english = await status('PUT', '/api/repositories', {}, [400], { headers: { 'Accept-Language': 'en-US' } });
-  assert.match(english.data.error, /Enter projectId and the GitHub repository URL \(repoUrl\)/);
+  assert.match(String((english.data as ErrorBody).error ?? ''), /Enter projectId and the GitHub repository URL \(repoUrl\)/);
 });
 
 test('run sub-resources of an unknown run answer 404 (or 400 for body-validated actions)', async () => {
@@ -137,7 +140,7 @@ test('run sub-resources of an unknown run answer 404 (or 400 for body-validated 
     await status(method, path, ['GET', 'DELETE'].includes(method) ? undefined : {}, [404]);
   }
   const siteBackend = await status('PUT', `${r}/preview/sites/1/backend`, { backendUrl: 'https://backend.example.test' }, [404]);
-  assert.match(siteBackend.data?.error ?? '', /^(run not found|preview is not enabled)$/);
+  assert.match((siteBackend.data as ErrorBody | null)?.error ?? '', /^(run not found|preview is not enabled)$/);
   await status('POST', `${r}/refresh-sop`, {}, [400, 404]);
   await status('POST', `${r}/signals`, {}, [400]);
   // Closing a preview session that does not exist is idempotent.
@@ -150,7 +153,7 @@ test('unknown tasks and workflows answer 404; token verification needs a valid u
   await status('PUT', `/api/workflows/${MISSING}/agents`, {}, [404]);
   for (const method of ['GET', 'POST']) {
     const res = await status(method, '/api/users/not-a-number/git-token/verify', method === 'POST' ? {} : undefined, [400]);
-    assert.equal(res.data.valid, false);
+    assert.equal((res.data as ErrorBody).valid, false);
   }
 });
 
@@ -190,7 +193,7 @@ test('runner management: register, heartbeat, runtime status, run limit, unknown
     t.skip(`runner registration is not available to this token (${reg.status})`);
     return;
   }
-  const { runnerId, sessionToken } = reg.data;
+  const { runnerId, sessionToken } = reg.data as { runnerId: string; sessionToken: string };
   assert.match(runnerId, /^runner-/);
   assert.match(sessionToken, /^afr_/);
   track(`runner ${runnerId}`, () => api('DELETE', `/api/runners/${runnerId}`, undefined, { expect: [200, 204, 404] }));

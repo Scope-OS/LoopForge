@@ -5,6 +5,20 @@ import assert from 'node:assert/strict';
 import { api, get, post, list, track, cleanup, ensureProject, tokenOwner, tokenBSkip, asB, withProjectMember } from '../lib/api.mjs';
 import { cfg } from '../lib/env.mjs';
 
+interface JoinRequest {
+  id: string;
+  projectId: string;
+  userId: number;
+  role: string;
+  status: string;
+}
+interface ProjectWithVersion {
+  id: string;
+  description?: string;
+  membersVersion?: number;
+  members?: Array<{ userId: number; role?: string }>;
+}
+
 before(ensureProject);
 after(cleanup);
 
@@ -16,8 +30,8 @@ test('project join requests withdraw, reject and approve with a versioned member
   await withProjectMember(applicant.id, null);
   const projectPath = `/api/projects/${encodeURIComponent(cfg.projectId)}`;
   const listPath = `/api/project-join-requests?projectId=${encodeURIComponent(cfg.projectId)}`;
-  const create = async () => {
-    const request = await post(`${projectPath}/join-requests`, { role: 'viewer', reason: `e2e join ${cfg.runTag}` }, asB());
+  const create = async (): Promise<JoinRequest> => {
+    const request = await post<JoinRequest>(`${projectPath}/join-requests`, { role: 'viewer', reason: `e2e join ${cfg.runTag}` }, asB());
     track(`join request ${request.id}`, () => post(`/api/project-join-requests/${request.id}/withdraw`, {}, asB({ expect: [200, 404, 409] })));
     assert.equal(request.projectId, cfg.projectId);
     assert.equal(request.userId, applicant.id);
@@ -37,12 +51,12 @@ test('project join requests withdraw, reject and approve with a versioned member
   assert.ok(list(await get(`${listPath}&status=rejected`, asB())).some(r => r.id === rejected.id));
 
   const approved = await create();
-  const beforeApproval = await get(projectPath);
-  const result = await post(`/api/project-join-requests/${approved.id}/approve`, { role: 'viewer' });
+  const beforeApproval = await get<ProjectWithVersion>(projectPath);
+  const result = await post<JoinRequest>(`/api/project-join-requests/${approved.id}/approve`, { role: 'viewer' });
   assert.equal(result.status, 'approved');
   assert.equal(result.role, 'viewer');
-  const current = await get(projectPath);
-  assert.equal(current.members.find(m => m.userId === applicant.id)?.role, 'viewer');
+  const current = await get<ProjectWithVersion>(projectPath);
+  assert.equal(current.members?.find(m => m.userId === applicant.id)?.role, 'viewer');
   assert.notEqual(current.membersVersion, beforeApproval.membersVersion);
   assert.ok(list(await get(`${listPath}&status=approved`)).some(r => r.id === approved.id));
   await post(`${projectPath}/join-requests`, {}, asB({ expect: 409 }));
