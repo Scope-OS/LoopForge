@@ -40,7 +40,9 @@ i18n/devflow-en ~/.loopforge-en update claude --project-root /path/to/project
 
 `build` exports `local/` from git (tracked files only), overlays the English assets, regenerates `.claude` / `.cursor` / the Codex agents, and sets the version to `<upstream>+en`. It refuses to build while an asset translation is missing or stale (`--allow-stale` overrides), and only ever deletes a directory it built itself.
 
-**Watch out:** updating a project with the stock `loopforge` / `devflow` CLI installs upstream's Chinese files again. `loopforge status` in the project shows the installed version: `+en` means English.
+**Watch out:** updating a project with the stock `loopforge` / `devflow` CLI installs upstream's Chinese files again. The installed version is recorded in the project's `.devflow/install-state.json` (`package_version`): `+en` means English.
+
+What stays Chinese in an English install, on purpose: upstream's tests, Python files whose Chinese is only in comments or docstrings (agents never see it), the observability dashboard HTML, keyword lists matched against user requests, and the Chinese halves of bilingual matchers (so existing Chinese artifacts and commands such as `/devflow 继续 <slug>` keep working). The devflow CLI's own `--help` text is also still Chinese.
 
 In English projects, the workflow's validators accept both Chinese and English artifact formats, so work started in Chinese still validates.
 
