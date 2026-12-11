@@ -110,6 +110,39 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(report.notes, [("docs/a.md", "matches Chinese literal")])
         self.assertEqual(report.exit_code, 0)
 
+    def test_orphan_kind_classified_by_path(self):
+        repo = new_repo({"local/skills/a.md": "# 中文\n", "local/skills/keep.md": "x"})
+        translate(repo, "local/skills/a.md")
+        manifest.record(repo, ["local/skills/a.md"])
+        write(repo, {"local/skills/a.md": "# English now\n"})
+        commit(repo)
+        report = manifest.status(repo)
+        self.assertEqual(report.orphaned, ["local/skills/a.md"])
+        self.assertEqual(report.kinds["local/skills/a.md"], "asset")
+
+    def test_forget_clears_orphan(self):
+        repo = new_repo({"docs/a.md": "# 设计文档\n", "docs/keep.md": "x"})
+        translate(repo, "docs/a.md")
+        manifest.record(repo, ["docs/a.md"])
+        commit(repo)
+        git(repo, "rm", "-q", "docs/a.md")
+        commit(repo)
+        manifest.forget(repo, ["docs/a.md"])
+        self.assertEqual(manifest.status(repo).orphaned, [])
+
+    def test_record_new_path_drops_renamed_old_entry(self):
+        repo = new_repo({"docs/a.md": "# 设计文档\n内容很长的一段文字，用于重命名检测。\n"})
+        translate(repo, "docs/a.md")
+        manifest.record(repo, ["docs/a.md"])
+        commit(repo)
+        git(repo, "mv", "docs/a.md", "docs/b.md")
+        git(repo, "mv", "i18n/en/docs/a.md", "i18n/en/docs/b.md")
+        commit(repo)
+        manifest.record(repo, ["docs/b.md"])
+        report = manifest.status(repo)
+        self.assertEqual((report.renamed, report.orphaned, report.missing), ([], [], []))
+        self.assertIn("docs/b.md", report.ok)
+
     def test_diff_shows_source_change(self):
         repo = new_repo({"docs/a.md": "# 设计文档\n"})
         translate(repo, "docs/a.md")

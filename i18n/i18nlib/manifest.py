@@ -87,6 +87,23 @@ def record(repo: Path, paths: List[str]) -> None:
         if note:
             entry["note"] = note
         data["entries"][path] = entry
+    # A recorded path that is the rename target of an old entry replaces it.
+    for old, old_entry in list(data["entries"].items()):
+        if old in entries or "depends_on" in old_entry or head_blob(repo, old) is not None:
+            continue
+        if _renames(repo, old_entry["source_commit"]).get(old) in entries:
+            del data["entries"][old]
+    save(repo, data)
+
+
+def forget(repo: Path, paths: List[str]) -> None:
+    """Drop manifest entries (for sources that were deleted or left scope)."""
+    data = load(repo)
+    unknown = [p for p in paths if p not in data["entries"]]
+    if unknown:
+        raise ManifestError("not in manifest: " + ", ".join(unknown))
+    for path in paths:
+        del data["entries"][path]
     save(repo, data)
 
 
@@ -125,7 +142,8 @@ def status(repo: Path) -> Report:
     data = load(repo)
     entries = data["entries"]
     report = Report()
-    in_scope = scope.resolve(repo, scope.load_scope(repo))
+    cfg = scope.load_scope(repo)
+    in_scope = scope.resolve(repo, cfg)
     report.kinds = {i.path: i.kind for i in in_scope}
     scoped = set(report.kinds)
 
@@ -151,11 +169,11 @@ def status(repo: Path) -> Report:
             report.notes.append((path, entry["note"]))
 
     for path in orphans:
+        report.kinds[path] = "asset" if scope.is_asset_path(path, cfg) else "doc"
         new = _renames(repo, entries[path]["source_commit"]).get(path)
         if new and new in report.missing:
             report.missing.remove(new)
             report.renamed.append((path, new))
-            report.kinds.setdefault(path, report.kinds.get(new, "doc"))
         else:
             report.orphaned.append(path)
     return report

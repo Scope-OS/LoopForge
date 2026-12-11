@@ -23,11 +23,15 @@ python3 i18n/i18n.py status          # missing / stale / renamed / orphaned
 Then ask Claude: *"update the stale translations"*. It uses the `translator` agent (`.claude/agents/translator.md`), which reads `python3 i18n/i18n.py diff <path>` to see exactly what changed upstream and updates the English to match. Afterwards:
 
 ```bash
-python3 i18n/i18n.py verify          # structure unchanged, no forbidden strings
+python3 i18n/i18n.py verify          # structure and heading levels unchanged, Chinese matchers kept,
+                                     # template headings accepted by the validators, no forbidden strings
 python3 i18n/i18n.py record <path>...    # mark those translations current
 ```
 
 `record --new` records translations that have no manifest entry yet. It never marks a stale translation current.
+
+- **Renamed upstream:** `git mv` the English file to the new path, update it, and `record` the new path; the old entry is dropped.
+- **Deleted upstream, or no longer Chinese (orphaned):** delete the English file and run `python3 i18n/i18n.py record --forget <path>`. Until then `build` refuses, and it never installs an orphaned translation over upstream's file.
 
 ## Running the agents in English
 
@@ -38,7 +42,7 @@ i18n/devflow-en ~/.loopforge-en install pi --edition portable --project-root /pa
 i18n/devflow-en ~/.loopforge-en update claude --project-root /path/to/project
 ```
 
-`build` exports `local/` from git (tracked files only), overlays the English assets, regenerates `.claude` / `.cursor` / the Codex agents, and sets the version to `<upstream>+en`. It refuses to build while an asset translation is missing or stale (`--allow-stale` overrides), and only ever deletes a directory it built itself.
+`build` exports `local/` from git (tracked files only), overlays the English assets, regenerates `.claude` / `.cursor` / the Codex agents, and sets the version to `<upstream>+en`. It refuses to build while an asset translation is missing, stale, renamed or orphaned (`--allow-stale` overrides), only ever deletes a directory it built itself, and builds into a temporary directory first, so a failed build leaves the previous one intact.
 
 **Watch out:** updating a project with the stock `loopforge` / `devflow` CLI installs upstream's Chinese files again. The installed version is recorded in the project's `.devflow/install-state.json` (`package_version`): `+en` means English.
 

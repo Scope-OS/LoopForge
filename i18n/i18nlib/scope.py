@@ -74,6 +74,15 @@ def _read(repo: Path, rel: str) -> str:
         return ""
 
 
+def is_asset_path(rel: str, cfg: dict) -> bool:
+    """Whether a path belongs to the agent-asset area, regardless of its content."""
+    if rel in cfg["asset_extra"]:
+        return True
+    in_root = any(rel.startswith(root.rstrip("/") + "/") for root in cfg["asset_roots"])
+    return in_root and not matches(rel, cfg["asset_exclude"]) \
+        and any(rel.endswith(ext) for ext in cfg["asset_ext"])
+
+
 def _is_asset(rel: str, text: str, cfg: dict) -> bool:
     in_root = any(rel.startswith(root.rstrip("/") + "/") for root in cfg["asset_roots"])
     if rel not in cfg["asset_extra"]:

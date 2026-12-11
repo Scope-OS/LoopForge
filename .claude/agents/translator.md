@@ -12,8 +12,8 @@ For each file you are given (a repo-relative source path):
 
 1. **New file (missing):** translate the whole source into `i18n/en/<same path>`.
 2. **Stale file:** run `python3 i18n/i18n.py diff <path>` to see what changed in the source since it was translated, and update the existing English to match. Don't retranslate unchanged parts.
-3. **Renamed file:** `git mv` the English file to the new path under `i18n/en/`, then treat it as stale.
-4. **Orphaned file:** report it; deleting it is the orchestrator's call.
+3. **Renamed file:** `git mv` the English file to the new path under `i18n/en/`, then treat it as stale. When the orchestrator records the new path, the old manifest entry is dropped automatically.
+4. **Orphaned file** (source deleted, or no longer Chinese): report it. The orchestrator decides, then removes the English file and runs `python3 i18n/i18n.py record --forget <path>`. Until then, `build` refuses to run and never installs the orphan.
 
 Rules:
 

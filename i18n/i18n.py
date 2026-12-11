@@ -47,6 +47,10 @@ def cmd_status(args) -> int:
 
 def cmd_record(args) -> int:
     try:
+        if args.forget:
+            manifest.forget(args.repo, args.paths)
+            print(f"forgot {len(args.paths)} entr{'y' if len(args.paths) == 1 else 'ies'}")
+            return 0
         if args.depends_on:
             if len(args.paths) != 1:
                 raise manifest.ManifestError("--depends-on takes exactly one path")
@@ -110,6 +114,8 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("record", help="mark translations as current with their source")
     s.add_argument("paths", nargs="*")
     s.add_argument("--new", action="store_true", help="record only translations with no entry yet")
+    s.add_argument("--forget", action="store_true",
+                   help="drop the entries for PATHS (source deleted or no longer in scope)")
     s.add_argument("--depends-on", nargs="+", metavar="DEP",
                    help="record PATH (e.g. i18n/ROLES.md) as derived from these sources")
     s.set_defaults(func=cmd_record)

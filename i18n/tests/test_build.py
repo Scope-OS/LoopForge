@@ -107,6 +107,29 @@ class BuildTest(unittest.TestCase):
         self.assertFalse((out / ".codebuddy/gone.md").exists())
         self.assertIn("local/.codebuddy/gone.md", result.skipped)
 
+    def test_out_of_scope_asset_translation_blocks_and_is_not_installed(self):
+        # Upstream rewrites the source without Chinese: it leaves scope, the old
+        # English must not be installed over the new upstream file.
+        repo, out = fixture_repo(), out_dir()
+        write(repo, {"local/.codebuddy/x.md": "# upstream now ships English\n"})
+        commit(repo)
+        with self.assertRaises(build.BuildError):
+            build.build(repo, out)
+        result = build.build(repo, out, allow_stale=True)
+        self.assertEqual((out / ".codebuddy/x.md").read_text(), "# upstream now ships English\n")
+        self.assertIn("local/.codebuddy/x.md", result.skipped)
+
+    def test_failed_build_keeps_previous_build(self):
+        repo, out = fixture_repo(), out_dir()
+        build.build(repo, out)
+        write(repo, {"i18n/en/local/scripts/build-classic-hosts.py": "raise SystemExit(3)\n"})
+        with self.assertRaises(build.BuildError):
+            build.build(repo, out, allow_stale=True)
+        self.assertTrue((out / ".i18n-build").is_file())
+        self.assertIn("English instructions", (out / ".claude/generated.md").read_text())
+        write(repo, {"i18n/en/local/scripts/build-classic-hosts.py": GENERATOR})
+        build.build(repo, out, allow_stale=True)
+
     def test_devflow_en_refuses_missing_build(self):
         missing = out_dir()
         proc = subprocess.run([str(REPO / "i18n/devflow-en"), str(missing), "--help"],

@@ -2,7 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from i18n.i18nlib.verify import forbidden_literals, protected_literals, verify_pair
+from i18n.i18nlib.verify import (check_template_headings, forbidden_literals, heading_matches,
+                                  protected_literals, verify_pair)
 from i18n.tests.helpers import REPO
 
 PROTECTED = ["TASK-0"]
@@ -88,3 +89,62 @@ class VerifyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MatcherPreservationTest(unittest.TestCase):
+    def test_heading_level_changed_fails(self):
+        self.assertTrue(pair("a.md", "# 标题\n## 验收标准\n内容\n", "# Title\n### Acceptance criteria\nBody\n"))
+
+    def test_py_regex_dropping_chinese_fails(self):
+        src = 'import re\nm = re.search(r"^###\\s+任务\\s+", t)\n'
+        en = 'import re\nm = re.search(r"^###\\s+Task\\s+", t)\n'
+        errors = pair("a.py", src, en)
+        self.assertTrue(any("任务" in e for e in errors), errors)
+
+    def test_py_regex_bilingual_ok(self):
+        src = 'import re\nm = re.search(r"^###\\s+任务\\s+", t)\n'
+        en = 'import re\nm = re.search(r"^###\\s+(?:任务|Task)\\s+", t)\n'
+        self.assertEqual(pair("a.py", src, en), [])
+
+    def test_py_alias_list_dropping_chinese_fails(self):
+        errors = pair("a.py", 'H = ["范围", "排除项"]\n', 'H = ["Scope", "排除项", "Out of scope"]\n')
+        self.assertTrue(any("范围" in e for e in errors), errors)
+
+    def test_py_prompt_lines_list_may_be_translated(self):
+        src = 'lines = ["## 用户目标", "- 先使用精简交接；再判断。"]\n'
+        en = 'lines = ["## User goal", "- Use the compact hand-off first; then decide."]\n'
+        self.assertEqual(pair("a.py", src, en), [])
+
+    def test_py_display_tuple_may_be_translated(self):
+        self.assertEqual(pair("a.py", 'M = {"SUMMARY": ("SUM", "汇总")}\n',
+                              'M = {"SUMMARY": ("SUM", "Summary")}\n'), [])
+
+
+CONCEPTS = [["范围", "scope"], ["排除项", "out of scope"], ["验收标准", "acceptance criteria"]]
+
+
+class TemplateHeadingTest(unittest.TestCase):
+    def test_template_with_alias_headings_ok(self):
+        text = "# Report\n## Scope\nx\n## Out of scope\ny\n## Acceptance criteria\nz\n"
+        self.assertEqual(check_template_headings(text, CONCEPTS), [])
+
+    def test_renamed_heading_fails(self):
+        text = "# Report\n## Range\nx\n## Out of scope\ny\n## Acceptance criteria\nz\n"
+        errors = check_template_headings(text, CONCEPTS)
+        self.assertTrue(any("scope" in e for e in errors), errors)
+
+    def test_out_of_scope_before_scope_fails(self):
+        text = "# Report\n## Out of scope\ny\n## Scope\nx\n## Acceptance criteria\nz\n"
+        self.assertTrue(check_template_headings(text, CONCEPTS))
+
+    def test_heading_matching_mirrors_upstream(self):
+        import sys
+        sys.path.insert(0, str(REPO / "local/skills/devflow/scripts"))
+        try:
+            from validate_artifacts import heading_matches as upstream
+        finally:
+            sys.path.pop(0)
+        cases = [("2. Scope", "scope"), ("Out of scope", "scope"), ("Context and scope", "scope"),
+                 ("风险、恢复与回滚", "风险、恢复与回滚"), ("Risks / rollback", "rollback"), ("Scoped", "scope")]
+        for heading, alias in cases:
+            self.assertEqual(heading_matches(heading, alias), upstream(heading, alias), (heading, alias))

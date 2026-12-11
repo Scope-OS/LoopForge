@@ -28,8 +28,22 @@ def _frontmatter(text: str):
     return pairs
 
 
+def _heading_levels(text: str) -> List[int]:
+    levels, in_fence = [], False
+    for line in text.splitlines():
+        if FENCE.match(line):
+            in_fence = not in_fence
+        elif not in_fence:
+            m = re.match(r"^(#{1,6})\s", line)
+            if m:
+                levels.append(len(m.group(1)))
+    return levels
+
+
 def _check_markdown(src: str, en: str) -> List[str]:
     errors = []
+    if _heading_levels(src) != _heading_levels(en):
+        errors.append("heading levels differ from source")
     sfm, efm = _frontmatter(src), _frontmatter(en)
     if (sfm is None) != (efm is None):
         errors.append("frontmatter added or removed")
@@ -118,15 +132,108 @@ class _Blank(ast.NodeTransformer):
     visit_List = visit_Tuple = visit_Set = _collapse
 
 
+ALIAS_MAX = 12
+
+
+def _alias_like(item: str) -> bool:
+    """A short label such as a heading alias, not a line of prompt text."""
+    return len(item) <= ALIAS_MAX and not re.match(r"^\s*(?:#|-|\d+\.)", item) \
+        and not re.search(r"[。；，：`{}]", item)
+
+
+RE_FUNCS = {"compile", "search", "match", "fullmatch", "finditer", "findall", "sub", "subn", "split"}
+CJK_RUN = re.compile(r"[\u4e00-\u9fff]+")
+
+
+def _matchers(tree: ast.AST):
+    """String constants that code matches with: regex patterns and list/set elements."""
+    regexes, collections = [], []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and isinstance(node.func.value, ast.Name) and node.func.value.id == "re" \
+                and node.func.attr in RE_FUNCS and node.args \
+                and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+            regexes.append(node.args[0].value)
+        elif isinstance(node, (ast.List, ast.Set)):
+            collections.append([e.value for e in node.elts
+                                if isinstance(e, ast.Constant) and isinstance(e.value, str)])
+    return regexes, collections
+
+
+def _check_matchers_kept(stree: ast.AST, etree: ast.AST) -> List[str]:
+    """Matching must stay bilingual: Chinese the source matches on must still be matched."""
+    errors = []
+    sre, scol = _matchers(stree)
+    ere, ecol = _matchers(etree)
+    for spat, epat in zip(sre, ere):
+        for run in CJK_RUN.findall(spat):
+            if run not in epat:
+                errors.append(f"regex no longer matches Chinese {run!r}: {epat!r}")
+    for sitems, eitems in zip(scol, ecol):
+        chinese = [item for item in sitems if CJK_RUN.search(item)]
+        if not chinese or not all(_alias_like(item) for item in chinese):
+            continue  # not an alias list (e.g. lines of prompt text)
+        for item in chinese:
+            if item not in eitems:
+                errors.append(f"Chinese alias {item!r} dropped from a list/set")
+    return errors
+
+
 def _check_python(src: str, en: str) -> List[str]:
     try:
         etree = ast.parse(en)
     except SyntaxError as exc:
         return [f"does not compile: {exc}"]
     stree = ast.parse(src)
-    if ast.dump(_Blank().visit(stree)) != ast.dump(_Blank().visit(etree)):
+    if ast.dump(_Blank().visit(ast.parse(src))) != ast.dump(_Blank().visit(ast.parse(en))):
         return ["code differs from source beyond string literals"]
-    return []
+    return _check_matchers_kept(stree, etree)
+
+
+# Mirrors normalize_heading/heading_matches in local/skills/devflow/scripts/validate_artifacts.py
+# (test_heading_matching_mirrors_upstream keeps them in step).
+def _normalize_heading(value: str) -> str:
+    value = re.sub(r"^\s*(?:\d+(?:\.\d+)*[.)、]?|[（(]?[一二三四五六七八九十]+[）)、.])\s*", "", value)
+    value = re.sub(r"[()（）\[\]【】{}]", " ", value)
+    value = re.sub(r"\s*(?:/|&|、|和|与|及|:|：|—|–|-)+\s*", " ", value)
+    return re.sub(r"\s+", " ", value.strip().lower())
+
+
+def heading_matches(heading: str, alias: str) -> bool:
+    heading, alias = _normalize_heading(heading), _normalize_heading(alias)
+    return heading == alias or bool(re.search(rf"(?:^|\s){re.escape(alias)}(?:$|\s)", heading))
+
+
+def check_template_headings(text: str, concepts: List[List[str]]) -> List[str]:
+    """Each required concept must be found by the validator, at the heading meant for it."""
+    headings = [line[3:].strip() for line in text.splitlines() if line.startswith("## ")]
+    errors = []
+    for concept in concepts:
+        found = next((h for h in headings if any(heading_matches(h, a) for a in concept)), None)
+        if found is None:
+            errors.append(f"no heading matches required section {concept[-1]!r}")
+            continue
+        exact = {_normalize_heading(a) for a in concept}
+        for other in concepts:
+            if other is not concept and _normalize_heading(found) in {_normalize_heading(a) for a in other} \
+                    and _normalize_heading(found) not in exact:
+                errors.append(f"section {concept[-1]!r} would be read from heading {found!r}")
+    return errors
+
+
+def verify_templates(repo: Path) -> List[str]:
+    repo = Path(repo)
+    manifest_path = repo / "local/skills/devflow/templates/manifest.json"
+    if not manifest_path.is_file():
+        return []
+    errors = []
+    for artifact in json.loads(manifest_path.read_text(encoding="utf-8")).get("artifacts", []):
+        template = artifact.get("template")
+        en = repo / manifest.EN_ROOT / "local/skills/devflow/templates" / str(template)
+        if template and artifact.get("content_concepts") and en.is_file():
+            errors.extend(f"{en}: {e}" for e in
+                          check_template_headings(en.read_text(encoding="utf-8"), artifact["content_concepts"]))
+    return errors
 
 
 def _check_shell(en_path: Path) -> List[str]:
@@ -202,4 +309,5 @@ def verify_all(repo: Path) -> List[str]:
             src = repo / rel
             if rel not in known and src.is_file():
                 errors.extend(verify_pair(src, file, protected, forbidden))
+    errors.extend(verify_templates(repo))
     return errors
