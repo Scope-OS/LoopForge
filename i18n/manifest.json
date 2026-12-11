@@ -30,6 +30,94 @@
       },
       "source_commit": "334c248a03a5b97b594fa8f055dc05693798b3cf"
     },
+    "local/.codebuddy/commands/abort-devflow.md": {
+      "source_blob": "9a75995b499b94ad0c97442213446f83043203b0",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/analyze-requirement.md": {
+      "source_blob": "35fce1d114a788214a447fbd36953e30fbf41c99",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/design-solution.md": {
+      "source_blob": "ec76fa347cd1f51dd76b47210f8218f577104a7f",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/develop-code.md": {
+      "source_blob": "e1630b958b672824d9a0871b4df15da71bf7c6ed",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/distill-knowledge.md": {
+      "source_blob": "0176267529677e833591038572b42bed9ab3c883",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/git-commit.md": {
+      "source_blob": "d54abd22a3b9f28ffdf86fb8cba3e8b9d8fc6645",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/git-prepare.md": {
+      "source_blob": "67c0d73132684909d53bf8ca70b79bd9d2227193",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/resume-devflow.md": {
+      "source_blob": "18c2f24b650dcd408ccff7cba51c9b8b616358c5",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/review-code.md": {
+      "source_blob": "200e605f4bf84b8f549c57aa2ed6acbf48c6cfb5",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/run-tests.md": {
+      "source_blob": "bcf0ec94742b27aa66197b40513c54462a12af72",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/start-devflow.md": {
+      "source_blob": "b6e12dee02577e51446b6c2539dab005eaa6c0c8",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/commands/status-devflow.md": {
+      "source_blob": "6b52f8f25ef222252bdc62c506a4269c52ed4773",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/agent-observability/references/quickstart.md": {
+      "source_blob": "e5c082321db3e284ace15ae51b54f68fb0c33d0b",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/agent-observability/references/schema-v2.md": {
+      "source_blob": "ef9c02876de039de41697caa749ac156f18549ae",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/agent-observability/scripts/build_dashboard_data.py": {
+      "source_blob": "ec5f234bb1bddc212bf70ca8c8ba9f5e0d6a6ba5",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/agent-observability/scripts/core/agent_identity.py": {
+      "source_blob": "1255f2e07cc72893bcf4a881fd4d9481904a5a07",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/agent-observability/scripts/core/envfile.py": {
+      "source_blob": "a7acf86e37a4fe65df4b2ef27cc06a0d0faf2970",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/agent-observability/scripts/core/runtime.py": {
+      "source_blob": "a37a02a46ac06107e32e76e6c92a0801c8f1bace",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/agent-observability/templates/settings-hook.json": {
+      "source_blob": "7646ee78866029be0e3eb50aac0d2130e5122d26",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/knowledge-distillation/SKILL.md": {
+      "source_blob": "7b3de183db139bcb7072f3d9076c2ff45145368b",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/tech-design/SKILL.md": {
+      "source_blob": "62aa512490501428f78da34dfc129d3eaacf9e76",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
+    "local/.codebuddy/skills/tech-design/references/general.md": {
+      "source_blob": "b3fa1a2404c9d0b56c820a4b5e39f351af4c05d1",
+      "source_commit": "ded870cc4059e120c640f9dfa8e73f7127a22e13"
+    },
     "local/README.md": {
       "source_blob": "10a061ebe3106616c9e3a4c32e2a078722360d62",
       "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"

@@ -1,0 +1,45 @@
+---
+description: Run code development on its own (spawn developer to run TASK-03)
+argument-hint: [TASK_SLUG]
+allowed-tools: ["task", "read_file", "write_to_file", "execute_command", "codebase_search", "search_content", "replace_in_file"]
+---
+
+# /develop-code
+
+## Usage
+```
+/develop-code [TASK_SLUG]
+```
+
+Runs only the code development stage (TASK-03), without starting the full devflow workflow. Use it when:
+- Design is done and you only want the code implementation
+- You want to rerun code development (e.g. after a fix)
+
+## Preconditions
+
+- `workflow-state.json` exists and `TASK-02` is completed
+- `02-design/execution-plan.md` exists
+- `size_class ∈ {medium, large}`
+
+## Main Agent actions
+
+### Step 1: Check the environment
+
+1. Read `workflow-state.json` → check the preconditions
+2. No TASK_SLUG passed → read it from the JSON
+
+### Step 2: spawn developer
+
+```
+Task(subagent_name="developer", mode="bypassPermissions",
+     prompt="Run the TASK-03 code implementation. workflow_state_path={path}")
+```
+
+### Step 3: Wait for completion
+
+When developer finishes it produces:
+- `{artifacts_dir}/03-code/change-report.md`
+
+### Completion message
+
+Output: Code development is complete; run `/review-code` to move on to the code review stage.
