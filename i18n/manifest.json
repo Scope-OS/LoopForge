@@ -8,6 +8,10 @@
       "source_blob": "06544c89171013c39e50f9776bd0e9d4f7a914f9",
       "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
     },
+    "design.md": {
+      "source_blob": "d7996b4ced15279d9436adcfac63b1dba65d14aa",
+      "source_commit": "fb914201978e800486c9f1ef2407da200ac1263d"
+    },
     "e2e/README.md": {
       "source_blob": "cec4972313d55c6b6325853a19dfa33730232dbb",
       "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
