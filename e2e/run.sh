@@ -8,6 +8,7 @@
 # A final sweep removes anything an interrupted scenario left behind.
 set -uo pipefail
 cd "$(dirname "$0")"
+bash ../scripts/build-e2e.sh || exit 1
 
 what="${1:-all}"
 status=0

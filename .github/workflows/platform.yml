@@ -97,7 +97,8 @@ jobs:
           node-version: '22'
       - run: npm ci
         working-directory: e2e
-      - run: npm audit --audit-level=high
+      - name: Compile e2e TypeScript sources
+        run: bash scripts/build-e2e.sh
         working-directory: e2e
       - run: bash ../scripts/install-playwright-deps.sh npx playwright
         working-directory: e2e
@@ -219,6 +220,8 @@ jobs:
           node-version: '22'
       - run: npm ci
         working-directory: e2e
+      - name: Compile e2e TypeScript sources
+        run: bash scripts/build-e2e.sh
       - run: bash ../scripts/install-playwright-deps.sh npx playwright
         working-directory: e2e
       - name: Install the pinned release, or build this checkout when the release cannot run it

@@ -11,31 +11,48 @@ const agentCLIs = new Set(['agy', 'cursor', 'dsh', 'kimi', 'opencode', 'pi', 'zc
 const codeBuddyEnvironments = new Set(['', 'internal', 'ioa']);
 const githubHost = 'github.com';
 
-function isObject(value) {
+interface CredentialsUpdate {
+  codeBuddyApiKey?: string;
+  codexApiKey?: string;
+  claudeCodeApiKey?: string;
+  codeBuddyInternetEnvironment?: string;
+  agentCliCredentials?: Record<string, { apiKey: string }>;
+  [key: string]: unknown;
+}
+interface ConfiguredAccount {
+  login: string;
+  password: string;
+  update: CredentialsUpdate;
+  keyCount: number;
+  gitToken: string;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function readAccounts(file) {
-  let raw;
+function readAccounts(file: string): ConfiguredAccount[] {
+  let raw: string;
   try {
     raw = readFileSync(file, 'utf8').trim();
-  } catch (error) {
-    throw new Error(`Test credentials: cannot read configuration file (${error.code || 'file error'}).`);
+  } catch (error: unknown) {
+    const code = isObject(error) && typeof error.code === 'string' ? error.code : 'file error';
+    throw new Error(`Test credentials: cannot read configuration file (${code}).`);
   }
   if (!raw) return [];
 
-  let config;
+  let config: unknown;
   try {
     config = JSON.parse(raw);
   } catch {
     throw new Error('Test credentials: configuration file contains invalid JSON.');
   }
-  if (!Array.isArray(config?.accounts)) {
+  if (!isObject(config) || !Array.isArray(config.accounts)) {
     throw new Error('Test credentials: configuration must contain an accounts array.');
   }
 
-  const accounts = [];
-  const seen = new Set();
+  const accounts: ConfiguredAccount[] = [];
+  const seen = new Set<string>();
   for (const [index, account] of config.accounts.entries()) {
     const label = `Test credentials: account #${index + 1}`;
     if (!isObject(account) || (account.apiKeys !== undefined && !isObject(account.apiKeys))) {
@@ -44,10 +61,10 @@ function readAccounts(file) {
     if (account.gitToken != null && typeof account.gitToken !== 'string') {
       throw new Error(`${label} gitToken must be a string or null.`);
     }
-    const gitToken = account.gitToken?.trim() ?? '';
-    const update = {};
+    const gitToken = (typeof account.gitToken === 'string' ? account.gitToken.trim() : '') ?? '';
+    const update: CredentialsUpdate = {};
     let keyCount = 0;
-    for (const [provider, value] of Object.entries(account.apiKeys ?? {})) {
+    for (const [provider, value] of Object.entries((account.apiKeys as Record<string, unknown> | undefined) ?? {})) {
       if (value === null) continue;
       if (typeof value !== 'string') {
         throw new Error(`${label} apiKeys values must be strings or null.`);
@@ -82,7 +99,7 @@ function readAccounts(file) {
       throw new Error(`${label} (${login}) needs password environment variable ${passwordEnv}.`);
     }
     if (update.codeBuddyApiKey && codeBuddyInternetEnvironment !== undefined) {
-      if (!codeBuddyEnvironments.has(codeBuddyInternetEnvironment)) {
+      if (typeof codeBuddyInternetEnvironment !== 'string' || !codeBuddyEnvironments.has(codeBuddyInternetEnvironment)) {
         throw new Error(`${label} codeBuddyInternetEnvironment must be "", "internal", or "ioa".`);
       }
       update.codeBuddyInternetEnvironment = codeBuddyInternetEnvironment;
@@ -92,10 +109,10 @@ function readAccounts(file) {
   return accounts;
 }
 
-function testBase(raw) {
-  let base;
+function testBase(raw: string | undefined): URL {
+  let base: URL;
   try {
-    base = new URL(raw);
+    base = new URL(raw!);
   } catch {
     throw new Error('Test credentials: set AGENTFLOW_E2E_BASE to the test deployment URL.');
   }
@@ -107,10 +124,10 @@ function testBase(raw) {
   return base;
 }
 
-async function request(base, path, method, data, action, cookie) {
-  const headers = { Origin: base.origin, 'Content-Type': 'application/json' };
+async function request(base: URL, path: string, method: string, data: unknown, action: string, cookie?: string): Promise<Response> {
+  const headers: Record<string, string> = { Origin: base.origin, 'Content-Type': 'application/json' };
   if (cookie) headers.Cookie = cookie;
-  let response;
+  let response: Response;
   try {
     response = await fetch(base.origin + base.pathname.replace(/\/+$/, '') + path, {
       method, headers, body: JSON.stringify(data),
@@ -127,16 +144,16 @@ async function request(base, path, method, data, action, cookie) {
   return response;
 }
 
-async function saveGitHubToken(base, path, cookie, login, token) {
+async function saveGitHubToken(base: URL, path: string, cookie: string, login: string, token: string): Promise<void> {
   const response = await request(base, path, 'GET', undefined, `read Git credentials for ${login}`, cookie);
-  const credentials = await response.json().catch(() => null);
+  const credentials = (await response.json().catch(() => null)) as Array<{ id?: string; name?: string; platform?: string; username?: string; host?: string; managed?: boolean }> | null;
   if (!Array.isArray(credentials)) {
     throw new Error(`Test credentials: unexpected Git credentials response for ${login}.`);
   }
 
   // An existing personal credential must be updated by ID. The list carries
   // only metadata, so we can preserve its settings while replacing the token.
-  const existing = credentials.find(credential => credential?.host === githubHost && !credential.managed);
+  const existing = credentials.find((credential) => credential?.host === githubHost && !credential.managed);
   const update = existing
     ? { id: existing.id, name: existing.name, platform: existing.platform, username: existing.username }
     : { name: 'GitHub E2E', platform: 'github' };
@@ -150,7 +167,7 @@ async function saveGitHubToken(base, path, cookie, login, token) {
 export async function setupModelKeys(
   file = process.env.AGENTFLOW_E2E_MODEL_KEYS_FILE,
   rawBase = process.env.AGENTFLOW_E2E_BASE,
-) {
+): Promise<void> {
   if (!file?.trim()) return;
   const accounts = readAccounts(file.trim());
   if (accounts.length === 0) {
@@ -160,14 +177,14 @@ export async function setupModelKeys(
   const base = testBase(rawBase);
 
   // Validate every account before writing through the personal settings APIs.
-  const sessions = [];
+  const sessions: Array<{ account: ConfiguredAccount; id: number; cookie: string }> = [];
   for (const account of accounts) {
     const { login, password } = account;
     const response = await request(base, '/api/auth/password', 'POST', { login, password }, `login for ${login}`);
     const cookie = response.headers.getSetCookie()
-      .find(value => value.startsWith('agentflow_user='))?.split(';', 1)[0];
-    const user = (await response.json().catch(() => null))?.user;
-    if (!cookie || cookie === 'agentflow_user=' || !Number.isSafeInteger(user?.id) || user.id <= 0 ||
+      .find((value) => value.startsWith('agentflow_user='))?.split(';', 1)[0];
+    const user = ((await response.json().catch(() => null)) as { user?: { id?: number; loginName?: string } } | null)?.user;
+    if (!cookie || cookie === 'agentflow_user=' || typeof user?.id !== 'number' || !Number.isSafeInteger(user.id) || user.id <= 0 ||
         typeof user.loginName !== 'string' || user.loginName.toLowerCase() !== login.toLowerCase()) {
       throw new Error(`Test credentials: login for ${login} did not return a matching user session.`);
     }
@@ -191,8 +208,8 @@ export async function setupModelKeys(
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     await setupModelKeys();
-  } catch (error) {
-    console.error(error.message);
+  } catch (error: unknown) {
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
 }

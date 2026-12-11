@@ -12,11 +12,43 @@
 // expanded count is printed too).
 import fs from 'node:fs';
 
+export interface RouteDef {
+  method: string;
+  path: string;
+}
+export interface CompiledRoute extends RouteDef {
+  segs: string[];
+  key: string;
+}
+export interface RouteCoverageArgs {
+  routes: string;
+  logs: string[];
+  min: number | null;
+  json: string;
+}
+export interface RouteHit {
+  count: number;
+  codes: Record<string, number>;
+}
+export interface RouteCoverageResult {
+  total: number;
+  covered: number;
+  pct: number;
+  succeeded: number;
+  successPct: number;
+  errorOnly: string[];
+  expandedTotal: number;
+  requests: number;
+  unmatched: number;
+  uncovered: string[];
+  hits: Record<string, RouteHit>;
+}
+
 const HTTP_LINE = /\[HTTP\] ([A-Z]+) (\S+) -> (\d{3})/;
 const ANY_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'CONNECT', 'TRACE'];
 
-export function parseArgs(argv) {
-  const args = { routes: '', logs: [], min: null, json: '' };
+export function parseArgs(argv: string[]): RouteCoverageArgs {
+  const args: RouteCoverageArgs = { routes: '', logs: [], min: null, json: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--routes') args.routes = argv[++i];
@@ -30,21 +62,21 @@ export function parseArgs(argv) {
 }
 
 // collapseAny folds a path registered for all nine methods into one ANY route.
-export function collapseAny(routes) {
-  const byPath = new Map();
+export function collapseAny(routes: RouteDef[]): RouteDef[] {
+  const byPath = new Map<string, Set<string>>();
   for (const r of routes) {
     if (!byPath.has(r.path)) byPath.set(r.path, new Set());
-    byPath.get(r.path).add(r.method);
+    byPath.get(r.path)!.add(r.method);
   }
-  const out = [];
-  for (const [path, methods] of byPath) {
-    if (ANY_METHODS.every(m => methods.has(m))) out.push({ method: 'ANY', path });
-    else for (const m of methods) out.push({ method: m, path });
+  const out: RouteDef[] = [];
+  for (const [p, methods] of byPath) {
+    if (ANY_METHODS.every((m) => methods.has(m))) out.push({ method: 'ANY', path: p });
+    else for (const m of methods) out.push({ method: m, path: p });
   }
   return out.sort((a, b) => (a.path === b.path ? a.method.localeCompare(b.method) : a.path.localeCompare(b.path)));
 }
 
-function compile(route) {
+function compile(route: RouteDef): CompiledRoute {
   const segs = route.path.split('/').slice(1);
   return { ...route, segs, key: `${route.method} ${route.path}` };
 }
@@ -52,8 +84,8 @@ function compile(route) {
 // matchScore returns null when the request path does not match the route, or a
 // score array where static segments outrank :params, which outrank *wildcards,
 // mirroring gin's priority.
-function matchScore(route, parts) {
-  const score = [];
+function matchScore(route: CompiledRoute, parts: string[]): number[] | null {
+  const score: number[] = [];
   for (let i = 0; i < route.segs.length; i++) {
     const seg = route.segs[i];
     if (seg.startsWith('*')) {
@@ -70,19 +102,19 @@ function matchScore(route, parts) {
   return parts.length === route.segs.length ? score : null;
 }
 
-function better(a, b) {
+function better(a: number[], b: number[]): boolean {
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] > b[i];
   return a.length > b.length;
 }
 
-export function matchRoute(compiled, method, path) {
-  const parts = path.split('?')[0].split('/').slice(1);
-  let best = null;
-  let bestScore = null;
+export function matchRoute(compiled: CompiledRoute[], method: string, p: string): CompiledRoute | null {
+  const parts = p.split('?')[0].split('/').slice(1);
+  let best: CompiledRoute | null = null;
+  let bestScore: number[] | null = null;
   for (const r of compiled) {
     if (r.method !== method && r.method !== 'ANY') continue;
     const s = matchScore(r, parts);
-    if (s && (!best || better(s, bestScore))) {
+    if (s && (!best || better(s, bestScore!))) {
       best = r;
       bestScore = s;
     }
@@ -90,9 +122,9 @@ export function matchRoute(compiled, method, path) {
   return best;
 }
 
-export function computeCoverage(routes, logText) {
+export function computeCoverage(routes: RouteDef[], logText: string): RouteCoverageResult {
   const compiled = collapseAny(routes).map(compile);
-  const hits = new Map();
+  const hits = new Map<string, RouteHit>();
   let requests = 0;
   let unmatched = 0;
   for (const line of logText.split('\n')) {
@@ -109,12 +141,12 @@ export function computeCoverage(routes, logText) {
     h.codes[m[3]] = (h.codes[m[3]] || 0) + 1;
     hits.set(r.key, h);
   }
-  const covered = compiled.filter(r => hits.has(r.key));
-  const uncovered = compiled.filter(r => !hits.has(r.key)).map(r => r.key);
+  const covered = compiled.filter((r) => hits.has(r.key));
+  const uncovered = compiled.filter((r) => !hits.has(r.key)).map((r) => r.key);
   // A route only counts as successfully exercised when some request got a 2xx
   // (or 3xx for redirects); 4xx/5xx-only routes were reached but not proven to work.
-  const succeeded = covered.filter(r => Object.keys(hits.get(r.key).codes).some(c => c < '400'));
-  const errorOnly = covered.filter(r => !succeeded.includes(r)).map(r => r.key);
+  const succeeded = covered.filter((r) => Object.keys(hits.get(r.key)!.codes).some((c) => c < '400'));
+  const errorOnly = covered.filter((r) => !succeeded.includes(r)).map((r) => r.key);
   const total = compiled.length;
   return {
     total,
@@ -131,10 +163,10 @@ export function computeCoverage(routes, logText) {
   };
 }
 
-function main() {
+function main(): void {
   const args = parseArgs(process.argv.slice(2));
-  const routes = JSON.parse(fs.readFileSync(args.routes, 'utf8'));
-  const log = args.logs.map(f => fs.readFileSync(f, 'utf8')).join('\n');
+  const routes = JSON.parse(fs.readFileSync(args.routes, 'utf8')) as RouteDef[];
+  const log = args.logs.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
   const res = computeCoverage(routes, log);
   console.log(`e2e route coverage: ${res.covered}/${res.total} = ${res.pct.toFixed(1)}% ` +
     `(${res.requests} logged requests, ${res.unmatched} not matching any route; ` +

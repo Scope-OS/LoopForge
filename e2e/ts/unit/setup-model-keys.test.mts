@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { setupModelKeys } from '../setup-model-keys.mjs';
 
 const base = 'http://127.0.0.1:8090';
 const passwordEnv = 'LOOPFORGE_TEST_MODEL_KEYS_FIXTURE_PASSWORD';
 const password = 'fixture-password';
 
-function configFile(t, contents) {
+function configFile(t: TestContext, contents: unknown): string {
   const dir = mkdtempSync(join(tmpdir(), 'loopforge-model-keys-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'keys.json');
@@ -17,7 +17,7 @@ function configFile(t, contents) {
   return file;
 }
 
-function setFixturePassword(t) {
+function setFixturePassword(t: TestContext): void {
   const previous = process.env[passwordEnv];
   process.env[passwordEnv] = password;
   t.after(() => {
@@ -53,17 +53,18 @@ test('updates each test account with its own model keys, CodeBuddy edition, and 
       apiKeys: { codebuddy: 'fake-cn', codex: 'fake-codex', 'claude-code': null },
     },
   ] });
-  const requests = [];
-  const users = { 'e2e-models': 41, 'e2e-codebuddy-cn': 42 };
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(options.redirect, 'error');
-    assert.equal(options.headers.Origin, base);
-    const body = options.body === undefined ? undefined : JSON.parse(options.body);
-    requests.push([options.method, url, options.headers.Cookie, body]);
-    if (options.method === 'GET') return Response.json([]);
-    if (options.method === 'PUT') return Response.json({});
-    const id = users[body.login];
-    return Response.json({ user: { id, loginName: body.login } }, {
+  const requests: Array<[string, string | URL | globalThis.Request, string | undefined, unknown]> = [];
+  const users: Record<string, number> = { 'e2e-models': 41, 'e2e-codebuddy-cn': 42 };
+  t.mock.method(globalThis, 'fetch', async (url: string | URL | globalThis.Request, options?: RequestInit) => {
+    assert.equal(options?.redirect, 'error');
+    const hdrs = (options?.headers || {}) as Record<string, string>;
+    assert.equal(hdrs.Origin, base);
+    const body = options?.body === undefined ? undefined : JSON.parse(String(options.body)) as { login: string };
+    requests.push([options?.method || 'GET', url, hdrs.Cookie, body]);
+    if (options?.method === 'GET') return Response.json([]);
+    if (options?.method === 'PUT') return Response.json({});
+    const id = users[body!.login];
+    return Response.json({ user: { id, loginName: body!.login } }, {
       headers: { 'Set-Cookie': `agentflow_user=session-${id}; Path=/; HttpOnly` },
     });
   });
@@ -98,17 +99,18 @@ test('imports a GitHub-only token and replaces an existing credential by ID', as
   const existingGitHub = {
     id: 'github-id', host: 'github.com', name: 'Existing GitHub', platform: 'github', username: 'octo',
   };
-  let credentials = [otherHost];
-  const requests = [];
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
+  let credentials: Array<Record<string, unknown>> = [otherHost];
+  const requests: Array<[string | undefined, unknown]> = [];
+  t.mock.method(globalThis, 'fetch', async (url: string | URL | globalThis.Request, options?: RequestInit) => {
     if (url === base + '/api/auth/password') {
       return Response.json({ user: { id: 43, loginName: login } }, {
         headers: { 'Set-Cookie': 'agentflow_user=session-43; Path=/' },
       });
     }
     assert.equal(url, path);
-    assert.equal(options.headers.Cookie, 'agentflow_user=session-43');
-    requests.push([options.method, options.body === undefined ? undefined : JSON.parse(options.body)]);
+    const hdrs = (options?.headers || {}) as Record<string, string>;
+    assert.equal(hdrs.Cookie, 'agentflow_user=session-43');
+    requests.push([options?.method, options?.body === undefined ? undefined : JSON.parse(String(options.body))]);
     return Response.json(credentials);
   });
 
@@ -149,9 +151,9 @@ test('a failed login blocks every save and reports only the HTTP status', async 
     { login: 'e2e-models', passwordEnv, apiKeys: { dsh: 'fake-dsh' } },
     { login: 'e2e-codebuddy-cn', passwordEnv, apiKeys: { codebuddy: 'fake-cn' } },
   ] });
-  const fetch = t.mock.method(globalThis, 'fetch', async (url, { method, body }) => {
-    assert.equal(method, 'POST');
-    const { login } = JSON.parse(body);
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url: string | URL | globalThis.Request, init?: RequestInit) => {
+    assert.equal(init?.method, 'POST');
+    const { login } = JSON.parse(String(init?.body)) as { login: string };
     if (login !== 'e2e-models') return new Response('fake-secret-in-error', { status: 401 });
     return Response.json({ user: { id: 41, loginName: login } }, {
       headers: { 'Set-Cookie': 'agentflow_user=session-41; Path=/' },

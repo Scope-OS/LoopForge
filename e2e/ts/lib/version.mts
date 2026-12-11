@@ -3,13 +3,13 @@
 // missing components count as 0, and malformed input is treated as older.
 // String comparison is wrong here ('0.10.1' < '0.3.0' lexically).
 
-const parse = v => {
+const parse = (v: unknown): number[] | null => {
   const parts = String(v ?? '').trim().replace(/^v/, '').split('.');
-  const out = parts.map(p => (/^\d+$/.test(p) ? Number(p) : NaN));
+  const out = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
   return out.some(Number.isNaN) ? null : out;
 };
 
-export function versionAtLeast(have, want) {
+export function versionAtLeast(have: unknown, want: unknown): boolean {
   const h = parse(have);
   if (!h) return false;
   const w = parse(want) || [];

@@ -11,73 +11,123 @@ import { fileURLToPath } from 'node:url';
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', 'app');
 const files = ['issue-model.js', 'flow-history.js', 'flow-viewport.js', 'flow-palette.js', 'flows.js'];
 
-const fakeEl = (extra = {}) => ({
+interface FakeDesignerEl {
+  value: string;
+  innerHTML: string;
+  textContent: string;
+  hidden: boolean;
+  dataset: Record<string, string>;
+  classList: { toggle: () => void; add: () => void; remove: () => void; contains: () => boolean };
+  querySelectorAll: () => FakeDesignerEl[];
+  [key: string]: unknown;
+}
+interface DesignerNode {
+  id: string;
+  name: string;
+  type: string;
+  position: { x: number; y: number };
+  rejectTo: string;
+  onFailure: string;
+  [key: string]: unknown;
+}
+interface DesignerWorkflow {
+  id: string;
+  projectId?: string;
+  name: string;
+  version?: number;
+  revision?: number;
+  status?: string;
+  generic?: boolean;
+  nodes: DesignerNode[];
+  edges?: Array<{ id: string; source: string; target: string; when: string }>;
+}
+interface DesignerCtx extends vm.Context {
+  state: {
+    workflow: DesignerWorkflow | null;
+    workflowDirty?: boolean;
+    selectedNode?: string | null;
+    authRequired?: boolean;
+    currentUser?: { id: number };
+    data: { workflows: DesignerWorkflow[]; agents: unknown[]; executors: unknown[]; projects: unknown[]; sandboxes: unknown[] };
+    projectFilter: string;
+  };
+  lfT?: (zh: string) => string;
+  window?: DesignerCtx;
+  workflowStages?: (wf: DesignerWorkflow) => DesignerNode[][];
+}
+
+const fakeEl = (extra: Partial<FakeDesignerEl> = {}): FakeDesignerEl => ({
   value: '', innerHTML: '', textContent: '', hidden: false, dataset: {},
   classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
   querySelectorAll: () => [],
   ...extra,
 });
 
-function load({ workflows = [], projectId = 'p1', elements = {}, groups = [], agents = [] } = {}) {
-  const toasts = [];
-  const store = new Map();
+function load({ workflows = [], projectId = 'p1', elements = {}, groups = [], agents = [] }: {
+  workflows?: DesignerWorkflow[];
+  projectId?: string;
+  elements?: Record<string, FakeDesignerEl>;
+  groups?: FakeDesignerEl[];
+  agents?: Array<{ id: string; name: string; projectId: string }>;
+} = {}) {
+  const toasts: string[] = [];
+  const store = new Map<string, string>();
   const canvas = { getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 }), clientWidth: 800, clientHeight: 600 };
   const document = {
-    getElementById: id => (id === 'canvas' ? canvas : elements[id] ?? null),
+    getElementById: (id: string) => (id === 'canvas' ? canvas : elements[id] ?? null),
     querySelector: () => null,
-    querySelectorAll: sel => (sel === '#flowPaletteBody .fd-pal-group' ? groups : []),
+    querySelectorAll: (sel: string) => (sel === '#flowPaletteBody .fd-pal-group' ? groups : []),
   };
-  const ctx = {
+  const ctx: DesignerCtx = {
     console, JSON, Math, Date, Set, Map, setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
     document,
-    localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
-    CSS: { escape: s => s },
+    localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, String(v)) },
+    CSS: { escape: (s: string) => s },
     state: { workflow: null, data: { workflows, agents: [], executors: [], projects: [], sandboxes: [] }, projectFilter: projectId },
     $: () => null, $$: () => [],
-    toast: m => toasts.push(m),
+    toast: (m: string) => toasts.push(m),
     // flow-palette.js renders its empty state through the page's lfT i18n
     // helper (window.lfT in the browser); stub it with the default Chinese
     // text the assertions below expect.
-    window: { lfT: zh => zh },
-    uid: p => `${p}-${Math.random().toString(36).slice(2, 8)}`,
-    clone: v => JSON.parse(JSON.stringify(v)),
-    escapeHTML: v => String(v ?? ''),
+    uid: (p: string) => `${p}-${Math.random().toString(36).slice(2, 8)}`,
+    clone: <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T,
+    escapeHTML: (v: unknown) => String(v ?? ''),
     afConfirm: async () => true,
-    catalogForeign: pid => !!pid && pid !== projectId,
-    catalogGeneric: wf => !!wf?.generic,
+    catalogForeign: (pid?: string) => !!pid && pid !== projectId,
+    catalogGeneric: (wf?: { generic?: boolean }) => !!wf?.generic,
     catalogVisible: () => true,
     isPlatformAdmin: () => false,
-    projectMemberRole: role => String(role || 'member').trim().toLowerCase(),
-    catalogWorkflows: () => workflows.filter(w => !w.generic),
+    projectMemberRole: (role?: string) => String(role || 'member').trim().toLowerCase(),
+    catalogWorkflows: () => workflows.filter((w) => !w.generic),
     workflowAgents: () => agents,
-    normalizeRoleName: name => String(name || "").trim().toLowerCase(),
+    normalizeRoleName: (name?: string) => String(name || "").trim().toLowerCase(),
     agentOwnerLabels: () => new Map(),
     agentReferenceWorkflows: () => new Map(),
-    workflowAgent: id => agents.find(a => a.id === id) || null,
-    workflowStages: wf => [wf.nodes],
+    workflowAgent: (id: string) => agents.find((a) => a.id === id) || null,
+    workflowStages: (wf: DesignerWorkflow) => [wf.nodes],
     // Mirrors sops.js, which the LOOP switcher calls since #1320.
-    workflowVersionLabel: w => (w.publishedRevision || w.status === 'published' ? `v${w.version || 1}` : ''),
+    workflowVersionLabel: (w: { publishedRevision?: unknown; status?: string; version?: number }) => (w.publishedRevision || w.status === 'published' ? `v${w.version || 1}` : ''),
     rememberOpenWorkflow: () => {},
     renderAll: () => {},
   };
   ctx.window = ctx;
-  ctx.lfT = zh => zh;
+  ctx.lfT = (zh: string) => zh;
   vm.createContext(ctx);
   for (const f of files) vm.runInContext(fs.readFileSync(path.join(web, f), 'utf8'), ctx, { filename: f });
-  const run = code => vm.runInContext(code, ctx);
+  function run<T = unknown>(code: string): T { return vm.runInContext(code, ctx) as T; }
   // vm objects live in another realm; compare plain JSON copies.
-  const json = code => JSON.parse(run(`JSON.stringify(${code})`) ?? 'null');
+  function json<T = unknown>(code: string): T { return JSON.parse((run<string>(`JSON.stringify(${code})`) ?? 'null')) as T; }
   return { ctx, run, json, toasts };
 }
 
-const node = (id, extra = {}) => ({ id, name: id, type: 'script', position: { x: 0, y: 0 }, rejectTo: '', onFailure: 'fail', ...extra });
-const graph = () => ({
+const node = (id: string, extra: Record<string, unknown> = {}): DesignerNode => ({ id, name: id, type: 'script', position: { x: 0, y: 0 }, rejectTo: '', onFailure: 'fail', ...extra });
+const graph = (): DesignerWorkflow => ({
   id: 'wf1', projectId: 'p1', name: 'demo', version: 1,
   nodes: [node('a'), node('b'), node('c', { rejectTo: 'a', onFailure: 'reject' })],
   edges: [{ id: 'e1', source: 'a', target: 'b', when: 'success' }, { id: 'e2', source: 'b', target: 'c', when: 'success' }],
 });
 
-function withWorkflow(wf = graph(), opts) {
+function withWorkflow(wf = graph(), opts?: Parameters<typeof load>[0]) {
   const env = load(opts);
   env.ctx.state.workflow = wf;
   return env;
@@ -85,8 +135,8 @@ function withWorkflow(wf = graph(), opts) {
 
 test('setRejectTo sets one reject route with onFailure=reject and clears back to fail', () => {
   const { ctx, run, toasts } = withWorkflow();
-  const b = ctx.state.workflow.nodes[1];
-  const c = ctx.state.workflow.nodes[2];
+  const b = ctx.state.workflow!.nodes[1];
+  const c = ctx.state.workflow!.nodes[2];
   assert.equal(run("setRejectTo('b','a')"), true);
   assert.deepEqual([b.rejectTo, b.onFailure], ['a', 'reject']);
   // The failure route only accepts strict ancestors (#1613): a downstream
@@ -118,35 +168,35 @@ test('connect refuses duplicates and cycles; reject routes stay out of edges', (
   assert.equal(run("connect('b','a')"), false, 'b→a would close a cycle');
   assert.equal(run("connect('a','b')"), false, 'already connected');
   assert.equal(run("connect('a','c')"), true);
-  assert.equal(ctx.state.workflow.edges.length, 3);
-  assert.deepEqual(Object.keys(ctx.state.workflow.edges[2]).sort(), ['id', 'source', 'target', 'when']);
+  assert.equal(ctx.state.workflow!.edges!.length, 3);
+  assert.deepEqual(Object.keys(ctx.state.workflow!.edges![2]).sort(), ['id', 'source', 'target', 'when']);
 });
 
 test('removeNode drops its edges and reject routes pointing at it, and undo restores them', () => {
   const { ctx, run } = withWorkflow();
   ctx.state.selectedNode = 'a';
   assert.equal(run("removeNode('a')"), true);
-  const wf = ctx.state.workflow;
-  assert.deepEqual([...wf.nodes.map(n => n.id)], ['b', 'c']);
-  assert.deepEqual([...wf.edges.map(e => e.id)], ['e2']);
+  const wf = ctx.state.workflow!;
+  assert.deepEqual([...wf.nodes.map((n) => n.id)], ['b', 'c']);
+  assert.deepEqual([...wf.edges!.map((e) => e.id)], ['e2']);
   assert.deepEqual([wf.nodes[1].rejectTo, wf.nodes[1].onFailure], ['', 'fail']);
   assert.equal(ctx.state.selectedNode, null);
   assert.equal(run('flowHistory.undo()'), true);
-  assert.deepEqual(ctx.state.workflow.nodes.map(n => n.id), ['a', 'b', 'c']);
-  assert.equal(ctx.state.workflow.edges.length, 2);
-  assert.equal(ctx.state.workflow.nodes[2].rejectTo, 'a');
+  assert.deepEqual(ctx.state.workflow!.nodes.map((n) => n.id), ['a', 'b', 'c']);
+  assert.equal(ctx.state.workflow!.edges!.length, 2);
+  assert.equal(ctx.state.workflow!.nodes[2].rejectTo, 'a');
   assert.equal(run('flowHistory.redo()'), true);
-  assert.equal(ctx.state.workflow.nodes.length, 2);
+  assert.equal(ctx.state.workflow!.nodes.length, 2);
 });
 
 test('duplicateNode copies config without edges or reject route', () => {
   const { ctx, run, json } = withWorkflow();
-  const copy = json("duplicateNode('c')");
+  const copy = json<DesignerNode>("duplicateNode('c')");
   assert.notEqual(copy.id, 'c');
   assert.equal(copy.name, 'c 副本');
   assert.deepEqual(copy.position, { x: 40, y: 40 });
   assert.deepEqual([copy.rejectTo, copy.onFailure], ['', 'fail']);
-  assert.equal(ctx.state.workflow.edges.some(e => e.source === copy.id || e.target === copy.id), false);
+  assert.equal(ctx.state.workflow!.edges!.some((e) => e.source === copy.id || e.target === copy.id), false);
   assert.equal(ctx.state.selectedNode, copy.id);
   assert.equal(run("duplicateNode('af-preview-build')"), null);
 });
@@ -171,7 +221,7 @@ test('a viewer of the current project can read a LOOP but cannot edit or save it
   assert.equal(run('flowReadOnly()'), true);
   assert.equal(run('flowStatusPill(state.workflow).label'), '只读');
   assert.equal(run("removeNode('a')"), false);
-  await assert.rejects(run('saveWorkflow()'), /此项目仅可查看/);
+  await assert.rejects(run<Promise<unknown>>('saveWorkflow()'), /此项目仅可查看/);
   await run('publishWorkflow()');
   assert.ok(toasts.includes('此项目仅可查看'));
 
@@ -184,12 +234,12 @@ test('flowHistory caps at 50, merges bursts by key and resets per workflow', () 
   assert.equal(run('flowHistory.limit'), 50);
   for (let i = 0; i < 60; i++) {
     run('flowHistory.record()');
-    ctx.state.workflow.nodes[0].position.x = i + 1;
+    ctx.state.workflow!.nodes[0].position.x = i + 1;
   }
   let undos = 0;
   while (run('flowHistory.undo()')) undos++;
   assert.equal(undos, 50);
-  assert.equal(ctx.state.workflow.nodes[0].position.x, 10, 'the oldest 10 snapshots were dropped');
+  assert.equal(ctx.state.workflow!.nodes[0].position.x, 10, 'the oldest 10 snapshots were dropped');
 
   run('flowHistory.clear()');
   run("flowHistory.record({merge:'p:a:name'})");
@@ -212,19 +262,19 @@ test('toWorld converts client points through pan and zoom', () => {
 });
 
 test('the LOOP switcher groups own, shared and generic workflows and keeps an unsaved draft', () => {
-  const workflows = [
+  const workflows: DesignerWorkflow[] = [
     { id: 'own', name: '本项目流程', projectId: 'p1', nodes: [] },
     { id: 'shared', name: '共享流程', projectId: 'p2', nodes: [] },
     { id: 'tpl', name: '模板', generic: true, nodes: [] },
   ];
   const { ctx, json } = load({ workflows });
   ctx.state.workflow = { id: 'draft', name: 'AI 草稿', projectId: 'p1', nodes: [] };
-  const groups = json('flowPalette.switcherGroups()').map(g => [g.title, g.items.map(w => w.id)]);
+  const groups = json<Array<{ title: string; items: Array<{ id: string }> }>>('flowPalette.switcherGroups()').map((g) => [g.title, g.items.map((w) => w.id)]);
   assert.deepEqual(groups, [['本项目', ['draft', 'own']], ['共享给本项目', ['shared']], ['通用模板 · 只读', ['tpl']]]);
 });
 
 test('the node library search filters roles and built-in items and shows an empty state', () => {
-  const item = text => fakeEl({ textContent: text });
+  const item = (text: string) => fakeEl({ textContent: text });
   const control = [item('脚本 Shell / Python 命令'), item('子 LOOP 跑完另一条流程再继续'), item('预览构建 构建静态站点并归档')];
   const collab = [item('人工门禁 停下等待人工确认')];
   const groups = [
@@ -268,7 +318,7 @@ test('the node library search filters roles and built-in items and shows an empt
 });
 
 test('the LOOP switcher query filters by name or id and reports no match', () => {
-  const workflows = [
+  const workflows: DesignerWorkflow[] = [
     { id: 'wf-build', name: '构建发布', projectId: 'p1', nodes: [] },
     { id: 'wf-review', name: '代码评审', projectId: 'p2', nodes: [] },
     { id: 'tpl', name: '通用发布模板', generic: true, nodes: [] },
@@ -298,7 +348,7 @@ test('flowHistory.current changes on every later edit so a stale toast undo is r
   run("removeNode('a')");
   const at = run('flowHistory.current()');
   assert.equal(run('flowHistory.current()'), at, 'reading does not bump');
-  ctx.state.workflow.nodes[0].position.x = 99;
+  ctx.state.workflow!.nodes[0].position.x = 99;
   run('flowHistory.record()');
   assert.notEqual(run('flowHistory.current()'), at);
   for (let i = 0; i < 60; i++) run('flowHistory.record()');
@@ -307,11 +357,11 @@ test('flowHistory.current changes on every later edit so a stale toast undo is r
   assert.notEqual(run('flowHistory.current()'), capped, 'still changes once the stack is at its cap');
 });
 test('crowded legacy rows are widened so nodes stop overlapping; normal layouts stay put', () => {
-  const row = (pitch, y = 200) => ['a', 'b', 'c'].map((id, i) => node(id, { position: { x: 80 + i * pitch, y } }));
+  const row = (pitch: number, y = 200) => ['a', 'b', 'c'].map((id, i) => node(id, { position: { x: 80 + i * pitch, y } }));
   const { ctx, run } = withWorkflow({ ...graph(), nodes: row(240) });
   assert.equal(run('spreadCrowdedNodes(state.workflow)'), true);
-  assert.deepEqual(ctx.state.workflow.nodes.map(n => n.position.x), [80, 360, 640]);
-  assert.equal(ctx.state.workflow.nodes[1].position.y, 200);
+  assert.deepEqual(ctx.state.workflow!.nodes.map((n) => n.position.x), [80, 360, 640]);
+  assert.equal(ctx.state.workflow!.nodes[1].position.y, 200);
   assert.equal(run('spreadCrowdedNodes(state.workflow)'), false, 'idempotent');
   assert.equal(ctx.state.workflowDirty, undefined, 'a display fix does not mark the LOOP unsaved');
 
@@ -321,7 +371,7 @@ test('crowded legacy rows are widened so nodes stop overlapping; normal layouts 
 
   ctx.state.workflow = { ...graph(), nodes: row(320) };
   assert.equal(run('spreadCrowdedNodes(state.workflow)'), false);
-  assert.deepEqual(ctx.state.workflow.nodes.map(n => n.position.x), [80, 400, 720]);
+  assert.deepEqual(ctx.state.workflow.nodes.map((n) => n.position.x), [80, 400, 720]);
 
   ctx.state.workflow = { ...graph(), nodes: row(20) };
   assert.equal(run('spreadCrowdedNodes(state.workflow)'), false, 'deliberate pile-ups are not blown apart');

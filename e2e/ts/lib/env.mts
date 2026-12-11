@@ -5,18 +5,35 @@
 
 import fs from 'node:fs';
 const DEFAULT_BASE = 'http://127.0.0.1:8090';
-const PROD_HOSTS = [];
+const PROD_HOSTS: RegExp[] = [];
 
-function resolveBase() {
+export interface E2ECfg {
+  base: string;
+  token: string;
+  tokenB: string;
+  prefix: string;
+  runTag: string;
+  projectId: string;
+  model: boolean;
+  executor: string;
+  modelID: string;
+  sandbox: string;
+  modelSandbox: string;
+  keep: boolean;
+  repoCloneURL: string;
+  repoBranch: string;
+}
+
+function resolveBase(): string {
   const base = (process.env.AGENTFLOW_E2E_BASE || DEFAULT_BASE).replace(/\/+$/, '');
   const host = new URL(base).hostname;
-  if (PROD_HOSTS.some(re => re.test(host)) && process.env.AGENTFLOW_E2E_ALLOW_PROD !== '1') {
+  if (PROD_HOSTS.some((re: RegExp) => re.test(host)) && process.env.AGENTFLOW_E2E_ALLOW_PROD !== '1') {
     throw new Error(`refusing to run the live e2e suite against production (${host}); set AGENTFLOW_E2E_ALLOW_PROD=1 to override`);
   }
   return base;
 }
 
-function flag(name, fallback) {
+function flag(name: string, fallback: boolean): boolean {
   const v = process.env[name];
   if (v === undefined || v === '') return fallback;
   return !/^(0|false|no|off)$/i.test(v);
@@ -27,9 +44,10 @@ const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(2, 14);
 // ensureProject provisions this native sandbox for LOOP tests.
 export const defaultSandbox = 'e2e-native';
 
-export const cfg = {
+const sandbox = process.env.AGENTFLOW_E2E_SANDBOX || defaultSandbox;
+export const cfg: E2ECfg = {
   base: resolveBase(),
-  token: (process.env.AGENTFLOW_E2E_TOKEN || (process.env.AGENTFLOW_E2E_TOKEN_FILE ? fs.readFileSync(process.env.AGENTFLOW_E2E_TOKEN_FILE,'utf8') : '')).trim(),
+  token: (process.env.AGENTFLOW_E2E_TOKEN || (process.env.AGENTFLOW_E2E_TOKEN_FILE ? fs.readFileSync(process.env.AGENTFLOW_E2E_TOKEN_FILE, 'utf8') : '')).trim(),
   // A second, non-admin user's API token. Authorization scenarios (non-member,
   // viewer, member) need a caller other than the token owner; local.sh seeds
   // one. Unset skips those scenarios.
@@ -43,7 +61,9 @@ export const cfg = {
   model: flag('AGENTFLOW_E2E_MODEL', false),
   executor: process.env.AGENTFLOW_E2E_EXECUTOR || 'codebuddy',
   modelID: process.env.AGENTFLOW_E2E_MODEL_ID || '',
-  sandbox: process.env.AGENTFLOW_E2E_SANDBOX || defaultSandbox,
+  sandbox,
+  // Real-model scenarios need a sandbox whose image carries the executor CLI.
+  modelSandbox: process.env.AGENTFLOW_E2E_MODEL_SANDBOX || sandbox,
   keep: flag('AGENTFLOW_E2E_KEEP', false),
   // Repository-bound scenarios clone this repository read-only; they never
   // push. Unset skips them. A local path works when the deployment runs on
@@ -51,17 +71,15 @@ export const cfg = {
   repoCloneURL: (process.env.AGENTFLOW_E2E_REPO_CLONE_URL || '').trim(),
   repoBranch: (process.env.AGENTFLOW_E2E_REPO_BRANCH || 'main').trim(),
 };
-// Real-model scenarios need a sandbox whose image carries the executor CLI.
-cfg.modelSandbox = process.env.AGENTFLOW_E2E_MODEL_SANDBOX || cfg.sandbox;
 
-export function requireToken() {
+export function requireToken(): string {
   if (!cfg.token) {
     throw new Error('no API token: export AGENTFLOW_E2E_TOKEN=afp_... (create one under 个人配置 → API Token)');
   }
   return cfg.token;
 }
 
-export function uid(label) {
+export function uid(label: string): string {
   const rand = Math.random().toString(36).slice(2, 6);
   return `${cfg.prefix}-${label}-${cfg.runTag}-${rand}`.toLowerCase();
 }

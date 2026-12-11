@@ -21,12 +21,12 @@ test('Any() routes collapse into one ANY entry', () => {
 });
 
 test('static segments win over params, params over wildcards', () => {
-  const compiled = collapseAny(routes).map(r => ({ ...r, segs: r.path.split('/').slice(1), key: `${r.method} ${r.path}` }));
-  assert.equal(matchRoute(compiled, 'GET', '/api/issues/bulk').path, '/api/issues/bulk');
-  assert.equal(matchRoute(compiled, 'GET', '/api/issues/42').key, 'ANY /api/issues/:id');
-  assert.equal(matchRoute(compiled, 'GET', '/api/runs/r1/workspace/a/b.txt').path, '/api/runs/:id/workspace/*path');
+  const compiled = collapseAny(routes).map((r) => ({ ...r, segs: r.path.split('/').slice(1), key: `${r.method} ${r.path}` }));
+  assert.equal(matchRoute(compiled, 'GET', '/api/issues/bulk')!.path, '/api/issues/bulk');
+  assert.equal(matchRoute(compiled, 'GET', '/api/issues/42')!.key, 'ANY /api/issues/:id');
+  assert.equal(matchRoute(compiled, 'GET', '/api/runs/r1/workspace/a/b.txt')!.path, '/api/runs/:id/workspace/*path');
   assert.equal(matchRoute(compiled, 'GET', '/api/runs/r1/approve'), null);
-  assert.equal(matchRoute(compiled, 'GET', '/api/issues?limit=5').path, '/api/issues');
+  assert.equal(matchRoute(compiled, 'GET', '/api/issues?limit=5')!.path, '/api/issues');
 });
 
 test('coverage counts each route once and lists the uncovered ones', () => {
