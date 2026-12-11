@@ -1,0 +1,113 @@
+{
+  "version": "1.3",
+  "task_id": "",
+  "task_slug": "",
+  "run_mode": "auto",
+  "runtime_mode": "ide",
+  "size_class": null,
+  "current_stage": "PHASE-0",
+  "last_event": null,
+  "next_target": null,
+  "last_error": null,
+  "workspace_root": "",
+  "artifacts_dir": "",
+  "created_at": "",
+  "updated_at": "",
+
+  "project_config": {
+    "name": "",
+    "default_branch": "master",
+    "coding_standards": ""
+  },
+
+  "stages": {
+    "SOLO": {
+      "status": "pending",
+      "executor": "solo-developer",
+      "description": "Single-agent end-to-end flow (enabled only when size_class==small; otherwise stays skipped)",
+      "artifact_path": null,
+      "artifact_http": null,
+      "review_result": null,
+      "review_comment": null,
+      "retry_count": 0,
+      "started_at": null,
+      "completed_at": null,
+      "self_check": null
+    },
+    "TASK-02": {
+      "status": "pending",
+      "executor": "architect",
+      "description": "Technical design + execution plan document",
+      "artifact_path": null,
+      "artifact_http": null,
+      "execution_plan_path": null,
+      "review_result": null,
+      "review_comment": null,
+      "retry_count": 0,
+      "started_at": null,
+      "completed_at": null,
+      "self_check": null
+    },
+    "TASK-03": {
+      "status": "pending",
+      "executor": "developer",
+      "description": "Code implementation (spawns sub-developers in parallel)",
+      "artifact_path": null,
+      "artifact_http": null,
+      "parallel_tasks_summary": null,
+      "review_result": null,
+      "review_comment": null,
+      "retry_count": 0,
+      "started_at": null,
+      "completed_at": null,
+      "self_check": null
+    },
+    "CODE-REVIEW": {
+      "status": "pending",
+      "executor": "code-reviewer",
+      "description": "Code review (conventions, security, performance, SQL, etc.)",
+      "artifact_path": null,
+      "artifact_http": null,
+      "review_result": null,
+      "review_comment": null,
+      "retry_count": 0,
+      "started_at": null,
+      "completed_at": null,
+      "self_check": null
+    },
+    "TASK-04": {
+      "status": "pending",
+      "executor": "test-engineer",
+      "description": "Add and run the necessary tests using the project's existing setup",
+      "artifact_path": null,
+      "artifact_http": null,
+      "review_result": null,
+      "review_comment": null,
+      "retry_count": 0,
+      "started_at": null,
+      "completed_at": null,
+      "self_check": null
+    },
+    "TASK-05": {
+      "status": "pending",
+      "executor": "knowledge-engineer",
+      "description": "Knowledge capture",
+      "artifact_path": null,
+      "artifact_http": null,
+      "review_result": null,
+      "review_comment": null,
+      "retry_count": 0,
+      "started_at": null,
+      "completed_at": null,
+      "self_check": null
+    }
+  },
+
+  "decisions": [],
+
+  "summary": {
+    "status": "not_started",
+    "report_path": null,
+    "completed_at": null
+  }
+}

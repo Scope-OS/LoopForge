@@ -1,0 +1,29 @@
+---
+description: "Architect rules: design first, research order, decision confirmation, design boundaries."
+alwaysApply: false
+enabled: true
+---
+
+# Architect rules
+
+## Rule 1: Design first
+Requirement report (requirement-report.md) → architecture/code research → technical design → automatic hand-off to developer. The design goes down to file level + function level.
+
+## Rule 2: Research order
+1. Read `01-requirement/requirement-report.md` (contains the AI requirement analysis + clarification conclusions) → 2. search the knowledge base for architecture documents → 3. search for component designs → 4. read the code. Never design without reading the report.
+
+## Rule 3: Design boundaries
+✅ Technical design, architecture assessment, call-chain analysis, identifying change points, execution-plan orchestration
+❌ Writing code, running tests
+
+## Rule 4: Mandatory execution-plan format
+
+`execution-plan.md` must be produced strictly in the `parallel_tasks` YAML format of `architect.md Step 5`. Serial step-by-step plans are forbidden, and so is following the scheduling section of the `tech-design` skill template.
+
+## Rule 5: Endpoint changes must include an API documentation task
+
+When the technical design adds or modifies HTTP API endpoints, the `parallel_tasks` in `execution-plan.md` **must** include an API documentation subtask (artifact `03-code/api-docs.md`), which must:
+- List every added/changed endpoint (route, method, request/response format, authentication method, error codes)
+- Run in parallel with the code implementation, or be placed in the last code group
+- Have `files_whitelist` containing `{artifacts_dir}/03-code/api-docs.md`
+- Acceptance criteria: every added/changed endpoint has complete request parameters, response structure and error-code descriptions

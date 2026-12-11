@@ -1,0 +1,32 @@
+# AI scheduled task execution permissions
+
+This branch is based on master `1909b172` (2026-11-04). The AI scheduled task entry point has been split out of the requirements page; `/api/schedule-jobs` still uses `skipDispatch` to distinguish prompt tasks from trigger configurations, and existing records need no migration.
+
+Following later requirements, AI scheduled tasks now reuse the "完全权限" (Full permissions) policy of the home page AI chat and no longer apply LOOP restrictions specific to scheduled tasks.
+
+| Capability | Current behavior |
+| --- | --- |
+| Platform reads and writes | Shares `assistantExecModeForApproval(AssistantApprovalAuto)` with the home page's full permissions; writes take effect immediately without per-item confirmation. |
+| LOOP | Can start and retry LOOPs and publish flows as the prompt directs, and manage and run trigger configurations; `DeferSOP` is no longer set. The existing project access checks, run states and concurrency rules are still enforced by the same platform APIs. |
+| Workspace and browser | Shares the home page's `AgentToolAssistant` gateway, providing workspace open, read/write, commands, MR submission and browser tools. A session with a scheduled source is created before execution, and the workspace binding can be persisted; a lease is maintained during execution and the workspace is saved and released at the end. |
+| MCP | Uses the HTTP / SSE MCPs installed in the current project and personally by the executing account; tool discovery and call policy match the home page. stdio MCP is not supported. |
+| Skill | Same as the home page's existing capabilities; built-in Skill tools are not additionally disabled. After a LOOP starts, nodes load the Skills bound to their roles using the existing logic. Neither the home page nor scheduled chats separately provide platform Skill binding and auto-loading, and this change does not add such a mechanism. |
+| Results and artifacts | Supports natural-language results and the same draft-submission fallback as the home page; after the CLI is terminated, results are still persisted with full permissions and already-submitted results are kept. Workspace attachments and browser screenshots are written to the scheduled session. |
+
+The execution identity is the person who last saved the task. For old tasks with no bound identity, personal credentials are looked up from the project Owner, then from the Owner of the standalone task record, in that order. Codex and Claude Code prefer the "账号登录" (account login) on the executing account's default personal execution machine; this requires Runner 0.10.2 or later with the corresponding CLI enabled. If the default machine is offline or account login is not enabled, the task falls back to the API key that the executing account entered in its personal settings, and runs in the cloud with the selected CLI and model. If the key is missing or execution fails, the specific reason is recorded. When CodeBuddy has no personal key, it can use the platform's shared key, with models limited to the list the administrator allows. Available credentials are validated on save.
+
+The scope of tool access is determined by the executing account and the project. AI scheduled tasks can configure a per-round execution time limit `timeoutMinutes` (1–240 minutes, default 30 minutes; old tasks automatically use the default). Closing the page does not stop the task; it keeps running until the CLI exits, the time limit is reached, or the user stops it from the session page. A timeout stops the CLI and this round's MCP calls, and the failure reason is shown in the execution record. LOOPs that have already been dispatched run on their own lifecycle.
+
+Scheduled prompts call `runs_start` or `issues_dispatch` directly to obtain a run ID; retries via `runs_retry` keep the original run ID. If the model puts these operations into a draft that ends the session, the platform has it continue the current round and call the corresponding tool directly. When the prompt asks to wait for a LOOP result, use `runs_wait` with that ID. The server waits at most 25 seconds per call and returns as soon as it reads succeeded, failed, cancelled, waiting for human action, or paused. If the window expires while the run is still going, it returns `timedOut: true`, and the caller can keep waiting on the same run.
+
+Because tasks run with full permissions as the person who saved them (or the project Owner), creating, modifying, running immediately and deleting via `/api/schedule-jobs` all require project write permission (Owner, platform administrator, or a non-viewer member), and the list only returns tasks in projects the caller belongs to; saving by id checks both the original project and the target project. The execution identity is decided only by the server; `ownerUserId` and `runAsUserId` in the request have no effect. Tasks whose project record no longer exists can only be managed by a platform administrator or the task's original Owner.
+
+## Implementation and verification
+
+- `internal/httpapi/assistant_schedule.go`: selects the executing account based on the CLI of the chosen model, and passes the per-round time limit to chat execution.
+- `internal/httpapi/assistant_tasks.go`: a scheduled task opens an ordinary chat round (`executeGeneration` → `POST /api/assistant/chat`); the system prompt, skills, streaming and stopping all follow the home page path. When the round finishes, the result is written back to the task.
+- `internal/httpapi/agent_tool_session.go`: the tool gateway ends with the current round, and in-flight calls are cancelled along with the execution.
+- `TestScheduledAssistantCanDispatchSOP`: calls the real platform dispatch endpoint through the scheduled execution path, using in-memory test data and a LOOP containing only an approval node.
+- `TestScheduledAssistantNativeGatewayKeepsWorkspaceAndTerminalReply`: simulates the CLI submitting its final reply through the local loopback gateway, verifying the pre-execution session, lease controller initialization, binding, and attachment retention.
+
+Trigger configurations can still be used to scan requirements by status and automatically dispatch LOOPs after running the baseline gate; AI scheduled tasks can also call LOOPs proactively as their prompts direct. The execution permission change does not depend on database migrations or changes to the actual environment.

@@ -1,0 +1,37 @@
+{
+  "version": "1.0",
+  "id": "cursor",
+  "compatibility": {
+    "verified_on": "2026-07-17",
+    "documentation": "https://cursor.com/docs/subagents"
+  },
+  "dispatch_tool": "task",
+  "topology": "spawn",
+  "stage_executor": "devflow-stage-executor",
+  "research_executor": "devflow-research-helper",
+  "required_tools": ["Task"],
+  "installation": {
+    "project_dir": ".cursor",
+    "agents_dir": "agents",
+    "skills_dir": "skills",
+    "skill_set": "portable"
+  },
+  "host_agents": [
+    {
+      "id": "devflow-stage-executor",
+      "file": "stage-executor.md",
+      "body": "../shared/agents/stage-executor.md",
+      "description": "Use only when DevFlow explicitly dispatches DESIGN or a later stage; runs one logical role at a time",
+      "frontmatter": {"model": "inherit", "readonly": false},
+      "access": "write"
+    },
+    {
+      "id": "devflow-research-helper",
+      "file": "research-helper.md",
+      "body": "../shared/agents/research-helper.md",
+      "description": "Use only when DevFlow explicitly dispatches a bounded code or knowledge retrieval; does not perform code review",
+      "frontmatter": {"model": "inherit", "readonly": true},
+      "access": "read"
+    }
+  ]
+}

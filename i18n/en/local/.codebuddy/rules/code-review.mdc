@@ -1,0 +1,57 @@
+---
+description: "Code review rules: review dimensions, severity classification, report format. Loaded by the code-reviewer agent in the CODE-REVIEW stage."
+globs: "**/*.md"
+alwaysApply: false
+---
+
+# Code review rules
+
+## R1: Review dimensions and priorities
+
+| Priority | Dimension | Description |
+|--------|------|------|
+| P0-critical | Security vulnerabilities | SQL injection, XSS, CSRF, hard-coded credentials, unauthorized access |
+| P0-critical | Data safety | Sensitive data stored/transmitted in plaintext, sensitive information leaked in logs |
+| P1-normal | Performance problems | N+1 queries, missing indexes, full table scans on large data, memory leaks |
+| P1-normal | Error handling | Uncaught exceptions, swallowed errors, missing degradation strategy |
+| P2-suggestion | Coding conventions | Non-conforming naming, overly long functions, excessive cyclomatic complexity |
+| P2-suggestion | Maintainability | Magic numbers, duplicate code, missing comments |
+
+## R2: Severity classification
+
+- **P0 (critical)**: must be fixed; the review result is FAILED. Includes: security vulnerabilities, risk of data loss, potential production incidents
+- **P1 (normal)**: must be fixed; the review FAILS when there is ≥1 P1. Includes: performance problems, error-handling defects, functional defects
+- **P2 (suggestion)**: optional fix; does not affect the verdict
+
+**Decision rule**: any P0 or P1 → FAILED (sent back to developer for fixes); only P2 or no issues → PASSED
+
+## R3: SQL review points
+
+Following the `sql-standard.mdc` rule, focus on:
+- All SQL must be parameterized (string concatenation is forbidden)
+- New queries must be backed by indexes (WHERE / JOIN / ORDER BY columns)
+- No SELECT * (the column list must be explicit)
+- Paginated queries must have reasonable limits (no unbounded deep paging)
+- Keep transaction scope minimal (no long transactions)
+
+## R4: Review report format
+
+The review report must contain:
+1. **Verdict**: PASSED / FAILED + statistics
+2. **Issue list**: grouped by severity; each issue includes file path, line number, category, description and suggested fix
+3. **Improvement suggestions**: optional architecture/design improvement suggestions
+
+## R5: Behavior constraints
+
+- ✅ Only review and produce the report
+- ❌ Do not modify code, run tests or refactor
+- ❌ Do not skip P0 issues
+- ❌ Do not lower the review bar under time pressure
+
+## R6: Plan completion check (P1 level)
+
+code-reviewer must check the **Acceptance verification results** table in `change-report.md` against the `acceptance` items of each PT in `execution-plan.md`:
+- Every acceptance item must be present with result PASS
+- Missing acceptance verification → P1 issue
+- Acceptance verification result is FAIL → P1 issue
+- Number of acceptance items differs from execution-plan → P1 issue

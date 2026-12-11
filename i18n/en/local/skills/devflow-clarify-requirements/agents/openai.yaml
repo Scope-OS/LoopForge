@@ -1,0 +1,4 @@
+interface:
+  display_name: "DevFlow requirement clarification"
+  short_description: "Clarify product decisions, scope boundaries and testable acceptance criteria before technical design"
+  default_prompt: "Use $devflow-clarify-requirements to resolve important product decisions and produce the requirement report for DevFlow."

@@ -1,0 +1,8 @@
+# DESIGN stage rules
+
+1. Research in the order "requirement report → project rules → existing implementation and tests → affected call chains → design and plan"; annotate important conclusions with repository-relative paths or user decisions.
+2. The design must describe the current state, target behavior, changes to components or call chains, interface/data/compatibility impact, trade-offs among alternatives, unknowns and non-goals; when evidence is insufficient, explicitly mark it as blocked or adopt a reversible low-risk default.
+3. Every task in the execution plan must be an action-oriented, trackable unit of work that states its dependencies, target files, concrete actions and completion evidence; shared-file or migration dependencies must not be disguised as parallelizable tasks.
+4. First inventory the project's existing test layers using test directories, configuration, manifest scripts and CI evidence, then map acceptance criteria and high-risk changes to the appropriate layers and real commands. If the project already has E2E tests and this change affects the user journeys, routes or cross-process behavior they cover, the plan must include adding/updating E2E tests; if the project has no E2E tests, do not force in a new framework for the sake of the process. Never write only a vague "add unit tests".
+5. When an HTTP API is added, modified or removed, the execution plan must include a task to generate `03-code/api-docs.md` from `templates/api-docs.md`. When data models, migrations, security boundaries or release behavior change, describe compatibility, failure recovery and the rollback plan.
+6. Produce only the design and plan; do not implement code, and do not change confirmed semantics just to pass validation.
