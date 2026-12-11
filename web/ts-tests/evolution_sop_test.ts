@@ -1,25 +1,100 @@
-const assert = require('node:assert/strict');
-const path = require('node:path');
-const { createDOM } = require('./hui_fake_dom');
+import assert = require('node:assert/strict');
+import path = require('node:path');
+import { createDOM, type FakeElement, type FakeWindow } from './hui_fake_dom';
+
+interface EvoSopItem {
+  workflowId: string;
+  workflowName: string;
+  description?: string;
+  currentVersion: string;
+  enabled: boolean;
+  preferences: string[];
+  batchSize: number;
+  model?: string;
+  stage: string;
+  pendingRuns: number;
+  lastRunNote: string;
+  latestMetrics: Record<string, unknown>;
+  activeProposalId?: string;
+}
+interface EvoWindow extends FakeWindow {
+  $: (s: string) => FakeElement | null;
+  $$: (s: string) => FakeElement[];
+  escapeHTML: (v: unknown) => string;
+  state: { projectFilter: string };
+  relativeTime: () => string;
+  toast: () => void;
+  kbBadge: (text: string, tone?: string) => string;
+  lfT: (zh: string) => string;
+  kbCaption: (text: string) => string;
+  kbPanel: (head: string, body: string) => string;
+  kbPanelTitle: (title: string, meta?: string) => string;
+  kbText: (t: string, d?: string) => string;
+  kbValue: (v: unknown) => string;
+  kbRow: (l: string, r?: string) => string;
+  kbDrawerIsOpen: () => boolean;
+  kbDrawerClose: () => void;
+  afConfirm: () => Promise<boolean>;
+  afPrompt: () => Promise<string>;
+  history: { state: null; pushState: () => void; replaceState: () => void; back: () => void };
+  location: { hash: string };
+  AgentFlowAssistantModels: {
+    featurePickerHTML: (name?: string) => string;
+    bindFeaturePicker: (host: unknown, opts: { model?: string }) => Promise<void>;
+  };
+  api?: (url: string, options?: { method?: string; body?: string }) => Promise<unknown>;
+}
+interface EvoSopApi {
+  evo: {
+    projectId: string;
+    tab?: string;
+    overview: {
+      health: unknown[];
+      sopDetection: { enabled: boolean; model: string };
+      sops: EvoSopItem[];
+    };
+  };
+  evoSOPState: {
+    prefTarget: { preferences: string[] };
+    view?: Record<string, unknown>;
+    assertTarget: {
+      candidates: Array<{ assertion: Record<string, unknown> }>;
+      assertions: Array<Record<string, unknown>>;
+    };
+  };
+  evoHomeHTML: () => string;
+  evoSOPDetailHTML: (opts: Record<string, unknown>) => string;
+  evoSOPAssertDialogHTML: () => string;
+  evoSOPOpenAssertDialog: (wfId: string) => void;
+  evoSOPGenerateAssertions: (prompt: string) => Promise<void>;
+  evoSOPSaveAssertions: () => Promise<{ autoReleaseAllowed: boolean }>;
+  evoSOPOpenPrefDialog: (wfId: string) => void;
+  evoSOPPrefMove: (key: string, dir: number) => void;
+  evoSOPPrefToggle: (key: string, on: boolean) => void;
+  evoSOPPrefApplyPreset: (preset: string) => void;
+  evoSOPSavePolicy: (wfId: string, policy: Record<string, unknown>) => Promise<{ batchSize: number; model: string }>;
+}
+
+const escMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 (async () => {
   const dom = createDOM();
-  const w = dom.window;
-  w.$ = s => dom.document.querySelector(s);
-  w.$$ = s => [...dom.document.querySelectorAll(s)];
-  w.escapeHTML = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const w = dom.window as EvoWindow;
+  w.$ = (s: string) => dom.document.querySelector(s);
+  w.$$ = (s: string) => [...dom.document.querySelectorAll(s)];
+  w.escapeHTML = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => escMap[c] || c);
   w.state = { projectFilter: 'p' };
   w.relativeTime = () => '刚刚';
   w.toast = () => {};
   w.kbBadge = (text, tone) => `<span class="hui-badge" data-tone="${tone || ''}">${text}</span>`;
   // lfT falls back to the Chinese copy in its absence; the fake DOM has no i18n scripts.
-  w.lfT = zh => zh;
-  w.kbCaption = text => `<p class="kb-caption">${text}</p>`;
-  w.kbPanel = (head, body) => `<section class="kb-panel">${head}${body}</section>`;
-  w.kbPanelTitle = (title, meta) => `<h3>${title}${meta ? ` <span>${meta}</span>` : ''}</h3>`;
-  w.kbText = (t, d) => `<div><strong>${t}</strong><p>${d || ''}</p></div>`;
-  w.kbValue = v => `<span>${v}</span>`;
-  w.kbRow = (l, r) => `<div class="kb-row">${l}${r || ''}</div>`;
+  w.lfT = (zh: string) => zh;
+  w.kbCaption = (text: string) => `<p class="kb-caption">${text}</p>`;
+  w.kbPanel = (head: string, body: string) => `<section class="kb-panel">${head}${body}</section>`;
+  w.kbPanelTitle = (title: string, meta?: string) => `<h3>${title}${meta ? ` <span>${meta}</span>` : ''}</h3>`;
+  w.kbText = (t: string, d?: string) => `<div><strong>${t}</strong><p>${d || ''}</p></div>`;
+  w.kbValue = (v: unknown) => `<span>${v}</span>`;
+  w.kbRow = (l: string, r?: string) => `<div class="kb-row">${l}${r || ''}</div>`;
   w.kbDrawerIsOpen = () => false;
   w.kbDrawerClose = () => {};
   w.afConfirm = async () => true;
@@ -27,10 +102,10 @@ const { createDOM } = require('./hui_fake_dom');
   w.history = { state: null, pushState() {}, replaceState() {}, back() {} };
   w.location = { hash: '#/evolution' };
 
-  let boundModel = null;
+  let boundModel: { model?: string } | null = null;
   w.AgentFlowAssistantModels = {
-    featurePickerHTML: name => `<select data-feature-executor></select><select data-feature-model name="${name || ''}"><option value="claude-code:sonnet-4" selected>Sonnet 4</option></select>`,
-    bindFeaturePicker: (host, opts) => { boundModel = opts; return Promise.resolve(); },
+    featurePickerHTML: (name?: string) => `<select data-feature-executor></select><select data-feature-model name="${name || ''}"><option value="claude-code:sonnet-4" selected>Sonnet 4</option></select>`,
+    bindFeaturePicker: (_host: unknown, opts: { model?: string }) => { boundModel = opts; return Promise.resolve(); },
   };
 
   for (const file of [
@@ -44,7 +119,7 @@ const { createDOM } = require('./hui_fake_dom');
     dom.load(path.join(__dirname, file));
   }
 
-  const api = dom.run('({evo, evoSOPState, evoHomeHTML, evoSOPDetailHTML, evoSOPAssertDialogHTML, evoSOPOpenAssertDialog, evoSOPGenerateAssertions, evoSOPSaveAssertions, evoSOPOpenPrefDialog, evoSOPPrefMove, evoSOPPrefToggle, evoSOPPrefApplyPreset, evoSOPSyncPrefModelUI, evoSOPSavePolicy})');
+  const api = dom.run<EvoSopApi>('({evo, evoSOPState, evoHomeHTML, evoSOPDetailHTML, evoSOPAssertDialogHTML, evoSOPOpenAssertDialog, evoSOPGenerateAssertions, evoSOPSaveAssertions, evoSOPOpenPrefDialog, evoSOPPrefMove, evoSOPPrefToggle, evoSOPPrefApplyPreset, evoSOPSyncPrefModelUI, evoSOPSavePolicy})');
   const { evo } = api;
   evo.projectId = 'p';
   evo.overview = {
@@ -232,23 +307,23 @@ const { createDOM } = require('./hui_fake_dom');
   // 3. Preference dialog renders P1/P2 priority badges, supports up/down reorder & presets, and binds real model picker.
   dom.html(`<section id="evolutionView" class="active"><header id="evoPageHead"><button data-evo-tab="assets">进化设置</button><button id="evoRefresh">刷新</button><button id="evoDiagnose">发起诊断</button></header><div id="evoMetrics"></div><div id="evolutionBody">${homeHTML}</div></section>`);
   api.evoSOPOpenPrefDialog('wf-bug');
-  assert.equal(boundModel?.model, 'codex:gpt-5', 'custom model must initialize feature picker');
-  assert.equal(w.$('#evoSopModelPickerHost').hidden, false);
+  assert.equal((boundModel as { model?: string } | null)?.model, 'codex:gpt-5', 'custom model must initialize feature picker');
+  assert.equal(w.$('#evoSopModelPickerHost')!.hidden, false);
   assert.deepEqual([...api.evoSOPState.prefTarget.preferences], ['tokens', 'tools']);
-  assert.match(w.$('#evoSopPrefOptions').textContent, /P1 主目标/);
-  assert.equal(w.$('#evoSopPrefOptions [data-pref-key]').dataset.prefKey, 'tokens');
+  assert.match(w.$('#evoSopPrefOptions')!.textContent, /P1 主目标/);
+  assert.equal(w.$('#evoSopPrefOptions [data-pref-key]')!.dataset.prefKey, 'tokens');
   api.evoSOPPrefMove('tools', -1);
   assert.deepEqual([...api.evoSOPState.prefTarget.preferences], ['tools', 'tokens'], 'moving tools up must promote it to P1');
-  assert.equal(w.$('#evoSopPrefOptions [data-pref-key]').dataset.prefKey, 'tools', 'reordered P1 option must render first');
+  assert.equal(w.$('#evoSopPrefOptions [data-pref-key]')!.dataset.prefKey, 'tools', 'reordered P1 option must render first');
   api.evoSOPPrefToggle('duration', true);
   assert.deepEqual([...api.evoSOPState.prefTarget.preferences], ['tools', 'tokens', 'duration'], 'checking new preference appends as P3');
   api.evoSOPPrefApplyPreset('quality');
   assert.deepEqual([...api.evoSOPState.prefTarget.preferences], ['clean', 'tokens'], 'preset must set ordered priority chain');
 
   // 4. Policy save hits PUT /api/evolution/sops/:workflowId/policy with preferences, batchSize, and standalone model.
-  const calls = [];
-  w.api = async (url, options = {}) => {
-    calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
+  const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+  w.api = async (url: string, options: { method?: string; body?: string } = {}) => {
+    calls.push({ url, method: options.method || 'GET', body: options.body ? (JSON.parse(options.body) as Record<string, unknown>) : null });
     if (url.includes('/policy')) return { workflowId: 'wf-bug', projectId: 'p', enabled: false, preferences: ['tokens', 'duration'], batchSize: 20, model: 'claude-code:sonnet-4' };
     return detailPayload;
   };
@@ -257,17 +332,17 @@ const { createDOM } = require('./hui_fake_dom');
   assert.equal(saved.model, 'claude-code:sonnet-4');
   assert.equal(calls[0].method, 'PUT');
   assert.match(calls[0].url, /\/api\/evolution\/sops\/wf-bug\/policy$/);
-  assert.deepEqual(calls[0].body.preferences, ['tokens', 'duration']);
-  assert.equal(calls[0].body.model, 'claude-code:sonnet-4');
-  assert.equal(w.$('[data-evo-sop-pref-open="wf-bug"]').disabled, false, 'preference button must re-enable after policy save');
-  assert.equal(w.$('[data-evo-sop-toggle="wf-bug"]').disabled, false, 'switch must re-enable after policy save');
+  assert.deepEqual(calls[0].body!.preferences, ['tokens', 'duration']);
+  assert.equal(calls[0].body!.model, 'claude-code:sonnet-4');
+  assert.equal(w.$('[data-evo-sop-pref-open="wf-bug"]')!.disabled, false, 'preference button must re-enable after policy save');
+  assert.equal(w.$('[data-evo-sop-toggle="wf-bug"]')!.disabled, false, 'switch must re-enable after policy save');
 
   // 5. SOP workbench hides diagnose button, keeps settings accessible for L0-L3/samples, and shows legacy detection only if already enabled (P2-8).
   evo.tab = 'assets';
   evo.overview.sopDetection = { enabled: false, model: '' };
   dom.run('evoRender()');
-  assert.equal(w.$('#evoPageHead [data-evo-tab="assets"]').hidden, false, 'settings button must stay accessible for L0-L3 and samples');
-  assert.equal(w.$('#evoDiagnose').hidden, true, 'diagnose button must be hidden in SOP workbench');
+  assert.equal(w.$('#evoPageHead [data-evo-tab="assets"]')!.hidden, false, 'settings button must stay accessible for L0-L3 and samples');
+  assert.equal(w.$('#evoDiagnose')!.hidden, true, 'diagnose button must be hidden in SOP workbench');
   assert.equal(w.$('#evoSOPDetection'), null, 'must hide legacy global SOP detection card when disabled');
   assert.ok(w.$('.evo-settings-title'), 'settings page must remain accessible');
 
@@ -300,9 +375,9 @@ const { createDOM } = require('./hui_fake_dom');
   api.evoSOPState.view = { workflowId: 'wf-bug', tab: 'trend', scope: 'versions', metric: 'score', detail: staticDetail, seq: 1 };
   dom.html(`<section id="evolutionView" class="active"><div id="evolutionBody">${staticHTML}${api.evoSOPAssertDialogHTML()}</div></section>`);
   api.evoSOPOpenAssertDialog('wf-bug');
-  const assertCalls = [];
-  w.api = async (url, options = {}) => {
-    assertCalls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
+  const assertCalls: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+  w.api = async (url: string, options: { method?: string; body?: string } = {}) => {
+    assertCalls.push({ url, method: options.method || 'GET', body: options.body ? (JSON.parse(options.body) as Record<string, unknown>) : null });
     if (url.includes('/assertions/generate')) {
       return {
         source: 'rule',
@@ -322,14 +397,14 @@ const { createDOM } = require('./hui_fake_dom');
   };
   await api.evoSOPGenerateAssertions('必须生成 triage.json');
   assert.equal(api.evoSOPState.assertTarget.candidates.length, 1);
-  assert.match(w.$('#evoSopAssertCandidates').textContent, /历史回测 3\/3 ✓/);
+  assert.match(w.$('#evoSopAssertCandidates')!.textContent, /历史回测 3\/3 ✓/);
   api.evoSOPState.assertTarget.assertions.push(api.evoSOPState.assertTarget.candidates[0].assertion);
   const savedAssert = await api.evoSOPSaveAssertions();
   assert.equal(savedAssert.autoReleaseAllowed, true);
-  assert.match(assertCalls.find(c => c.method === 'PUT').url, /\/api\/evolution\/sops\/wf-bug\/assertions$/);
+  assert.match(assertCalls.find((c) => c.method === 'PUT')!.url, /\/api\/evolution\/sops\/wf-bug\/assertions$/);
 
   console.log('evolution sop: clean home/detail, fixed switch scope, side-by-side diff, close icon, standalone model picker, and three-layer scorer passed');
-})().catch(error => {
+})().catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -1,12 +1,12 @@
-const fs = require('node:fs');
-const vm = require('node:vm');
-const assert = require('node:assert/strict');
+import fs = require('node:fs');
+import vm = require('node:vm');
+import assert = require('node:assert/strict');
 
 const orchestrateSrc = fs.readFileSync(process.argv[2], 'utf8');
 const flowsSrc = fs.readFileSync(process.argv[3], 'utf8');
 const sopsSrc = fs.readFileSync(process.argv[4], 'utf8');
 
-function extractFn(src, name) {
+function extractFn(src: string, name: string): string {
   const match = new RegExp('^(?:async )?function ' + name + '\\(', 'm').exec(src);
   assert(match, `missing function ${name}`);
   const tail = src.slice(match.index);
@@ -14,15 +14,34 @@ function extractFn(src, name) {
   return next ? tail.slice(0, next.index) : tail;
 }
 
-async function testMergeAIEditPreservesRevision() {
-  const ctx = {
-    normalizeAINode: (raw) => ({ ...raw }),
-    normalizeAIEdge: (e) => ({ ...e }),
+interface WorkflowObj {
+  id: string;
+  name: string;
+  revision: number;
+  publishedRevision?: number;
+  version?: number;
+  status?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  nodes: Array<{ id: string; name: string; type: string; script?: string; position?: { x: number; y: number } }>;
+  edges: Array<{ source: string; target: string }>;
+}
+
+async function testMergeAIEditPreservesRevision(): Promise<void> {
+  interface MergeCtx extends vm.Context {
+    normalizeAINode: (raw: Record<string, unknown>) => Record<string, unknown>;
+    normalizeAIEdge: (e: Record<string, unknown>) => Record<string, unknown>;
+    mergeAIEdit: (base: WorkflowObj, incoming: WorkflowObj) => WorkflowObj;
+  }
+  const ctx: MergeCtx = {
+    normalizeAINode: (raw: Record<string, unknown>) => ({ ...raw }),
+    normalizeAIEdge: (e: Record<string, unknown>) => ({ ...e }),
+    mergeAIEdit: (base: WorkflowObj) => base,
   };
   vm.createContext(ctx);
   vm.runInContext(extractFn(orchestrateSrc, 'mergeAIEdit'), ctx);
 
-  const base = {
+  const base: WorkflowObj = {
     id: 'sop-1',
     name: 'Release',
     revision: 6,
@@ -34,7 +53,7 @@ async function testMergeAIEditPreservesRevision() {
     nodes: [{ id: 'n1', name: 'Build', type: 'script', script: 'echo ok', position: { x: 10, y: 20 } }],
     edges: [],
   };
-  const staleIncoming = {
+  const staleIncoming: WorkflowObj = {
     id: 'sop-1',
     name: 'Release v2',
     revision: 3,
@@ -61,15 +80,26 @@ async function testMergeAIEditPreservesRevision() {
   assert.equal(mergedZero.revision, 6, 'mergeAIEdit must not reset revision to 0');
 }
 
-async function testShellForAIWorkflowPreservesRevision() {
-  const ctx = {
+async function testShellForAIWorkflowPreservesRevision(): Promise<void> {
+  interface ShellCtx extends vm.Context {
+    state: {
+      projectFilter: string;
+      data: { workflows: WorkflowObj[] };
+      workflow: WorkflowObj;
+    };
+    clone: <T>(v: T) => T;
+    uid: () => string;
+    shellForAIWorkflow: (draft: { id: string; name: string; revision: number; version?: number }) => WorkflowObj;
+  }
+  const ctx: ShellCtx = {
     state: {
       projectFilter: 'p1',
       data: { workflows: [{ id: 'sop-1', name: 'Old', revision: 4, version: 1, nodes: [], edges: [] }] },
       workflow: { id: 'sop-1', name: 'Current', revision: 6, version: 2, nodes: [], edges: [] },
     },
-    clone: (v) => JSON.parse(JSON.stringify(v)),
+    clone: <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T,
     uid: () => 'sop-new',
+    shellForAIWorkflow: () => ctx.state.workflow,
   };
   vm.createContext(ctx);
   vm.runInContext(extractFn(orchestrateSrc, 'shellForAIWorkflow'), ctx);
@@ -82,24 +112,40 @@ async function testShellForAIWorkflowPreservesRevision() {
   assert.equal(unsavedNew.version, 2);
 }
 
-async function testRefreshWorkflowMetricsSyncsWorkflows() {
-  const serverWf = { id: 'sop-1', name: 'Updated', revision: 6, nodes: [], edges: [] };
-  const ctx = {
+async function testRefreshWorkflowMetricsSyncsWorkflows(): Promise<void> {
+  const serverWf: WorkflowObj = { id: 'sop-1', name: 'Updated', revision: 6, nodes: [], edges: [] };
+  interface MetricsCtx extends vm.Context {
+    state: {
+      workflowDirty: boolean;
+      workflow: WorkflowObj;
+      workflowSaved: WorkflowObj;
+      data: { workflows: WorkflowObj[]; workflowMetrics: unknown[]; runs: unknown[] };
+    };
+    clone: <T>(v: T) => T;
+    projectQuery: () => string;
+    updateApprovalBadge: () => void;
+    renderSOPCatalog: () => void;
+    toast: (m: string) => never;
+    api: (path: string) => Promise<unknown[]>;
+    refreshWorkflowMetrics: () => Promise<void>;
+  }
+  const ctx: MetricsCtx = {
     state: {
       workflowDirty: false,
       workflow: { id: 'sop-1', name: 'Stale', revision: 5, nodes: [], edges: [] },
       workflowSaved: { id: 'sop-1', name: 'Stale', revision: 5, nodes: [], edges: [] },
       data: { workflows: [{ id: 'sop-1', name: 'Stale', revision: 5, nodes: [], edges: [] }], workflowMetrics: [], runs: [] },
     },
-    clone: (v) => JSON.parse(JSON.stringify(v)),
+    clone: <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T,
     projectQuery: () => '?projectId=p1',
     updateApprovalBadge: () => {},
     renderSOPCatalog: () => {},
-    toast: (m) => { throw new Error(m); },
-    api: async (path) => {
+    toast: (m: string) => { throw new Error(m); },
+    api: async (path: string) => {
       if (path === '/api/workflows') return [serverWf];
       return [];
     },
+    refreshWorkflowMetrics: async () => {},
   };
   vm.createContext(ctx);
   vm.runInContext(extractFn(sopsSrc, 'refreshWorkflowMetrics'), ctx);
@@ -116,18 +162,40 @@ async function testRefreshWorkflowMetricsSyncsWorkflows() {
   assert.equal(ctx.state.data.workflows[0].revision, 6);
 }
 
-async function testSyncWorkflowFromServerAndSaveConflict() {
-  const toasts = [];
-  let serverWf = { id: 'sop-1', name: 'Server v6', revision: 6, updatedAt: '2026-11-29T12:00:00Z', nodes: [], edges: [] };
+async function testSyncWorkflowFromServerAndSaveConflict(): Promise<void> {
+  const toasts: string[] = [];
+  const serverWf: WorkflowObj = { id: 'sop-1', name: 'Server v6', revision: 6, updatedAt: '2026-11-29T12:00:00Z', nodes: [], edges: [] };
   let cleaned = 0;
-  const ctx = {
+  interface SyncSaveCtx extends vm.Context {
+    state: {
+      workflowDirty: boolean;
+      workflow: WorkflowObj;
+      workflowSaved: WorkflowObj | null;
+      data: { workflows: WorkflowObj[] };
+    };
+    clone: <T>(v: T) => T;
+    catalogGeneric: () => boolean;
+    catalogForeign: () => boolean;
+    issueProjectWritable: () => boolean;
+    isPlatformAdmin: () => boolean;
+    markWorkflowClean: () => void;
+    renderWorkflowMeta: () => void;
+    renderSOPCatalog: () => void;
+    renderCanvas: () => void;
+    renderProperties: () => void;
+    toast: (m: string) => void;
+    api: (path: string, opts?: { method?: string }) => Promise<WorkflowObj>;
+    syncWorkflowFromServer: (id: string) => Promise<void>;
+    saveWorkflow: () => Promise<void>;
+  }
+  const ctx: SyncSaveCtx = {
     state: {
       workflowDirty: false,
       workflow: { id: 'sop-1', name: 'Stale v5', revision: 5, updatedAt: '2026-11-29T11:00:00Z', nodes: [], edges: [] },
       workflowSaved: null,
       data: { workflows: [{ id: 'sop-1', name: 'Stale v5', revision: 5, nodes: [], edges: [] }] },
     },
-    clone: (v) => JSON.parse(JSON.stringify(v)),
+    clone: <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T,
     catalogGeneric: () => false,
     catalogForeign: () => false,
     issueProjectWritable: () => true,
@@ -137,14 +205,16 @@ async function testSyncWorkflowFromServerAndSaveConflict() {
     renderSOPCatalog: () => {},
     renderCanvas: () => {},
     renderProperties: () => {},
-    toast: (m) => toasts.push(m),
-    api: async (path, opts) => {
+    toast: (m: string) => { toasts.push(m); },
+    api: async (path: string, opts?: { method?: string }) => {
       if (path === '/api/workflows/sop-1') return serverWf;
       if (path === '/api/workflows' && opts?.method === 'PUT') {
         throw new Error('workflow revision conflict: current revision is 6');
       }
       throw new Error(`unexpected path ${path}`);
     },
+    syncWorkflowFromServer: async () => {},
+    saveWorkflow: async () => {},
   };
   vm.createContext(ctx);
   vm.runInContext(extractFn(flowsSrc, 'syncWorkflowFromServer'), ctx);
@@ -162,20 +232,20 @@ async function testSyncWorkflowFromServerAndSaveConflict() {
   ctx.state.data.workflows = [{ id: 'sop-1', name: 'Stale v5', revision: 5, nodes: [], edges: [] }];
   await assert.rejects(() => ctx.saveWorkflow(), /revision conflict/);
   // Allow background sync promise to settle.
-  await new Promise((r) => setTimeout(r, 0));
+  await new Promise<void>((r) => setTimeout(r, 0));
   assert.equal(ctx.state.data.workflows[0].revision, 6, 'conflict must refresh cached workflow revision');
   assert.equal(ctx.state.workflow.name, 'Unsaved Edit', 'conflict must not clobber unsaved edits');
   assert.ok(toasts.some((m) => m.includes('保存冲突')));
 }
 
-async function main() {
+async function main(): Promise<void> {
   await testMergeAIEditPreservesRevision();
   await testShellForAIWorkflowPreservesRevision();
   await testRefreshWorkflowMetricsSyncsWorkflows();
   await testSyncWorkflowFromServerAndSaveConflict();
 }
 
-main().catch((err) => {
+main().catch((err: unknown) => {
   console.error(err);
   process.exit(1);
 });

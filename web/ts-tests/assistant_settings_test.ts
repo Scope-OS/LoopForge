@@ -1,9 +1,58 @@
 'use strict';
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
+import assert = require('node:assert/strict');
+import fs = require('node:fs');
+import vm = require('node:vm');
 
-const ctx = {
+interface AssistantPrefsForm {
+  proactiveRoles: { checked: boolean };
+  proactiveSops: { checked: boolean };
+  messageDuringGeneration: { value: string };
+  workspaceDriver: { value: string };
+  approvalReviewMode: { value: string };
+  approvalReviewModel: { value: string };
+  approvalReviewApiProtocol: { value: string };
+  approvalReviewApiBaseUrl: { value: string };
+  approvalReviewApiModel: { value: string };
+  approvalReviewApiKey: { value: string };
+  approvalReviewApiKeyClear: { value: string };
+  instructions: { value: string };
+  memoryEnabled?: { checked: boolean };
+  memory?: { value: string };
+  querySelector?: (sel: string) => Record<string, unknown> | null;
+  querySelectorAll?: () => Array<{ value: string }>;
+}
+interface AssistantPrefsModule {
+  assistantPrefsUI: {
+    saved?: Record<string, unknown>;
+    skills?: Array<{ id: string; name: string; shared?: boolean; projectId?: string; projectName?: string; description?: string }>;
+    skillsLoaded?: boolean;
+  };
+  assistantPrefsFormHTML: (opts: Record<string, unknown>) => string;
+  assistantPrefsDirty: (form: AssistantPrefsForm) => boolean;
+  assistantPrefsSignedIn: () => boolean;
+  assistantReviewCatalogData: () => { engines: Array<{ id: string }>; modelsByEngine: Map<string, unknown> };
+  validateAssistantPrefsDraft: (draft: Record<string, unknown>, saved: Record<string, unknown> | null) => { message: string } | null;
+  assistantReviewApiProbeListHTML: (models: Array<{ id: string; name: string }>, selected: string) => string;
+}
+interface SettingsCtx extends vm.Context {
+  URL: typeof URL;
+  state: { currentUser: { id: number; isGuest?: boolean } };
+  AgentFlowAssistantModels: {
+    catalog: () => {
+      engines: Array<{ id: string; name: string; configured: boolean; personal?: boolean }>;
+      models: Array<{ id: string; name: string; engine: string }>;
+    };
+  };
+  escapeHTML: (value: unknown) => string;
+  document: { querySelector: () => null };
+  __mb?: AssistantPrefsModule;
+  captureAssistantPrefsRenderModel: (form: AssistantPrefsForm) => { workspaceDriver: string };
+  assistantSavedSkillIds: (saved: { skills: string[] }) => Iterable<string>;
+  assistantPrefsDraft: (form: AssistantPrefsForm) => { instructions?: string; memory?: string; skills?: Iterable<string> };
+}
+
+const escMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const ctx: SettingsCtx = {
   URL,
   state: { currentUser: { id: 1 } },
   AgentFlowAssistantModels: {
@@ -21,16 +70,19 @@ const ctx = {
       ],
     }),
   },
-  escapeHTML: value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])),
+  escapeHTML: (value: unknown) => String(value).replace(/[&<>"']/g, (ch) => escMap[ch] || ch),
   document: { querySelector: () => null },
+  captureAssistantPrefsRenderModel: () => ({ workspaceDriver: '' }),
+  assistantSavedSkillIds: () => [],
+  assistantPrefsDraft: () => ({}),
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\n;globalThis.__mb={assistantPrefsUI,assistantPrefsFormHTML,assistantPrefsDirty,assistantPrefsSignedIn,assistantReviewCatalogData,validateAssistantPrefsDraft,assistantReviewApiProbeListHTML};', ctx);
-const mb = ctx.__mb;
+const mb = ctx.__mb!;
 
 // Unconfigured engines (like CodeBuddy without a key) must not appear in the review CLI list.
 const catData = mb.assistantReviewCatalogData();
-assert.deepEqual(Array.from(catData.engines, e => e.id), ['claude-code', 'codex']);
+assert.deepEqual(Array.from(catData.engines, (e) => e.id), ['claude-code', 'codex']);
 assert.equal(catData.modelsByEngine.has('codebuddy'), false);
 const unavailable = mb.assistantPrefsFormHTML({ approvalReviewModel: 'glm-5.3-flash' });
 assert.match(unavailable, /id="assistantPrefsReviewModelBtn"[^>]* disabled>/);
@@ -106,7 +158,7 @@ assert.match(probeHtml, /class="asst-probe-option is-selected" data-api-model="g
 assert.match(probeHtml, /data-api-model="gpt-4\.1-mini"/);
 
 // 4. Dirty tracking across modes & send behavior.
-const form = {
+const form: AssistantPrefsForm = {
   proactiveRoles: { checked: true },
   proactiveSops: { checked: false },
   messageDuringGeneration: { value: 'queue' },
@@ -203,14 +255,14 @@ mb.assistantPrefsUI.saved = { ...mb.assistantPrefsUI.saved, memoryEnabled: false
 form.memoryEnabled.checked = false;
 form.memory.value = '';
 const boxes = [{ value: 'p1-deploy' }];
-form.querySelector = sel => (sel === '#assistantPrefsSkills' ? {} : null);
+form.querySelector = (sel: string) => (sel === '#assistantPrefsSkills' ? {} : null);
 form.querySelectorAll = () => boxes;
 assert.equal(mb.assistantPrefsDirty(form), false);
 boxes.push({ value: 'shared-review' });
 assert.equal(mb.assistantPrefsDirty(form), false, 'a skill list that failed to load is not submitted');
 mb.assistantPrefsUI.skillsLoaded = true;
 assert.equal(mb.assistantPrefsDirty(form), true, 'binding another skill must be saved');
-assert.deepEqual(Array.from(ctx.assistantPrefsDraft(form).skills), ['p1-deploy', 'shared-review']);
+assert.deepEqual(Array.from(ctx.assistantPrefsDraft(form).skills!), ['p1-deploy', 'shared-review']);
 assert.ok(mb.validateAssistantPrefsDraft({ skills: Array.from({ length: 21 }, (_, i) => `s${i}`) }, null), 'more than 20 skills is rejected');
 
 ctx.state.currentUser = { id: 0, isGuest: true };

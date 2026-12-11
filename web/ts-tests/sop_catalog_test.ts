@@ -1,7 +1,7 @@
-const assert = require('assert');
-const fs = require('fs');
-const path = require('node:path');
-const vm = require('vm');
+import assert = require('assert');
+import fs = require('fs');
+import path = require('node:path');
+import vm = require('vm');
 
 // argv[2]: app/sops.js, argv[3]: app/dashboards.js
 const sopsSrc = fs.readFileSync(process.argv[2], 'utf8');
@@ -11,29 +11,103 @@ const metricHealthStart = dashboardsSrc.indexOf('function metricHealth(');
 assert.ok(metricHealthStart >= 0, 'metricHealth not found');
 const metricHealthSrc = dashboardsSrc.slice(metricHealthStart);
 
-const frames = [];
-const ctx = {
-  state: {},
+interface WorkflowItem {
+  id: string;
+  name: string;
+  projectId?: string;
+  shared?: boolean;
+  status?: string;
+  owner?: string;
+  version?: number;
+  generic?: boolean;
+  nodes?: Array<{ type: string }>;
+  tags?: string[];
+  sharing?: { by: string; at: string };
+}
+interface SopCtx extends vm.Context {
+  state: {
+    projectFilter: string;
+    authRequired?: boolean;
+    currentUser?: { id: number };
+    data: {
+      projects: Array<{ id: string; name: string; ownerId?: number; members?: Array<{ userId: number; role: string }> }>;
+      workflows: WorkflowItem[];
+    };
+  };
+  admin: boolean;
+  window: Record<string, unknown>;
+  escapeHTML: (v: unknown) => string;
+  huiIcon: (name: string, cls?: string) => string;
+  percent: (n: number) => string;
+  formatTimestamp: (v: unknown) => string;
+  catalogGeneric: (item?: WorkflowItem) => boolean;
+  isPreviewBuildNode: (id: string) => boolean;
+  workflowPreviewExecutor: (wf?: { preview?: { executorId?: string } }) => string;
+  catalogOwned: (projectId?: string) => boolean;
+  isPlatformAdmin: () => boolean;
+  projectMemberRole: (role: string) => string;
+  lfT: (zh: string) => string;
+  userById: () => Record<string, unknown>;
+  runMatchesFilter: (run: { status?: string; failing?: boolean }, filter: string) => boolean;
+  runLiveState: (run: { status?: string; failing?: boolean }) => string;
+  requestAnimationFrame: (fn: () => void) => number;
+  setTimeout: () => number;
+  clock: number;
+  performance: { now: () => number };
+  projectSOPCard: (wf: WorkflowItem, metrics: Record<string, unknown>) => string;
+  sopRunKpis: (wf: WorkflowItem, metrics: Record<string, unknown>, live: Record<string, number>) => string;
+  sopCatalogCard: (wf: WorkflowItem, map: Map<string, unknown>, runs: Array<Record<string, unknown>>) => string;
+  sharedSOPCard: (wf: WorkflowItem) => string;
+  sopCardMenuItems: (wf: WorkflowItem) => unknown[];
+  genericSOPCard: (wf: WorkflowItem) => string;
+  sopCatalogEmptyMessage: (scope: string, canWrite: boolean, hasGeneric: boolean) => string;
+  sopCardMenuHTML: (wf: WorkflowItem) => string;
+  sopHealthTone: (h: { key: string; tone: string }) => { tone: string };
+  metricHealth: (m: Record<string, unknown>, live?: number, waiting?: number, failing?: number) => { key: string; tone: string };
+  sopHealthBadge: (h: { key: string; tone: string }) => string;
+  sopStatusBadge: (wf: { status: string }) => string;
+  bindSOPCatalogEvents: (el: FakeEl) => void;
+  hideSOPCardMenu: () => void;
+}
+
+const escMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' };
+const frames: Array<() => void> = [];
+const ctx: SopCtx = {
+  state: { projectFilter: '', data: { projects: [], workflows: [] } },
   admin: false,
   window: {},
-  escapeHTML: v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c])),
-  huiIcon: (name, cls = '') => `<svg class="agent-icon harness-icon${cls ? ` ${cls}` : ''}" data-icon="${name}"></svg>`,
-  percent: n => `${Math.round(n || 0)}%`,
-  formatTimestamp: v => (v ? 'T' : ''),
-  catalogGeneric: item => !!item?.generic,
-  isPreviewBuildNode: id => id === "af-preview-build",
-  workflowPreviewExecutor: wf => wf?.preview?.executorId || 'codebuddy',
-  catalogOwned: projectId => !!ctx.state.projectFilter && projectId === ctx.state.projectFilter,
+  escapeHTML: (v: unknown) => String(v ?? '').replace(/[&<>'"]/g, (c) => escMap[c] || c),
+  huiIcon: (name: string, cls = '') => `<svg class="agent-icon harness-icon${cls ? ` ${cls}` : ''}" data-icon="${name}"></svg>`,
+  percent: (n: number) => `${Math.round(n || 0)}%`,
+  formatTimestamp: (v: unknown) => (v ? 'T' : ''),
+  catalogGeneric: (item?: WorkflowItem) => !!item?.generic,
+  isPreviewBuildNode: (id: string) => id === 'af-preview-build',
+  workflowPreviewExecutor: (wf?: { preview?: { executorId?: string } }) => wf?.preview?.executorId || 'codebuddy',
+  catalogOwned: (projectId?: string) => !!ctx.state.projectFilter && projectId === ctx.state.projectFilter,
   isPlatformAdmin: () => ctx.admin,
-  projectMemberRole: role => role,
-  lfT: zh => zh,
+  projectMemberRole: (role: string) => role,
+  lfT: (zh: string) => zh,
   userById: () => ({}),
-  runMatchesFilter: (run, filter) => filter === 'active' ? run.status === 'running' : run.status === filter,
-  runLiveState: run => run.status === 'waiting' ? 'waiting' : run.failing ? 'failing' : run.status === 'running' ? 'active' : '',
-  requestAnimationFrame: fn => frames.push(fn),
+  runMatchesFilter: (run: { status?: string; failing?: boolean }, filter: string) => (filter === 'active' ? run.status === 'running' : run.status === filter),
+  runLiveState: (run: { status?: string; failing?: boolean }) => (run.status === 'waiting' ? 'waiting' : run.failing ? 'failing' : run.status === 'running' ? 'active' : ''),
+  requestAnimationFrame: (fn: () => void) => frames.push(fn),
   setTimeout: () => 0,
   clock: 1000,
   performance: { now: () => ctx.clock },
+  projectSOPCard: () => '',
+  sopRunKpis: () => '',
+  sopCatalogCard: () => '',
+  sharedSOPCard: () => '',
+  sopCardMenuItems: () => [],
+  genericSOPCard: () => '',
+  sopCatalogEmptyMessage: () => '',
+  sopCardMenuHTML: () => '',
+  sopHealthTone: () => ({ tone: '' }),
+  metricHealth: () => ({ key: '', tone: '' }),
+  sopHealthBadge: () => '',
+  sopStatusBadge: () => '',
+  bindSOPCatalogEvents: () => {},
+  hideSOPCardMenu: () => {},
 };
 vm.createContext(ctx);
 vm.runInContext(issueModelSrc, ctx);
@@ -54,8 +128,8 @@ ctx.state = {
     ],
   },
 };
-const wf = id => ctx.state.data.workflows.find(w => w.id === id);
-const count = (html, needle) => html.split(needle).length - 1;
+const wf = (id: string): WorkflowItem => ctx.state.data.workflows.find((w) => w.id === id)!;
+const count = (html: string, needle: string): number => html.split(needle).length - 1;
 
 // ---------- One primary action per card ----------
 const own = ctx.projectSOPCard(wf('own'), { totalRuns: 4, succeededRuns: 3, failedRuns: 1, successRate: 75, lastRunAt: 'x' });
@@ -128,7 +202,7 @@ genMenu = ctx.sopCardMenuHTML(wf('gen'));
 assert.ok(genMenu.includes('data-edit-generic="gen"') && genMenu.includes('编辑模板'), genMenu);
 
 // ---------- Badge tones ----------
-const tone = (m, live = 0) => ctx.sopHealthTone(ctx.metricHealth(m, live)).tone;
+const tone = (m: Record<string, unknown>, live = 0): string => ctx.sopHealthTone(ctx.metricHealth(m, live)).tone;
 assert.strictEqual(tone({ totalRuns: 3 }, 1), 'info');
 assert.ok(ctx.sopHealthBadge(ctx.metricHealth({}, 1)).includes('sop-lamp'), 'running breathes');
 assert.strictEqual(tone({ totalRuns: 3, waitingRuns: 1 }), 'warn');
@@ -161,7 +235,16 @@ assert.ok(ctx.sopStatusBadge({ status: 'archived' }).includes('tone-neutral'));
 
 // ---------- Motion: enter once, FLIP on move, no replay on refresh ----------
 class FakeCard {
-  constructor(key, x, y) {
+  dataset: { sop: string };
+  rect: { left: number; top: number; width: number; height: number };
+  classes: Set<string>;
+  styles: Record<string, string>;
+  listeners: Record<string, (e: { target: FakeCard }) => void>;
+  attributes: Record<string, string>;
+  isConnected: boolean;
+  classList: { add: (c: string) => void; remove: (c: string) => void; contains: (c: string) => boolean };
+  style: Record<string, string>;
+  constructor(key: string, x: number, y: number) {
     this.dataset = { sop: key };
     this.rect = { left: x, top: y, width: 300, height: 280 };
     this.classes = new Set(['sop-card']);
@@ -171,57 +254,75 @@ class FakeCard {
     this.isConnected = true;
     const card = this;
     this.classList = {
-      add: c => card.classes.add(c), remove: c => card.classes.delete(c), contains: c => card.classes.has(c),
+      add: (c: string) => { card.classes.add(c); },
+      remove: (c: string) => { card.classes.delete(c); },
+      contains: (c: string) => card.classes.has(c),
     };
-    this.style = new Proxy({}, {
-      get: (_, k) => (k === 'setProperty' ? (n, v) => { card.styles[n] = v; } : k === 'getPropertyValue' ? n => card.styles[n] || '' : card.styles[k] || ''),
-      set: (_, k, v) => { card.styles[k] = v; return true; },
+    this.style = new Proxy<Record<string, string>>({}, {
+      get: (_t, k: string | symbol) => {
+        const keyStr = String(k);
+        if (keyStr === 'setProperty') return (n: string, v: string) => { card.styles[n] = v; };
+        if (keyStr === 'getPropertyValue') return (n: string) => card.styles[n] || '';
+        return card.styles[keyStr] || '';
+      },
+      set: (_t, k: string | symbol, v: string) => { card.styles[String(k)] = v; return true; },
     });
   }
   getBoundingClientRect() { return this.rect; }
-  addEventListener(type, fn) { this.listeners[type] = fn; }
-  removeEventListener(type) { delete this.listeners[type]; }
-  setAttribute(k, v) { this.attributes[k] = v; }
-  removeAttribute(k) { delete this.attributes[k]; }
+  addEventListener(type: string, fn: (e: { target: FakeCard }) => void) { this.listeners[type] = fn; }
+  removeEventListener(type: string) { delete this.listeners[type]; }
+  setAttribute(k: string, v: string) { this.attributes[k] = v; }
+  removeAttribute(k: string) { delete this.attributes[k]; }
   remove() { this.isConnected = false; }
   end() { this.listeners.animationend?.({ target: this }); }
 }
-const root = {
+interface RootHost {
+  cards: FakeCard[];
+  getClientRects: () => number[];
+  getBoundingClientRect: () => { left: number; top: number };
+  querySelectorAll: () => FakeCard[];
+  appendChild: (c: FakeCard) => void;
+}
+const root: RootHost = {
   cards: [],
   getClientRects: () => [1],
   getBoundingClientRect: () => ({ left: 0, top: 0 }),
-  querySelectorAll() { return this.cards.filter(c => !c.classes.has('is-leaving')); },
-  appendChild(c) { this.cards.push(c); },
+  querySelectorAll() { return this.cards.filter((c) => !c.classes.has('is-leaving')); },
+  appendChild(c: FakeCard) { this.cards.push(c); },
 };
-const motion = vm.runInContext('sopCatalogMotion', ctx);
-const render = (keys, ctxKey, positions = keys.map((_, i) => [i * 320, 0])) => {
+const motion = vm.runInContext('sopCatalogMotion', ctx) as {
+  snapshot: (r: RootHost) => unknown;
+  play: (r: RootHost, before: unknown, ctxKey: string) => void;
+  reset: () => void;
+};
+const render = (keys: string[], ctxKey: string, positions: Array<[number, number]> = keys.map((_, i) => [i * 320, 0])): FakeCard[] => {
   const before = motion.snapshot(root);
-  root.cards = keys.map((k, i) => new FakeCard(k, ...positions[i]));
+  root.cards = keys.map((k, i) => new FakeCard(k, positions[i][0], positions[i][1]));
   motion.play(root, before, ctxKey);
   return root.cards;
 };
 
 let cards = render(['a', 'b', 'c'], 'project|all|recent');
-assert.deepStrictEqual(cards.map(c => c.classes.has('is-entering')), [true, true, true], 'first reveal enters');
-assert.deepStrictEqual(cards.map(c => c.styles['--card-index']), ['0', '1', '2'], 'entrance is staggered');
-cards.forEach(c => c.end());
+assert.deepStrictEqual(cards.map((c) => c.classes.has('is-entering')), [true, true, true], 'first reveal enters');
+assert.deepStrictEqual(cards.map((c) => c.styles['--card-index']), ['0', '1', '2'], 'entrance is staggered');
+cards.forEach((c) => c.end());
 
 cards = render(['a', 'b', 'c'], 'project|all|recent');
-assert.ok(cards.every(c => !c.classes.has('is-entering') && !c.styles.transform), 'a refresh in the same context does not replay');
+assert.ok(cards.every((c) => !c.classes.has('is-entering') && !c.styles.transform), 'a refresh in the same context does not replay');
 
 cards = render(['a', 'b', 'c'], 'project|all|runs', [[320, 0], [0, 0], [640, 0]]);
-assert.ok(cards.every(c => !c.classes.has('is-entering')), 'kept cards do not re-enter on sort');
+assert.ok(cards.every((c) => !c.classes.has('is-entering')), 'kept cards do not re-enter on sort');
 assert.strictEqual(cards[0].styles.transform, 'translate(-320px, 0px)', 'moved cards FLIP from their old slot');
 assert.strictEqual(cards[1].styles.transform, 'translate(320px, 0px)');
 assert.ok(!cards[2].styles.transform, 'unmoved cards stay put');
-frames.splice(0).forEach(f => f());
-frames.splice(0).forEach(f => f());
+frames.splice(0).forEach((f) => f());
+frames.splice(0).forEach((f) => f());
 assert.ok(!cards[0].styles.transform && cards[0].styles.transition.includes('transform .58s'), 'FLIP plays back to place');
 
 cards = render(['a', 'd'], 'project|blocked|runs', [[320, 0], [0, 0]]);
 assert.ok(!cards[0].classes.has('is-entering') && cards[1].classes.has('is-entering'), 'only new keys enter');
-const ghosts = root.cards.filter(c => c.classes.has('is-leaving'));
-assert.deepStrictEqual(ghosts.map(c => c.dataset.sop), ['b', 'c'], 'removed cards fade out as ghosts');
+const ghosts = root.cards.filter((c) => c.classes.has('is-leaving'));
+assert.deepStrictEqual(ghosts.map((c) => c.dataset.sop), ['b', 'c'], 'removed cards fade out as ghosts');
 assert.strictEqual(ghosts[0].attributes.inert, '', 'ghosts are inert');
 assert.strictEqual(ghosts[0].styles.left, '0px');
 
@@ -229,68 +330,83 @@ ctx.clock += 100;
 const midway = render(['a', 'd'], 'project|blocked|runs', [[320, 0], [0, 0]]);
 assert.ok(midway[1].classes.has('is-entering'), 'a refresh mid-entrance keeps the entrance running');
 assert.strictEqual(midway[1].styles.animationDelay, '-100ms', 'and resumes it instead of restarting');
-midway.forEach(c => c.end());
+midway.forEach((c) => c.end());
 
 motion.reset();
 cards = render(['a', 'd'], 'project|blocked|runs', [[320, 0], [0, 0]]);
-assert.ok(cards.every(c => c.classes.has('is-entering')), 're-entering the view replays the entrance');
+assert.ok(cards.every((c) => c.classes.has('is-entering')), 're-entering the view replays the entrance');
 
 // ---------- ⋯ menu closes when another card button is used ----------
 class FakeEl {
-  constructor(tag, attrs = {}, parent = null) {
+  tag: string;
+  dataset: Record<string, string>;
+  attrs: Record<string, string>;
+  listeners: Record<string, Array<(e: unknown) => void>>;
+  parent: FakeEl | null;
+  classes: Set<string>;
+  isConnected: boolean;
+  hidden: boolean;
+  innerHTML: string;
+  style: Record<string, string>;
+  classList: { add: (c: string) => void; remove: (c: string) => void; contains: (c: string) => boolean };
+  constructor(tag: string, attrs: Record<string, string> = {}, parent: FakeEl | null = null) {
     this.tag = tag; this.dataset = {}; this.attrs = {}; this.listeners = {}; this.parent = parent;
     this.classes = new Set(); this.isConnected = true; this.hidden = false; this.innerHTML = ''; this.style = {};
     Object.entries(attrs).forEach(([k, v]) => this.setAttribute(k, v));
     const el = this;
-    this.classList = { add: c => el.classes.add(c), remove: c => el.classes.delete(c), contains: c => el.classes.has(c) };
+    this.classList = {
+      add: (c: string) => { el.classes.add(c); },
+      remove: (c: string) => { el.classes.delete(c); },
+      contains: (c: string) => el.classes.has(c),
+    };
   }
-  setAttribute(k, v) {
+  setAttribute(k: string, v: string) {
     this.attrs[k] = String(v);
-    if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = String(v);
-    if (k === 'class') String(v).split(' ').forEach(c => this.classes.add(c));
+    if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())] = String(v);
+    if (k === 'class') String(v).split(' ').forEach((c) => this.classes.add(c));
   }
-  getAttribute(k) { return this.attrs[k] ?? null; }
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-  closest(sel) {
-    for (let el = this; el; el = el.parent) {
+  getAttribute(k: string) { return this.attrs[k] ?? null; }
+  addEventListener(type: string, fn: (e: unknown) => void) { (this.listeners[type] ||= []).push(fn); }
+  closest(sel: string): FakeEl | null {
+    for (let el: FakeEl | null = this; el; el = el.parent) {
       if (sel === 'button' ? el.tag === 'button' : sel === '.sop-card' ? el.classes.has('sop-card') : sel === '[data-sop-menu]' ? 'sopMenu' in el.dataset : sel === '[data-sop-action]' ? 'sopAction' in el.dataset : false) return el;
     }
     return null;
   }
-  contains(el) { for (; el; el = el.parent) if (el === this) return true; return false; }
+  contains(el: FakeEl | null) { for (let cur: FakeEl | null = el; cur; cur = cur.parent) if (cur === this) return true; return false; }
   querySelector() { return null; }
   querySelectorAll() { return []; }
   getBoundingClientRect() { return { left: 0, top: 0, right: 40, bottom: 40 }; }
-  focus() { ctx.document.activeElement = this; }
+  focus() { (ctx.document as { activeElement?: FakeEl }).activeElement = this; }
 }
-const docListeners = {};
-const switched = [];
+const docListeners: Record<string, Array<(e: unknown) => void>> = {};
+const switched: string[] = [];
 Object.assign(ctx, {
   document: {
     body: { appendChild() {} },
-    createElement: tag => new FakeEl(tag),
-    addEventListener: (type, fn) => (docListeners[type] ||= []).push(fn),
+    createElement: (tag: string) => new FakeEl(tag),
+    addEventListener: (type: string, fn: (e: unknown) => void) => { (docListeners[type] ||= []).push(fn); },
   },
-  clone: v => JSON.parse(JSON.stringify(v)),
+  clone: <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T,
   renderWorkflowMeta() {}, renderCanvas() {}, renderProperties() {},
-  switchView: name => switched.push(name),
+  switchView: (name: string) => { switched.push(name); },
   toast() {},
 });
 Object.assign(ctx.window, { innerWidth: 1280, innerHeight: 800, addEventListener() {} });
 // Mirrors the browser: a click bubbles from the target through the catalog root, then to document.
 const catalog = new FakeEl('div');
-const click = target => {
+const click = (target: FakeEl) => {
   let stopped = false;
   const e = { target, stopPropagation: () => { stopped = true; } };
-  (catalog.listeners.click || []).forEach(fn => fn(e));
-  if (!stopped) (docListeners.click || []).forEach(fn => fn(e));
+  (catalog.listeners.click || []).forEach((fn) => fn(e));
+  if (!stopped) (docListeners.click || []).forEach((fn) => fn(e));
 };
 ctx.bindSOPCatalogEvents(catalog);
 const cardA = new FakeEl('article', { class: 'sop-card', 'data-sop': 'own' }, catalog);
 const moreA = new FakeEl('button', { 'data-sop-menu': 'own' }, cardA);
 const cardB = new FakeEl('article', { class: 'sop-card', 'data-sop': 'own-shared' }, catalog);
 const openB = new FakeEl('button', { 'data-open-sop': 'own-shared' }, cardB);
-const menuOpen = () => !vm.runInContext('sopMenuPopover', ctx).hidden;
+const menuOpen = () => !(vm.runInContext('sopMenuPopover', ctx) as { hidden: boolean }).hidden;
 
 click(moreA);
 assert.ok(menuOpen() && moreA.attrs['aria-expanded'] === 'true', '⋯ opens the menu');

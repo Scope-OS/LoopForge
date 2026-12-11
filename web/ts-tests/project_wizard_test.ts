@@ -1,112 +1,241 @@
 "use strict";
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const vm = require("node:vm");
+import assert = require("node:assert/strict");
+import fs = require("node:fs");
+import path = require("node:path");
+import vm = require("node:vm");
 const [projectsPath, drawerPath, wizardPath, issuesPath] = process.argv.slice(2);
 
-function extract(source, name) {
+function extract(source: string, name: string): string {
   const start = source.search(new RegExp("^(?:async )?function " + name + "\\(", "m"));
   assert.ok(start >= 0, name);
   const rest = source.slice(start), next = /\n(?:async )?function \w+\(|\n\/\//.exec(rest.slice(1));
   return next ? rest.slice(0, next.index + 1) : rest;
 }
 
-const requests = [], notices = [], confirms = [], views = [], switcherEvents = [];
+interface RequestBody {
+  id?: string;
+  key?: string;
+  ownerId?: number;
+  workflowId?: string;
+  projectId?: string;
+  gongfengProjectId?: string;
+  provider?: string;
+  name?: string;
+  defaultBranch?: string;
+  integrateBranch?: string;
+  cloneUrl?: string;
+  defaultRepositoryId?: string;
+  members?: Array<{ userId: number; role: string }>;
+  tapdWorkspaceId?: string;
+  [key: string]: unknown;
+}
+interface RequestLog {
+  url: string;
+  method: string;
+  body: RequestBody | null;
+}
+interface WizardHost {
+  id: string;
+  className: string;
+  value?: string;
+  dataset: Record<string, string>;
+  addEventListener: () => void;
+  querySelectorAll: () => unknown[];
+  remove: () => void;
+  querySelector: (sel: string) => unknown;
+  dispatchEvent?: (e: Event) => void;
+  innerHTML: string;
+}
+interface WizardState {
+  step: string;
+  projectId: string;
+  saving?: boolean;
+  draft: { name: string; members: Array<{ userId: number; role: string }>; tapdWorkspaceId?: string };
+  repo: { url: string; branch?: string; integrate?: string };
+  done: { repos?: boolean; members?: boolean };
+  skipped: { repos?: boolean; members?: boolean; tapd?: boolean };
+}
+interface WizardCtx extends vm.Context {
+  URL: typeof URL;
+  console: typeof console;
+  Event: typeof Event;
+  state: {
+    projectFilter: string;
+    currentUser: { id?: number; isGuest?: boolean };
+    projectAdminDetailId: string | null;
+    projectAdminTab: string;
+    projectDraft: unknown;
+    projectDraftFor: string;
+    projectDraftBase: unknown;
+    location?: { hash: string };
+    data: {
+      projects: Array<{ id: string; key: string; name: string; ownerId: number; members: Array<{ userId: number }>; workflowId: string; defaultRepositoryId: string }>;
+      repositories: Array<{ id: string }>;
+      issues: unknown[];
+      users: Array<{ id: number; loginName: string }>;
+      workflows: Array<{ id: string; name: string; generic?: boolean }>;
+      businessDomains: unknown[];
+      mcpServers: Array<{ id: string; marketId: string }>;
+    };
+  };
+  escapeHTML: (s: unknown) => string;
+  lfT: (zh: string) => string;
+  safeColor: (v: unknown) => string;
+  clone: <T>(v: T) => T;
+  userById: (id: unknown) => { id: number; loginName: string } | undefined;
+  userDisplay: (u: { loginName: string }) => string;
+  userAvatarHTML: (u: { loginName?: string } | null) => string;
+  issueRunHealth: () => string;
+  defaultRunEval: () => { enabled: boolean };
+  isPlatformAdmin: () => boolean;
+  toast: (m: string) => void;
+  afConfirm: (opt: { message: string }) => Promise<boolean>;
+  renderAll: () => void;
+  renderProjectSwitcher: () => void;
+  switchView: (name: string) => void;
+  localStorage: { setItem: () => void };
+  activeViewName: () => string;
+  location: { hash: string };
+  history: { state: null; replaceState: (s: unknown, t: unknown, h: string) => void; pushState: (s: unknown, t: unknown, h: string) => void; back: () => void };
+  businessState: { report: null; seq: number };
+  requestAnimationFrame: () => void;
+  window: { addEventListener: (type: string, fn: () => void) => void };
+  setTimeout: () => number;
+  api: (url: string, init?: { method?: string; body?: string }) => Promise<unknown>;
+  $: (sel: string) => WizardHost | null;
+  $$: () => unknown[];
+  document?: { activeElement: null; contains: () => boolean; addEventListener: () => void; body: { dataset: Record<string, string>; classList: { add: () => void; remove: () => void }; appendChild: (el: WizardHost) => void }; createElement: () => WizardHost };
+  openProjectWizard: () => void;
+  renderProjectWizard: () => void;
+  closeProjectWizard: (opts?: { force?: boolean }) => Promise<boolean>;
+  projectWizardNext: () => Promise<void>;
+  projectWizardBack: () => Promise<void>;
+  projectWizardSkip: () => Promise<void>;
+  projectWizardAddRepo: () => Promise<boolean>;
+  projectWizardRemoveRepo: (id: string) => Promise<boolean>;
+  projectWizardRepos: () => unknown[];
+  projectWizardStartIssues: () => Promise<void>;
+  projectWizardOpenSettings: () => Promise<void>;
+  resetProjectAdminDetail: () => void;
+  syncProjectAdminRouteState: () => void;
+  applyProjectAdminRoute: () => Promise<void>;
+  openProjectAdminDetail: (id: string, tab?: string) => void;
+}
+
+const requests: RequestLog[] = [], notices: string[] = [], confirms: string[] = [], views: string[] = [], switcherEvents: Array<{ type: string; value?: string }> = [];
 const users = [{id:1,loginName:"alice"},{id:2,loginName:"bob"},{id:3,loginName:"carol"}];
 const projects = [
   {id:"agentflow",key:"AF",name:"AgentFlow",ownerId:1,members:[{userId:2}],workflowId:"wf",defaultRepositoryId:""},
 ];
-const repositories = [];
-let confirmAnswer = true, failNext = "", pending = null;
+const repositories: Array<{ id: string }> = [];
+let confirmAnswer = true, failNext = "", pending: Promise<unknown> | null = null;
 
 // A host whose innerHTML setter mounts a fake dialog shell and whose getter reassembles it, so the
 // tests see the same markup whether a render remounted the shell or only swapped its parts.
 let mounts = 0;
-function part(re, html) { return (html.match(re) || ["", ""])[1]; }
-function host() {
-  let dialog = null;
-  const h = {id:"",className:"",dataset:{},addEventListener(){},querySelectorAll:()=>[],remove(){delete dom["#projectWizard"]},
-    querySelector:sel=>sel===".pw-dialog"?dialog:null,
-    get innerHTML(){
+function part(re: RegExp, html: string): string { return (html.match(re) || ["", ""])[1]; }
+function host(): WizardHost {
+  let dialog: {
+    head: string;
+    dataset: { pwStep: string };
+    attrs: Record<string, boolean | string>;
+    rail: { outerHTML: string };
+    body: { innerHTML: string; scrollTop: number };
+    footer: { outerHTML: string };
+    close: { html: string; disabled: boolean };
+    setAttribute: (k: string, v: string) => void;
+    removeAttribute: (k: string) => void;
+    querySelector: (sel: string) => unknown;
+  } | null = null;
+  const h: WizardHost = {id:"",className:"",dataset:{},addEventListener(){},querySelectorAll:()=>[],remove(){delete dom["#projectWizard"];},
+    querySelector:(sel: string)=>sel===".pw-dialog"?dialog:null,
+    get innerHTML(): string {
       if(!dialog)return "";
       const d=dialog;
       return `<div class="pw-backdrop" data-pw-backdrop>${d.head.replace(/ data-pw-step="[^"]*"( aria-busy="true")?>$/,` data-pw-step="${d.dataset.pwStep}"${d.attrs["aria-busy"]?' aria-busy="true"':""}>`)}${d.rail.outerHTML}<div class="pw-main">${d.close.html.replace(/ disabled>/,">").replace(/aria-label="关闭">/,`aria-label="关闭"${d.close.disabled?" disabled":""}>`)}<div class="pw-body">${d.body.innerHTML}</div>${d.footer.outerHTML}</div></div></div>`;
     },
-    set innerHTML(html){
+    set innerHTML(html: string){
       mounts++;
       const close={html:part(/(<button type="button" class="pw-close"[^]*?<\/button>)/,html),disabled:/class="pw-close"[^>]* disabled>/.test(html)};
       const parts={rail:{outerHTML:part(/(<aside class="pw-rail">[^]*?<\/aside>)/,html)},body:{innerHTML:part(/<div class="pw-body">([^]*)<\/div><footer/,html),scrollTop:0},footer:{outerHTML:part(/(<footer class="pw-footer">[^]*<\/footer>)/,html)},close};
+      const partsMap: Record<string, unknown> = {".pw-body":parts.body,".pw-rail":parts.rail,".pw-footer":parts.footer,".pw-close":close};
       dialog={...parts,head:part(/(<div class="pw-dialog"[^>]*>)/,html),dataset:{pwStep:part(/data-pw-step="([^"]*)"/,html)},attrs:{"aria-busy":/aria-busy="true"/.test(html)},
-        setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},
-        querySelector:sel=>({".pw-body":parts.body,".pw-rail":parts.rail,".pw-footer":parts.footer,".pw-close":close}[sel]||null)};
+        setAttribute(k: string, v: string){this.attrs[k]=v;},removeAttribute(k: string){delete this.attrs[k];},
+        querySelector:(sel: string)=>partsMap[sel]||null};
     },
   };
   return h;
 }
-const dom = {};
-let hashListener = null;
-const ctx = {
+const dom: Record<string, WizardHost> = {};
+let hashListener: () => void = () => {};
+const escMap: Record<string, string> = {"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"};
+const ctx: WizardCtx = {
   URL,
   console, Event,
   state:{projectFilter:"agentflow",currentUser:{id:1},projectAdminDetailId:null,projectAdminTab:"basic",projectDraft:null,projectDraftFor:"",projectDraftBase:null,
     data:{projects,repositories,issues:[],users,workflows:[{id:"generic-backend-delivery",name:"后端交付",generic:true},{id:"wf",name:"Backend"}],businessDomains:[],mcpServers:[{id:"tapd",marketId:"70"}]}},
-  escapeHTML:s=>String(s??"").replace(/[&<>'"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[c])),
-  lfT:zh=>zh, // boot.js fallback: the page always defines it
-  safeColor:v=>/^#[0-9a-f]{3,8}$/i.test(String(v||""))?v:"#74829a",
-  clone:v=>v==null?v:JSON.parse(JSON.stringify(v)),
-  userById:id=>users.find(u=>u.id===Number(id)),
-  userDisplay:u=>u.loginName,
-  userAvatarHTML:u=>`<i>${(u&&u.loginName||"?")[0]}</i>`,
+  escapeHTML:(s: unknown)=>String(s??"").replace(/[&<>'"]/g,(c)=>escMap[c]||c),
+  lfT:(zh: string)=>zh, // boot.js fallback: the page always defines it
+  safeColor:(v: unknown)=>/^#[0-9a-f]{3,8}$/i.test(String(v||""))?String(v):"#74829a",
+  clone:<T>(v: T): T=>v==null?v:JSON.parse(JSON.stringify(v)) as T,
+  userById:(id: unknown)=>users.find((u)=>u.id===Number(id)),
+  userDisplay:(u: { loginName: string })=>u.loginName,
+  userAvatarHTML:(u: { loginName?: string } | null)=>`<i>${(u&&u.loginName||"?")[0]}</i>`,
   issueRunHealth:()=>"",
   defaultRunEval:()=>({enabled:true}),
   isPlatformAdmin:()=>true,
-  toast:m=>notices.push(m),
-  afConfirm:async opt=>{confirms.push(opt.message);return confirmAnswer},
+  toast:(m: string)=>{notices.push(m);},
+  afConfirm:async (opt: { message: string })=>{confirms.push(opt.message);return confirmAnswer;},
   renderAll:()=>{},
   renderProjectSwitcher:()=>{},
-  switchView:name=>views.push(name),
+  switchView:(name: string)=>{views.push(name);},
   localStorage:{setItem(){}},
   activeViewName:()=>"projects",
   location:{hash:"#/projects"},
-  history:{state:null,replaceState(s,t,h){ctx.location.hash=h},pushState(s,t,h){ctx.location.hash=h},back(){}},
+  history:{state:null,replaceState(_s: unknown,_t: unknown,h: string){ctx.location.hash=h;},pushState(_s: unknown,_t: unknown,h: string){ctx.location.hash=h;},back(){}},
   businessState:{report:null,seq:0},
   requestAnimationFrame:()=>{},
-  window:{addEventListener(type,fn){if(type==="hashchange")hashListener=fn}},
+  window:{addEventListener(type: string, fn: () => void){if(type==="hashchange")hashListener=fn;}},
   setTimeout:()=>0,
-  api:async(url,init)=>{
-    const body=init&&init.body?JSON.parse(init.body):null;
+  api:async(url: string, init?: { method?: string; body?: string })=>{
+    const body=init&&init.body?JSON.parse(init.body) as RequestBody:null;
     requests.push({url,method:(init&&init.method)||"GET",body});
     if(pending)await pending;
-    if(failNext){const m=failNext;failNext="";throw new Error(m)}
+    if(failNext){const m=failNext;failNext="";throw new Error(m);}
     if(url==="/api/repositories")return {...body,id:"r"+(repositories.length+9)};
     if(url.startsWith("/api/repositories?"))return {};
     return body;
   },
-  $:sel=>dom[sel]||null,
+  $:(sel: string)=>dom[sel]||null,
   $$:()=>[],
+  openProjectWizard:()=>{},renderProjectWizard:()=>{},closeProjectWizard:async()=>true,
+  projectWizardNext:async()=>{},projectWizardBack:async()=>{},projectWizardSkip:async()=>{},
+  projectWizardAddRepo:async()=>false,projectWizardRemoveRepo:async()=>false,projectWizardRepos:()=>[],
+  projectWizardStartIssues:async()=>{},projectWizardOpenSettings:async()=>{},
+  resetProjectAdminDetail:()=>{},syncProjectAdminRouteState:()=>{},applyProjectAdminRoute:async()=>{},openProjectAdminDetail:()=>{},
 };
-ctx.document={activeElement:null,contains:()=>false,addEventListener(){},body:{dataset:{},classList:{add(){},remove(){}},appendChild(el){dom["#"+el.id]=el}},createElement:()=>host()};
-dom["#projectSwitcher"]={value:"",dispatchEvent(e){switcherEvents.push({type:e.type,value:this.value})}};
+ctx.document={activeElement:null,contains:()=>false,addEventListener(){},body:{dataset:{},classList:{add(){},remove(){}},appendChild(el: WizardHost){dom["#"+el.id]=el;}},createElement:()=>host()};
+dom["#projectSwitcher"]={id:"projectSwitcher",className:"",dataset:{},addEventListener(){},querySelectorAll:()=>[],remove(){},querySelector:()=>null,innerHTML:"",value:"",dispatchEvent(e: Event){switcherEvents.push({type:e.type,value:this.value});}};
 vm.createContext(ctx);
-const gitParsers = fs.readFileSync(require("node:path").join(__dirname, "app", "git-ssh.js"), "utf8");
+const gitParsers = fs.readFileSync(path.join(__dirname, "app", "git-ssh.js"), "utf8");
 vm.runInContext(gitParsers, ctx);
 
 for (const name of ["parseGongfengRepoURL","repoDisplayPath","repoProviderLabel"]) vm.runInContext(extract(fs.readFileSync(issuesPath,"utf8"),name),ctx);
-vm.runInContext(extract(fs.readFileSync(require("node:path").join(__dirname, "app.js"),"utf8"),"resourceIdProblem"),ctx);
+vm.runInContext(extract(fs.readFileSync(path.join(__dirname, "app.js"),"utf8"),"resourceIdProblem"),ctx);
 vm.runInContext(fs.readFileSync(projectsPath,"utf8"),ctx);
 vm.runInContext(fs.readFileSync(drawerPath,"utf8"),ctx);
 vm.runInContext(fs.readFileSync(wizardPath,"utf8"),ctx);
 
-const W=()=>vm.runInContext("projectWizard",ctx);
-const html=()=>dom["#projectWizard"]?.innerHTML||"";
-const footer=()=>(html().match(/<footer class="pw-footer">[^]*<\/footer>/)||[""])[0];
-const nav=()=>(footer().match(/<div class="pw-footer-nav">([^]*)<\/div><\/footer>/)||["",""])[1];
-const actions=s=>[...s.matchAll(/data-pw-action="([\w-]+)"/g)].map(m=>m[1]);
-const sameList=(a,b,m)=>assert.deepEqual([...a],b,m);
-function assertFooterLayout(step){
+const W=(): WizardState => vm.runInContext("projectWizard",ctx) as WizardState;
+const html=(): string => dom["#projectWizard"]?.innerHTML||"";
+const footer=(): string => (html().match(/<footer class="pw-footer">[^]*<\/footer>/)||[""])[0];
+const nav=(): string => (footer().match(/<div class="pw-footer-nav">([^]*)<\/div><\/footer>/)||["",""])[1];
+const actions=(s: string): string[] => [...s.matchAll(/data-pw-action="([\w-]+)"/g)].map((m)=>m[1]);
+const sameList=(a: Iterable<string>, b: string[], m?: string)=>assert.deepEqual([...a],b,m);
+function assertFooterLayout(step: string): void {
   const f=footer(),left=f.split("pw-footer-spacer")[0];
   assert.ok(!f.includes("稍后再说"),step+": no later button");
-  if(step==="basic"){sameList(actions(left),["cancel"]);sameList(actions(nav()),["next"]);assert.match(nav(),/创建并继续/);return}
+  if(step==="basic"){sameList(actions(left),["cancel"]);sameList(actions(nav()),["next"]);assert.match(nav(),/创建并继续/);return;}
   sameList(actions(left),["skip"],step+": skip sits alone on the left");
   assert.match(left,/跳过此步/);
   const expected=step==="repos"?["next"]:["back","next"];
@@ -164,11 +293,11 @@ function assertFooterLayout(step){
   await ctx.projectWizardNext();
   assert.equal(requests.length,1);
   assert.equal(requests[0].method,"POST");assert.equal(requests[0].url,"/api/projects");
-  assert.equal(requests[0].body.id,"web-console");
-  assert.equal(requests[0].body.key,"WC");
-  assert.equal(requests[0].body.ownerId,1);
-  assert.equal(requests[0].body.workflowId,"generic-backend-delivery");
-  assert.ok(!("businessDomainId" in requests[0].body));
+  assert.equal(requests[0].body!.id,"web-console");
+  assert.equal(requests[0].body!.key,"WC");
+  assert.equal(requests[0].body!.ownerId,1);
+  assert.equal(requests[0].body!.workflowId,"generic-backend-delivery");
+  assert.ok(!("businessDomainId" in requests[0].body!));
   assert.equal(W().step,"repos");assert.equal(W().projectId,"web-console");
   assert.ok(projects.some(p=>p.id==="web-console"),"project list includes the new project");
   assert.match(html(),/第 2 步，共 4 步/);
@@ -185,22 +314,22 @@ function assertFooterLayout(step){
   Object.assign(W().repo,{url:"https://github.com/example/web-console",branch:"",integrate:"agentflow/integration"});
   assert.equal(await ctx.projectWizardAddRepo(),true);
   assert.equal(requests[0].url,"/api/repositories");assert.equal(requests[0].method,"POST");
-  assert.equal(requests[0].body.projectId,"web-console");
-  assert.equal(requests[0].body.gongfengProjectId,"github:example/web-console");
-  assert.equal(requests[0].body.provider,"github");
-  assert.equal(requests[0].body.name,"web-console");
-  assert.equal(requests[0].body.defaultBranch,"main");
-  assert.equal(requests[0].body.integrateBranch,"agentflow/integration");
+  assert.equal(requests[0].body!.projectId,"web-console");
+  assert.equal(requests[0].body!.gongfengProjectId,"github:example/web-console");
+  assert.equal(requests[0].body!.provider,"github");
+  assert.equal(requests[0].body!.name,"web-console");
+  assert.equal(requests[0].body!.defaultBranch,"main");
+  assert.equal(requests[0].body!.integrateBranch,"agentflow/integration");
   assert.equal(requests[1].url,"/api/projects");assert.equal(requests[1].method,"PUT");
-  assert.equal(requests[1].body.defaultRepositoryId,"r9");
+  assert.equal(requests[1].body!.defaultRepositoryId,"r9");
   assert.equal(W().repo.url,"","inputs reset after adding");
   assert.match(html(),/data-pw-repo="r9"[^]*is-def">默认/);
   requests.length=0;
   W().repo.url="http://git.example.com/example/api-service.git";
   await ctx.projectWizardAddRepo();
   assert.equal(requests.length,1,"second repository does not touch the default");
-  assert.equal(requests[0].body.provider,"gongfeng");
-  assert.equal(requests[0].body.cloneUrl,"https://git.example.com/example/api-service.git");
+  assert.equal(requests[0].body!.provider,"gongfeng");
+  assert.equal(requests[0].body!.cloneUrl,"https://git.example.com/example/api-service.git");
   W().repo.url="https://git.example.com/example/api-service";
   assert.equal(await ctx.projectWizardAddRepo(),false,"duplicate repository");
   assert.match(html(),/仓库 git\.example\.com\/example\/api-service 已经绑定到这个项目/);
@@ -258,9 +387,9 @@ function assertFooterLayout(step){
   await ctx.projectWizardNext();
   assert.equal(requests.length,1);
   assert.equal(requests[0].method,"PUT");
-  assert.deepEqual(requests[0].body.members.map(m=>m.userId),[2,3]);
-  assert.equal(requests[0].body.defaultRepositoryId,"r9","default repository survives the member save");
-  assert.equal(requests[0].body.key,"WC");
+  assert.deepEqual(requests[0].body!.members!.map((m)=>m.userId),[2,3]);
+  assert.equal(requests[0].body!.defaultRepositoryId,"r9","default repository survives the member save");
+  assert.equal(requests[0].body!.key,"WC");
   assert.equal(W().step,"tapd");assert.ok(W().done.members);
   requests.length=0;
 
@@ -271,7 +400,7 @@ function assertFooterLayout(step){
   requests.length=0;
   await ctx.projectWizardNext();
   assert.equal(requests.length,1);
-  assert.equal(requests[0].body.tapdWorkspaceId,"20375341");
+  assert.equal(requests[0].body!.tapdWorkspaceId,"20375341");
   assert.equal(W().step,"done");
   const done=html();
   assert.match(done,/项目「Web Console」已创建/);
@@ -293,13 +422,13 @@ function assertFooterLayout(step){
   // A second "Web Console" dedupes against the first; skipping everything sends nothing after the POST.
   ctx.openProjectWizard();W().draft.name="Web Console";requests.length=0;
   await ctx.projectWizardNext();
-  assert.equal(requests[0].body.id,"web-console-2");
-  assert.equal(requests[0].body.key,"WCA");
+  assert.equal(requests[0].body!.id,"web-console-2");
+  assert.equal(requests[0].body!.key,"WCA");
 
   // Removing a repository asks first; removing the default promotes the next one and says so.
   W().repo.url="https://git.example.com/example/a";await ctx.projectWizardAddRepo();
   W().repo.url="https://git.example.com/example/b";await ctx.projectWizardAddRepo();
-  const defaultRepo=ctx.state.data.projects.find(p=>p.id==="web-console-2").defaultRepositoryId;
+  const defaultRepo=ctx.state.data.projects.find((p)=>p.id==="web-console-2")!.defaultRepositoryId;
   assert.equal(defaultRepo,"r11");
   requests.length=0;confirms.length=0;confirmAnswer=false;
   assert.equal(await ctx.projectWizardRemoveRepo("r11"),false);
@@ -307,8 +436,8 @@ function assertFooterLayout(step){
   assert.equal(requests.length,0,"declining keeps the repository");
   confirmAnswer=true;notices.length=0;
   assert.equal(await ctx.projectWizardRemoveRepo("r11"),true);
-  assert.deepEqual(requests.map(r=>r.method+" "+r.url),["DELETE /api/repositories?id=r11","PUT /api/projects"]);
-  assert.equal(requests[1].body.defaultRepositoryId,"r12");
+  assert.deepEqual(requests.map((r)=>r.method+" "+r.url),["DELETE /api/repositories?id=r11","PUT /api/projects"]);
+  assert.equal(requests[1].body!.defaultRepositoryId,"r12");
   assert.match(notices[0],/已将「b」设为默认仓库/);
   await ctx.projectWizardRemoveRepo("r12");
   assert.equal(ctx.projectWizardRepos().length,0);
@@ -334,7 +463,7 @@ function assertFooterLayout(step){
   // Saving locks the dialog.
   ctx.resetProjectAdminDetail();ctx.location.hash="#/projects";
   ctx.openProjectWizard();W().draft.name="Locked";
-  let release;pending=new Promise(r=>{release=r});
+  let release: (v?: unknown) => void = () => {};pending=new Promise((r)=>{release=r;});
   const creating=ctx.projectWizardNext();
   assert.equal(W().saving,true);
   assert.match(footer(),/正在保存…/);
@@ -399,4 +528,4 @@ function assertFooterLayout(step){
   assert.doesNotMatch(html(),/data-pw-summary="tapd"/);
   await ctx.closeProjectWizard({force:true});
   console.log("project wizard passed");
-})().catch(err=>{console.error(err);process.exitCode=1;});
+})().catch((err: unknown)=>{console.error(err);process.exitCode=1;});
