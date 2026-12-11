@@ -68,6 +68,20 @@ npm --prefix chatbot run coverage
 # Production frontend bundle (outputs to web/native-chat/)
 npm --prefix chatbot run build
 
+# Compile web/, web/ts-tests/, and Go-embedded runtime scripts
+bash scripts/build-web.sh
+bash scripts/build-runtime-js.sh
+bash scripts/build-local-js.sh
+
+# Compile and run Playwright / Node e2e tests
+bash scripts/build-e2e.sh
+npm --prefix e2e run test:unit
+
+# Compile and run webtest DOM/unit suite & 85% coverage gate
+bash scripts/build-webtest.sh
+npm --prefix webtest test
+npm --prefix webtest run coverage
+
 # Full chatbot CI gate (ci + typecheck + test + build)
 bash scripts/build-chatbot.sh
 
@@ -91,20 +105,17 @@ print("OK: no duplicate JS/TS modules in chatbot/src")
 
 ---
 
-## 5. Documented JS Exceptions & Intentional Non-TS Subsystems
+## 5. Documented JS Exceptions & Excluded Subsystems
 
-**100% of first-party production JavaScript and `chatbot/tests/` across the repository are migrated** (`chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8; `internal/preview/`, `internal/runtime/`, and `local/` runtime scripts: 12 upstream scripts / 10 TypeScript sources in Section 9; `chatbot/tests/`: `68/68` files — `setup.ts` + 67 test files — in Section 10). The remaining tracked `.js`/`.jsx`/`.mjs`/`.cjs` files intentionally stay JavaScript to keep test/config tooling minimal and avoid modifying vendored upstream skills:
+**100% of first-party production JavaScript and first-party test suites across the repository are migrated** (`chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8; `internal/preview/`, `internal/runtime/`, and `local/` runtime scripts: 12 upstream scripts / 10 TypeScript sources in Section 9; `chatbot/tests/`: `68/68` files in Section 10; `web/ts-tests/`: `34/34` files in Section 11; `e2e/ts/`: `61/61` files in Section 12; `webtest/ts/`: `109/109` runnable source/test files in Section 13). Only the following tracked `.js`/`.cjs` files remain JavaScript:
 
-### Configuration & Separate Test Suites (204 files + 2 configs)
+### Configuration Exceptions (2 files)
 - `chatbot/vite.config.js`, `chatbot/vitest.config.js`: remain `.js` for minimal tooling footprint.
-- `web/*_test.js` (33 files) and `web/hui_fake_dom.js`: standalone Node test helpers invoked directly by Go `exec.Command("node", ...)`.
-- `webtest/` (109 files: 106 `tests/*.test.mjs`, `lib/load-app.mjs`, 2 scripts under `webtest/scripts/`): `node --test` + `c8` suite (85% line-coverage gate over compiled `web/` scripts).
-- `e2e/` (61 `*.mjs` files): Playwright + `node --test` live acceptance suite.
 
 ### Excluded Third-Party, Vendored & Generated JavaScript
 - `web/monaco/`, `web/vscode-web/`, `web/vendor/echarts/`
 - Vendored `brainstorming/scripts/{helper.js,server.cjs}` (8 files across `local/.{agents,claude,codebuddy,codex,cursor}/skills/`)
-- Generated `web/native-chat/` bundles and gitignored compiled outputs under `web/`, `internal/preview/`, `internal/runtime/`, and `local/`.
+- Generated `web/native-chat/` bundles and gitignored compiled `.js`/`.mjs` outputs under `web/`, `web/*_test.js`, `web/hui_fake_dom.js`, `internal/preview/`, `internal/runtime/`, `local/`, `e2e/`, and `webtest/`.
 
 ---
 
@@ -123,17 +134,18 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
    ```
 3. **Merge `upstream/main`** using the repository's history-preserving policy (`git merge --no-ff upstream/main` or `git merge upstream/main`).
 4. **Identify incoming changes** affecting:
-   - Unconverted JavaScript (vendored `brainstorming/scripts/` and test suites under `web/*_test.js`, `chatbot/tests/`, `webtest/`, `e2e/`).
-   - JavaScript files already converted to TypeScript (check every path in the Section 7 `chatbot/src/`, Section 8 `web/`, and Section 9 `internal/`/`local/` mapping tables, as Git rename detection is not guaranteed).
-   - Shared interfaces and callers (Go HTTP/SSE payloads, `window` messages, `web/ts/types/*.d.ts`, `web/ts/extensions/types/vscode.d.ts`, `internal/preview/ts/globals.d.ts`).
-   - Package manifests, build configuration, tests, and runtime entry points (`chatbot/package.json`, `web/tsconfig*.json`, `internal/*/tsconfig.json`, `local/tsconfig.json`, `scripts/build-web.sh`, `scripts/build-runtime-js.sh`, `scripts/build-local-js.sh`, `scripts/build-chatbot.sh`, `Dockerfile`, `chatbot/index.html`).
+   - Unconverted JavaScript (only vendored `brainstorming/scripts/` and the two `chatbot/*.config.js` files).
+   - JavaScript files already converted to TypeScript (check every path in the Section 7 `chatbot/src/`, Section 8 `web/`, Section 9 `internal/`/`local/`, Section 10 `chatbot/tests/`, Section 11 `web/ts-tests/`, Section 12 `e2e/ts/`, and Section 13 `webtest/ts/` mapping tables, as Git rename detection is not guaranteed).
+   - Shared interfaces and callers (Go HTTP/SSE payloads, `window` messages, `web/ts/types/*.d.ts`, `web/ts/extensions/types/vscode.d.ts`, `webtest/ts/types/deps.d.ts`, `internal/preview/ts/globals.d.ts`).
+   - Package manifests, build configuration, tests, and runtime entry points (`chatbot/package.json`, `web/tsconfig*.json`, `e2e/tsconfig.json`, `webtest/tsconfig.json`, `internal/*/tsconfig.json`, `local/tsconfig.json`, `scripts/build-web.sh`, `scripts/build-e2e.sh`, `scripts/build-webtest.sh`, `scripts/build-runtime-js.sh`, `scripts/build-local-js.sh`, `scripts/build-chatbot.sh`, `Dockerfile`, `chatbot/index.html`).
 5. **Apply upstream changes to converted TypeScript files** while preserving strict types and intended upstream runtime behavior.
 6. **Review converted files even when Git reports a clean merge** to verify no upstream logic change was missed or silently dropped.
-7. **Check for reintroduced upstream `.js`/`.jsx`/`.mjs` files**, duplicate `.js`+`.ts` / `.jsx`+`.tsx` / `.mjs`+`.mts` modules (`scripts/build-web.sh`, `scripts/build-runtime-js.sh`, and `scripts/build-local-js.sh` enforce this for their directories), or stale imports (run the duplicate-module check above for `chatbot/src/`).
+7. **Check for reintroduced upstream `.js`/`.jsx`/`.mjs` files**, duplicate `.js`+`.ts` / `.jsx`+`.tsx` / `.mjs`+`.mts` modules (`scripts/build-web.sh`, `scripts/build-e2e.sh`, `scripts/build-webtest.sh`, `scripts/build-runtime-js.sh`, and `scripts/build-local-js.sh` enforce this for their directories), or stale imports (run the duplicate-module check above for `chatbot/src/`).
 8. **Run all affected compatibility checks** before considering the sync complete:
    - `bash scripts/build-web.sh` (also runs `scripts/build-runtime-js.sh`)
    - `bash scripts/build-local-js.sh`
-   - `npm --prefix webtest run coverage`
+   - `bash scripts/build-e2e.sh && npm --prefix e2e run test:unit`
+   - `npm --prefix webtest run coverage` (runs `scripts/build-webtest.sh` first)
    - `npm --prefix chatbot run typecheck`
    - `npm --prefix chatbot run coverage`
    - `bash scripts/build-chatbot.sh`
@@ -455,3 +467,247 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/tests/components.test.jsx` | `chatbot/tests/components.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 `RichContent`, `SidePanel`, `DraftCard`, `ArtifactPanel`, `SopRunPanel` & `RunAlerts` test; added `PlatformSavedResultData.runId` in `src/platform.ts` and `RunNodeLike.nodeId` in `src/runs.ts` |
 | `chatbot/tests/app-render.test.jsx` | `chatbot/tests/app-render.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 full `<App />` render, handoff, upload, artifact drawer & sidebar status test |
 | `chatbot/tests/hooks.test.jsx` | `chatbot/tests/hooks.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 `useChat`, `useLocalConversations`, `usePanelPresence`, `useArtifactPanelLayout` & `useConversationRuns` hook test |
+
+
+---
+
+## 11. Sub-project 5: `web/*_test.js` & `web/hui_fake_dom.js` Migration (`chore/remaining-tests-ts-migration`) — Complete (`34/34`, `100%`)
+
+### Setup & Mixed Build Strategy
+- **TypeScript configuration:** `web/tsconfig.tests.json` (`"strict": true`, `"noEmitOnError": true`) compiles `web/ts-tests/*.ts` using `chatbot/node_modules/.bin/tsc` into gitignored `web/*_test.js` and `web/hui_fake_dom.js`.
+- **Build & verification:** `bash scripts/build-web.sh` compiles `web/tsconfig.tests.json` alongside the frontend bundles and rejects duplicate tracked `.js`/`.ts` files; `go test ./web/... -count=1` executes the compiled Node scripts unchanged.
+
+### Converted File Mapping (`web/*_test.js` & `web/hui_fake_dom.js`)
+
+| Upstream JS Path | Fork TS Path | Last Upstream Commit Reviewed | Notes |
+|---|---|---|---|
+| `web/hui_fake_dom.js` | `web/ts-tests/hui_fake_dom.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 shared fake DOM helper for Node `web/*_test.js` scripts |
+| `web/agent_gates_test.js` | `web/ts-tests/agent_gates_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/approval_approvers_test.js` | `web/ts-tests/approval_approvers_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/approval_badge_test.js` | `web/ts-tests/approval_badge_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/assets_detail_test.js` | `web/ts-tests/assets_detail_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/assistant_models_test.js` | `web/ts-tests/assistant_models_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/assistant_settings_test.js` | `web/ts-tests/assistant_settings_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/evolution_home_test.js` | `web/ts-tests/evolution_home_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/evolution_review_test.js` | `web/ts-tests/evolution_review_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/evolution_sop_test.js` | `web/ts-tests/evolution_sop_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/evolution_story_test.js` | `web/ts-tests/evolution_story_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/hui_date_test.js` | `web/ts-tests/hui_date_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/hui_dialog_test.js` | `web/ts-tests/hui_dialog_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/hui_select_auto_test.js` | `web/ts-tests/hui_select_auto_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/hui_select_test.js` | `web/ts-tests/hui_select_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/hui_tooltip_test.js` | `web/ts-tests/hui_tooltip_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/hui_upload_test.js` | `web/ts-tests/hui_upload_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/issue_attachments_test.js` | `web/ts-tests/issue_attachments_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/issue_base_branch_test.js` | `web/ts-tests/issue_base_branch_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/issue_bulk_delete_test.js` | `web/ts-tests/issue_bulk_delete_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/issue_clarify_draft_test.js` | `web/ts-tests/issue_clarify_draft_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/issue_delete_test.js` | `web/ts-tests/issue_delete_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/issues_list_test.js` | `web/ts-tests/issues_list_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/obs_charts_test.js` | `web/ts-tests/obs_charts_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/observability_insights_test.js` | `web/ts-tests/observability_insights_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/preview_download_test.js` | `web/ts-tests/preview_download_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/project_admin_layout_test.js` | `web/ts-tests/project_admin_layout_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/project_default_sop_test.js` | `web/ts-tests/project_default_sop_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/project_wizard_test.js` | `web/ts-tests/project_wizard_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/run_queue_test.js` | `web/ts-tests/run_queue_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/runner_default_rule_test.js` | `web/ts-tests/runner_default_rule_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/skillhub_market_test.js` | `web/ts-tests/skillhub_market_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/sop_catalog_test.js` | `web/ts-tests/sop_catalog_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+| `web/workflow_revision_sync_test.js` | `web/ts-tests/workflow_revision_sync_test.ts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Migrated Go-invoked Node test |
+
+---
+
+## 12. Sub-project 6: `e2e/` Migration (`chore/remaining-tests-ts-migration`) — Complete (`61/61`, `100%`)
+
+### Setup & Mixed Build Strategy
+- **TypeScript configuration:** `e2e/tsconfig.json` (`"strict": true`, `"noEmitOnError": true`) compiles `e2e/ts/**/*.mts` using `chatbot/node_modules/.bin/tsc` into gitignored `e2e/**/*.mjs` with zero new `devDependencies` in `e2e/package.json`.
+- **Build & verification:** `bash scripts/build-e2e.sh` emits all Playwright configs, helpers, unit tests, and specs; `npm --prefix e2e run test:unit` runs the Node unit tests, and `npx playwright test --list --config playwright.config.mjs` / `public/playwright.config.mjs` verify Playwright test discovery.
+
+### Converted File Mapping (`e2e/`)
+
+| Upstream MJS Path | Fork MTS Path | Last Upstream Commit Reviewed | Notes |
+|---|---|---|---|
+| `e2e/cleanup.mjs` | `e2e/ts/cleanup.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 cleanup helper |
+| `e2e/container-persistence.mjs` | `e2e/ts/container-persistence.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 persistence helper |
+| `e2e/setup-auth.mjs` | `e2e/ts/setup-auth.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 auth bootstrap |
+| `e2e/setup-model-keys.mjs` | `e2e/ts/setup-model-keys.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 model key bootstrap |
+| `e2e/coverage/route-coverage.mjs` | `e2e/ts/coverage/route-coverage.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 route coverage helper |
+| `e2e/lib/api.mjs` | `e2e/ts/lib/api.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 HTTP/SSE API helper |
+| `e2e/lib/env.mjs` | `e2e/ts/lib/env.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 environment config helper |
+| `e2e/lib/fixtures.mjs` | `e2e/ts/lib/fixtures.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 shared test fixtures |
+| `e2e/lib/version.mjs` | `e2e/ts/lib/version.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 version helper |
+| `e2e/unit/flow-designer.test.mjs` | `e2e/ts/unit/flow-designer.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 unit test (pre-existing upstream `agentReferenceNodes is not defined` at line 226 preserved verbatim) |
+| `e2e/unit/route-coverage.test.mjs` | `e2e/ts/unit/route-coverage.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 unit test |
+| `e2e/unit/schedule-metrics-layout.test.mjs` | `e2e/ts/unit/schedule-metrics-layout.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 unit test |
+| `e2e/unit/setup-model-keys.test.mjs` | `e2e/ts/unit/setup-model-keys.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 unit test |
+| `e2e/unit/version.test.mjs` | `e2e/ts/unit/version.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 unit test |
+| `e2e/playwright.config.mjs` | `e2e/ts/playwright.config.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 root Playwright config |
+| `e2e/public/playwright.config.mjs` | `e2e/ts/public/playwright.config.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright config |
+| `e2e/layout/agent-list-layout.test.mjs` | `e2e/ts/layout/agent-list-layout.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 layout suite |
+| `e2e/layout/conversation-header-layout.test.mjs` | `e2e/ts/layout/conversation-header-layout.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 layout suite |
+| `e2e/layout/schedule-groups-layout.test.mjs` | `e2e/ts/layout/schedule-groups-layout.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 layout suite |
+| `e2e/layout/schedule-metrics-layout.test.mjs` | `e2e/ts/layout/schedule-metrics-layout.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 layout suite |
+| `e2e/public/00-first-run.spec.mjs` | `e2e/ts/public/00-first-run.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright spec |
+| `e2e/public/composer.spec.mjs` | `e2e/ts/public/composer.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright spec |
+| `e2e/public/executors.spec.mjs` | `e2e/ts/public/executors.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright spec |
+| `e2e/public/github-setup.spec.mjs` | `e2e/ts/public/github-setup.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright spec |
+| `e2e/public/helpers.mjs` | `e2e/ts/public/helpers.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public spec helpers |
+| `e2e/public/platform.spec.mjs` | `e2e/ts/public/platform.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright spec |
+| `e2e/public/references.spec.mjs` | `e2e/ts/public/references.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright spec |
+| `e2e/public/welcome.spec.mjs` | `e2e/ts/public/welcome.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright spec |
+| `e2e/public/without-github.spec.mjs` | `e2e/ts/public/without-github.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 public Playwright spec |
+| `e2e/ui/01-views.spec.mjs` | `e2e/ts/ui/01-views.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 UI Playwright spec |
+| `e2e/ui/02-interactions.spec.mjs` | `e2e/ts/ui/02-interactions.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 UI Playwright spec |
+| `e2e/ui/03-workbench-settings.spec.mjs` | `e2e/ts/ui/03-workbench-settings.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 UI Playwright spec |
+| `e2e/ui/03-workspace.spec.mjs` | `e2e/ts/ui/03-workspace.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 UI Playwright spec |
+| `e2e/ui/04-skillhub-market.spec.mjs` | `e2e/ts/ui/04-skillhub-market.spec.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 UI Playwright spec |
+| `e2e/ui/fixtures.mjs` | `e2e/ts/ui/fixtures.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 UI Playwright fixtures |
+| `e2e/ui/global-setup.mjs` | `e2e/ts/ui/global-setup.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 UI Playwright global setup |
+| `e2e/api/00-smoke.test.mjs` | `e2e/ts/api/00-smoke.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/05-cleanup-scope.test.mjs` | `e2e/ts/api/05-cleanup-scope.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/10-catalog.test.mjs` | `e2e/ts/api/10-catalog.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/11-project-credentials.test.mjs` | `e2e/ts/api/11-project-credentials.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/20-issues.test.mjs` | `e2e/ts/api/20-issues.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/30-runs.test.mjs` | `e2e/ts/api/30-runs.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/35-runner-mode.test.mjs` | `e2e/ts/api/35-runner-mode.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/36-cloud-pool.test.mjs` | `e2e/ts/api/36-cloud-pool.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/40-model.test.mjs` | `e2e/ts/api/40-model.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/45-delivery-model.test.mjs` | `e2e/ts/api/45-delivery-model.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/50-platform.test.mjs` | `e2e/ts/api/50-platform.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/55-workspace.test.mjs` | `e2e/ts/api/55-workspace.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/56-sandbox-preview.test.mjs` | `e2e/ts/api/56-sandbox-preview.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 API test |
+| `e2e/api/58-permissions.test.mjs` | `e2e/ts/api/58-permissions.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/59-project-join-requests.test.mjs` | `e2e/ts/api/59-project-join-requests.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/60-assistant-lifecycle.test.mjs` | `e2e/ts/api/60-assistant-lifecycle.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/60-spaces.test.mjs` | `e2e/ts/api/60-spaces.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/62-integrations.test.mjs` | `e2e/ts/api/62-integrations.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/64-auth-permissions.test.mjs` | `e2e/ts/api/64-auth-permissions.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/68-workspace-edit.test.mjs` | `e2e/ts/api/68-workspace-edit.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/69-assistant-sessions.test.mjs` | `e2e/ts/api/69-assistant-sessions.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/70-assistant-proposals.test.mjs` | `e2e/ts/api/70-assistant-proposals.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/75-evolution.test.mjs` | `e2e/ts/api/75-evolution.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/90-route-sweep.test.mjs` | `e2e/ts/api/90-route-sweep.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+| `e2e/api/95-route-probes.test.mjs` | `e2e/ts/api/95-route-probes.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 API test |
+
+---
+
+## 13. Sub-project 7: `webtest/` Migration (`chore/remaining-tests-ts-migration`) — Complete (`109/109`, `100%`)
+
+### Setup & Mixed Build Strategy
+- **TypeScript configuration:** `webtest/tsconfig.json` (`"strict": true`, `"noEmitOnError": true`) plus `webtest/ts/types/deps.d.ts` (typing `jsdom` JSDOM windows and helpers) compiles `webtest/ts/**/*.mts` using `chatbot/node_modules/.bin/tsc` into gitignored `webtest/lib/*.mjs`, `webtest/scripts/*.mjs`, and `webtest/tests/*.test.mjs`. Zero new `devDependencies` were added to `webtest/package.json`.
+- **`c8` coverage isolation:** `webtest/package.json` runs `npm run build` (`bash ../scripts/build-webtest.sh`) prior to `c8 ... npm run test:run` (`node --test --test-concurrency=4 'tests/**/*.test.mjs'`) so `tsc` never executes inside `c8` instrumentation and the 85% line-coverage threshold over compiled `web/` scripts is preserved.
+
+### Converted File Mapping (`webtest/`)
+
+| Upstream MJS Path | Fork MTS Path | Last Upstream Commit Reviewed | Notes |
+|---|---|---|---|
+| `webtest/lib/load-app.mjs` | `webtest/ts/lib/load-app.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test harness (`LoadedApp`, `FetchRouter`, `RecordedCall`) |
+| `webtest/scripts/check-coverage.mjs` | `webtest/ts/scripts/check-coverage.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 `c8` 85% line-coverage gate |
+| `webtest/scripts/merge-coverage.mjs` | `webtest/ts/scripts/merge-coverage.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 coverage report merger |
+| `webtest/tests/access-guides.test.mjs` | `webtest/ts/tests/access-guides.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/agent-workflow-owner.test.mjs` | `webtest/ts/tests/agent-workflow-owner.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/app-common.test.mjs` | `webtest/ts/tests/app-common.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/app-shell.test.mjs` | `webtest/ts/tests/app-shell.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/approvals.test.mjs` | `webtest/ts/tests/approvals.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/asset-type-tabs-css.test.mjs` | `webtest/ts/tests/asset-type-tabs-css.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/assets-agents.test.mjs` | `webtest/ts/tests/assets-agents.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/assets-skill-files.test.mjs` | `webtest/ts/tests/assets-skill-files.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/assistant-settings.test.mjs` | `webtest/ts/tests/assistant-settings.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 1 test suite |
+| `webtest/tests/bot-approve.test.mjs` | `webtest/ts/tests/bot-approve.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/bots.test.mjs` | `webtest/ts/tests/bots.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/collaboration-groups.test.mjs` | `webtest/ts/tests/collaboration-groups.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/composer-actions.test.mjs` | `webtest/ts/tests/composer-actions.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/composer-flow.test.mjs` | `webtest/ts/tests/composer-flow.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/conditional-routing-integration.test.mjs` | `webtest/ts/tests/conditional-routing-integration.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite (opt-in integration check skipped when `RUN_INTEGRATION_TESTS` unset) |
+| `webtest/tests/evolution-center.test.mjs` | `webtest/ts/tests/evolution-center.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/evolution-evidence.test.mjs` | `webtest/ts/tests/evolution-evidence.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/evolution-feedback.test.mjs` | `webtest/ts/tests/evolution-feedback.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/evolution-modifications.test.mjs` | `webtest/ts/tests/evolution-modifications.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/evolution-overview.test.mjs` | `webtest/ts/tests/evolution-overview.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/evolution-sop.test.mjs` | `webtest/ts/tests/evolution-sop.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/flow-ai-panel-styles.test.mjs` | `webtest/ts/tests/flow-ai-panel-styles.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/flow-default-target.test.mjs` | `webtest/ts/tests/flow-default-target.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/flow-designer.test.mjs` | `webtest/ts/tests/flow-designer.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/flow-palette.test.mjs` | `webtest/ts/tests/flow-palette.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 2 test suite |
+| `webtest/tests/flow-reject-ancestor.test.mjs` | `webtest/ts/tests/flow-reject-ancestor.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/flows-editor.test.mjs` | `webtest/ts/tests/flows-editor.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/generic-adoption-catalog.test.mjs` | `webtest/ts/tests/generic-adoption-catalog.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/git-http-credentials.test.mjs` | `webtest/ts/tests/git-http-credentials.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/git-ssh-keys.test.mjs` | `webtest/ts/tests/git-ssh-keys.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/github-connect.test.mjs` | `webtest/ts/tests/github-connect.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/harness-icon-motion.test.mjs` | `webtest/ts/tests/harness-icon-motion.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/hui-controls-and-sops.test.mjs` | `webtest/ts/tests/hui-controls-and-sops.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-approvals.test.mjs` | `webtest/ts/tests/i18n-approvals.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-assets.test.mjs` | `webtest/ts/tests/i18n-assets.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-chat-home.test.mjs` | `webtest/ts/tests/i18n-chat-home.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-conversation-delivery.test.mjs` | `webtest/ts/tests/i18n-conversation-delivery.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-english-surface.test.mjs` | `webtest/ts/tests/i18n-english-surface.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-evolution-workbench.test.mjs` | `webtest/ts/tests/i18n-evolution-workbench.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-flow-designer.test.mjs` | `webtest/ts/tests/i18n-flow-designer.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-knowledge.test.mjs` | `webtest/ts/tests/i18n-knowledge.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-navigation.test.mjs` | `webtest/ts/tests/i18n-navigation.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 3 test suite |
+| `webtest/tests/i18n-page-copy.test.mjs` | `webtest/ts/tests/i18n-page-copy.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/i18n-pages.test.mjs` | `webtest/ts/tests/i18n-pages.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/i18n-project-directory.test.mjs` | `webtest/ts/tests/i18n-project-directory.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/i18n-runners.test.mjs` | `webtest/ts/tests/i18n-runners.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/i18n-schedules.test.mjs` | `webtest/ts/tests/i18n-schedules.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/i18n-source-live-hint.test.mjs` | `webtest/ts/tests/i18n-source-live-hint.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/i18n-user-titles.test.mjs` | `webtest/ts/tests/i18n-user-titles.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-attachments.test.mjs` | `webtest/ts/tests/issue-attachments.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-conversation.test.mjs` | `webtest/ts/tests/issue-conversation.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-deletion-feedback.test.mjs` | `webtest/ts/tests/issue-deletion-feedback.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-drawer-actions.test.mjs` | `webtest/ts/tests/issue-drawer-actions.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-drawer-detail.test.mjs` | `webtest/ts/tests/issue-drawer-detail.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-edit-return.test.mjs` | `webtest/ts/tests/issue-edit-return.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-keys.test.mjs` | `webtest/ts/tests/issue-keys.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-model.test.mjs` | `webtest/ts/tests/issue-model.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-needs-me.test.mjs` | `webtest/ts/tests/issue-needs-me.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 4 test suite |
+| `webtest/tests/issue-no-sop.test.mjs` | `webtest/ts/tests/issue-no-sop.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/issue-orphan-lane.test.mjs` | `webtest/ts/tests/issue-orphan-lane.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/issues-list.test.mjs` | `webtest/ts/tests/issues-list.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/knowledge-management.test.mjs` | `webtest/ts/tests/knowledge-management.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/knowledge-page.test.mjs` | `webtest/ts/tests/knowledge-page.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/loader.test.mjs` | `webtest/ts/tests/loader.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/login-errors.test.mjs` | `webtest/ts/tests/login-errors.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/mcp-catalog-boot.test.mjs` | `webtest/ts/tests/mcp-catalog-boot.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/mcp-sops-runners.test.mjs` | `webtest/ts/tests/mcp-sops-runners.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/model-catalog-efforts.test.mjs` | `webtest/ts/tests/model-catalog-efforts.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/module-logic.test.mjs` | `webtest/ts/tests/module-logic.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/motion-controls.test.mjs` | `webtest/ts/tests/motion-controls.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/obs-charts.test.mjs` | `webtest/ts/tests/obs-charts.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/observability-dashboard.test.mjs` | `webtest/ts/tests/observability-dashboard.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/observability-delivery-pr-i18n.test.mjs` | `webtest/ts/tests/observability-delivery-pr-i18n.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/observability-details.test.mjs` | `webtest/ts/tests/observability-details.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 5 test suite |
+| `webtest/tests/observability-issue-key-cost.test.mjs` | `webtest/ts/tests/observability-issue-key-cost.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/observability-kernel.test.mjs` | `webtest/ts/tests/observability-kernel.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/observability-views.test.mjs` | `webtest/ts/tests/observability-views.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/orchestrate-ai.test.mjs` | `webtest/ts/tests/orchestrate-ai.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/orchestrate-build.test.mjs` | `webtest/ts/tests/orchestrate-build.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/pending-mr-metric.test.mjs` | `webtest/ts/tests/pending-mr-metric.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/platform-admin.test.mjs` | `webtest/ts/tests/platform-admin.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/project-credentials.test.mjs` | `webtest/ts/tests/project-credentials.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/project-join-requests.test.mjs` | `webtest/ts/tests/project-join-requests.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/project-wizard.test.mjs` | `webtest/ts/tests/project-wizard.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/projects-repos.test.mjs` | `webtest/ts/tests/projects-repos.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/requirements-navigation.test.mjs` | `webtest/ts/tests/requirements-navigation.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/revisions-bulk-notifications.test.mjs` | `webtest/ts/tests/revisions-bulk-notifications.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/run-evaluation.test.mjs` | `webtest/ts/tests/run-evaluation.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/run-machine-label-race.test.mjs` | `webtest/ts/tests/run-machine-label-race.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/run-machine-label.test.mjs` | `webtest/ts/tests/run-machine-label.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 6 test suite |
+| `webtest/tests/runner-bindings.test.mjs` | `webtest/ts/tests/runner-bindings.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/runner-codebuddy-environment.test.mjs` | `webtest/ts/tests/runner-codebuddy-environment.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/runner-rename.test.mjs` | `webtest/ts/tests/runner-rename.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/runs-actions.test.mjs` | `webtest/ts/tests/runs-actions.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/runs-child-sop-cache.test.mjs` | `webtest/ts/tests/runs-child-sop-cache.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/runs-detail.test.mjs` | `webtest/ts/tests/runs-detail.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/runs-preview-sites.test.mjs` | `webtest/ts/tests/runs-preview-sites.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/schedule-executions.test.mjs` | `webtest/ts/tests/schedule-executions.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/schedule-references.test.mjs` | `webtest/ts/tests/schedule-references.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/shared-schedules.test.mjs` | `webtest/ts/tests/shared-schedules.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/skillhub-market.test.mjs` | `webtest/ts/tests/skillhub-market.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/skillhub-package-links.test.mjs` | `webtest/ts/tests/skillhub-package-links.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/sop-sandbox-selection.test.mjs` | `webtest/ts/tests/sop-sandbox-selection.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/sync-schedule.test.mjs` | `webtest/ts/tests/sync-schedule.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/views.test.mjs` | `webtest/ts/tests/views.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
+| `webtest/tests/workbench-credentials.test.mjs` | `webtest/ts/tests/workbench-credentials.test.mts` | `d648d89a97225a319d6bc458a2bf252781ef7201` | Batch 7 test suite |
