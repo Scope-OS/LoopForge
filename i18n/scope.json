@@ -1,0 +1,12 @@
+{
+  "asset_roots": ["local/skills", "local/.codebuddy", "local/.codex"],
+  "asset_extra": ["local/scripts/build-classic-hosts.py"],
+  "asset_ext": [".md", ".mdc", ".yaml", ".yml", ".json", ".py", ".sh", ".example"],
+  "asset_exclude": ["**/tests/**", "**/__pycache__/**", "local/.codex/agents/*.toml"],
+  "doc_exclude": [
+    "node_modules/**", "**/node_modules/**", "**/vendor/**", "third_party/**", "i18n/**",
+    "docs/superpowers/**", "CHANGELOG.md", "local/tools/tcmcp/**",
+    "local/.claude/**", "local/.cursor/**", "local/skills/**", "local/.codebuddy/**", "local/.codex/**"
+  ],
+  "doc_min_cjk_ratio": 0.05
+}
