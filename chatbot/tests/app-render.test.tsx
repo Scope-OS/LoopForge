@@ -4,7 +4,100 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { modelProviderFor } from "../src/ModelProviderIcon";
 
-const chat = {
+interface TestChatUser {
+  id: string;
+  loginName: string;
+  chineseName?: string;
+  codeBuddyApiKeyConfigured?: boolean;
+}
+
+interface TestChatSession {
+  id: string;
+  title?: string;
+  projectId?: string;
+  userId?: string;
+  issueId?: string;
+  issueUnavailable?: boolean;
+  messages?: unknown[];
+  shared?: boolean;
+  readOnly?: boolean;
+  knowledgeRestricted?: boolean;
+  parentSessionId?: string;
+  rootSessionId?: string;
+  runtimeMode?: string;
+  executor?: string;
+  model?: string;
+  executionTarget?: unknown;
+  messagesPartial?: boolean;
+  messagesOffset?: number;
+}
+
+interface TestSendPayload {
+  onSessionCreated?: (session: { id: string; projectId?: string; messages?: unknown[] }) => void;
+  isDraftActive?: () => boolean;
+  attachments?: unknown[];
+  text?: string;
+  approvalMode?: string;
+}
+
+interface TestChatState {
+  user: TestChatUser;
+  users: TestChatUser[];
+  projects: Array<{ id: string; name: string; ownerId: string; members: string[] }>;
+  models: Array<{ id: string; name: string; provider: string; effort?: boolean }>;
+  sessions: Array<Record<string, unknown>>;
+  session: TestChatSession | null;
+  activeId: string | null;
+  revealId: string | null;
+  projectId: string;
+  issueId: string;
+  model: string;
+  effort: string;
+  executor: string;
+  executors: Array<{ id: string; icon: string; label: string; detail?: string }>;
+  setExecutor: ReturnType<typeof vi.fn>;
+  sponsoredModel: string;
+  sponsored: boolean;
+  modelCredentialSource: string;
+  generation: { id: string; status: string; error?: string; startedAt?: string; updatedAt?: string } | null;
+  live: { answer: string; thinking: string; tools: unknown[]; activity: unknown[] };
+  error: string;
+  ready: boolean;
+  busy: boolean;
+  submitting: boolean;
+  readOnly: boolean;
+  canEnterCustomModel?: boolean;
+  stopping?: boolean;
+  sandboxProfileId?: string;
+  sandboxes?: unknown[];
+  selectSandbox?: ReturnType<typeof vi.fn>;
+  machinesReady?: boolean;
+  defaultRunnerId?: string;
+  machines?: unknown[];
+  selectMachine?: ReturnType<typeof vi.fn>;
+  refreshMachines?: ReturnType<typeof vi.fn>;
+  startProjectDraft?: ReturnType<typeof vi.fn>;
+  local?: boolean;
+  open: ReturnType<typeof vi.fn>;
+  newChat: ReturnType<typeof vi.fn>;
+  setError: ReturnType<typeof vi.fn>;
+  setModel: ReturnType<typeof vi.fn>;
+  setEffort: ReturnType<typeof vi.fn>;
+  setSession: ReturnType<typeof vi.fn>;
+  send: ReturnType<typeof vi.fn<(payload?: TestSendPayload) => Promise<boolean>>>;
+  stop: ReturnType<typeof vi.fn>;
+  rename: ReturnType<typeof vi.fn>;
+  archive: ReturnType<typeof vi.fn>;
+  remove: ReturnType<typeof vi.fn>;
+  edit: ReturnType<typeof vi.fn>;
+  regenerate: ReturnType<typeof vi.fn>;
+  selectProject: ReturnType<typeof vi.fn<(id: string) => Promise<boolean>>>;
+  linkIssue: ReturnType<typeof vi.fn>;
+  applyDraft: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
+  refresh: ReturnType<typeof vi.fn>;
+}
+
+const chat: TestChatState = {
   user: { id: "u1", loginName: "tester", chineseName: "测试用户" },
   users: [{ id: "u1", loginName: "tester", chineseName: "测试用户" }],
   projects: [
@@ -54,13 +147,13 @@ const chat = {
   regenerate: vi.fn(),
   selectProject: vi.fn(async () => true),
   linkIssue: vi.fn(),
-  applyDraft: vi.fn(),
+  applyDraft: vi.fn(async () => ({})),
   refresh: vi.fn(),
 };
 
 vi.mock("../src/useChat.js", () => ({ useChat: () => chat }));
 vi.mock("../src/useLocalConversations.js", () => ({
-  useLocalConversations: (value) => value,
+  useLocalConversations: (value: unknown) => value,
 }));
 vi.mock("../src/runs.js", async (original) => ({
   ...(await original()),
@@ -90,7 +183,7 @@ describe("App", () => {
       chat.linkIssue.mockClear();
       chat.linkIssue.mockResolvedValue(true);
       const { rerender } = render(<App />);
-      const notice = screen.getByText("原关联需求不可用，可以直接继续对话。").closest(".linked-issue-notice");
+      const notice = screen.getByText("原关联需求不可用，可以直接继续对话。").closest<HTMLElement>(".linked-issue-notice")!;
       expect(notice).toBeInTheDocument();
       expect(notice.closest(".composer-stack")).toBeNull();
       await user.type(screen.getByRole("textbox", { name: "消息" }), "继续");
@@ -172,7 +265,7 @@ describe("App", () => {
     } finally {
       Object.assign(chat, original);
       if (descriptor) Object.defineProperty(window, "parent", descriptor);
-      else delete window.parent;
+      else delete (window as { parent?: Window }).parent;
     }
   });
 
@@ -181,31 +274,31 @@ describe("App", () => {
     const messages = Array.from({ length: 85 }, (_, index) => ({
       role: "user", content: "Message " + index,
     }));
-    const open = (id, rows) => Object.assign(chat, { activeId: id, session: { id, messages: rows } });
+    const open = (id: string, rows: unknown[]) => Object.assign(chat, { activeId: id, session: { id, messages: rows } });
     const more = () => screen.queryByRole("button", { name: "显示更早的消息" });
     open("long", messages.slice(0, 39));
     try {
       const view = render(<App />);
-      const rows = () => [...view.container.querySelectorAll("[data-message-index]")];
+      const rows = () => [...view.container.querySelectorAll<HTMLElement>("[data-message-index]")];
       expect(rows()).toHaveLength(39);
       expect(more()).toBeNull();
       open("long", messages);
       view.rerender(<App />);
       expect(rows()).toHaveLength(40);
       expect(rows()[0].dataset.messageIndex).toBe("45");
-      const scroller = view.container.querySelector(".message-scroll");
+      const scroller = view.container.querySelector(".message-scroll")!;
       Object.defineProperty(scroller, "scrollHeight", { value: 2000 });
       fireEvent.scroll(scroller, { target: { scrollTop: 100 } });
       open("long", [...messages, { role: "assistant", content: "New reply" }]);
       view.rerender(<App />);
       expect(rows()[0].dataset.messageIndex).toBe("45");
       expect(rows().at(-1)).toHaveTextContent("New reply");
-      fireEvent.click(more());
+      fireEvent.click(more()!);
       expect(rows()[0].dataset.messageIndex).toBe("5");
       fireEvent.click(within(rows()[0]).getByRole("button", { name: "编辑消息" }));
       expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue("Message 5");
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
-      fireEvent.click(more());
+      fireEvent.click(more()!);
       expect(rows()).toHaveLength(86);
       expect(more()).toBeNull();
       open("other", messages);
@@ -234,7 +327,7 @@ describe("App", () => {
       expect(screen.getByRole("button", { name: "发送消息" })).toBeInTheDocument();
     } finally {
       view?.unmount();
-      for (const key of Object.keys(chat)) if (!(key in previous)) delete chat[key];
+      for (const key of Object.keys(chat)) if (!(key in previous)) delete (chat as unknown as Record<string, unknown>)[key];
       Object.assign(chat, previous);
     }
   });
@@ -249,8 +342,8 @@ describe("App", () => {
     const reloaded = render(<App />);
     try {
       expect(screen.getByRole("button", { name: "操作确认方式" })).toHaveTextContent("帮我批准");
-      chat.send.mockImplementationOnce(async ({ onSessionCreated }) => {
-        onSessionCreated({ id: "new-session" });
+      chat.send.mockImplementationOnce(async ({ onSessionCreated } = {}) => {
+        onSessionCreated?.({ id: "new-session" });
         return true;
       });
       await user.type(screen.getByRole("textbox", { name: /消息|输入/ }), "你好");
@@ -272,14 +365,14 @@ describe("App", () => {
     const original = { activeId: chat.activeId, session: chat.session };
     const user = userEvent.setup();
     const view = render(<App />);
-    const select = async (name) => {
+    const select = async (name: string) => {
       await user.click(screen.getByRole("button", { name: "操作确认方式" }));
       await user.click(screen.getByRole("menuitemradio", { name }));
     };
     try {
       if (submitted === "auto") await select("完全权限");
-      let finish;
-      chat.send.mockImplementationOnce(({ onSessionCreated }) => new Promise((resolve) => {
+      let finish!: () => void;
+      chat.send.mockImplementationOnce(({ onSessionCreated } = {}) => new Promise<boolean>((resolve) => {
         finish = () => {
           onSessionCreated?.({ id: "new-session" });
           resolve(true);
@@ -305,10 +398,10 @@ describe("App", () => {
     const original = { activeId: chat.activeId, session: chat.session };
     const user = userEvent.setup();
     const view = render(<App />);
-    let finish;
-    chat.send.mockImplementationOnce(({ onSessionCreated }) => new Promise((resolve) => {
+    let finish!: () => void;
+    chat.send.mockImplementationOnce(({ onSessionCreated } = {}) => new Promise<boolean>((resolve) => {
       finish = () => {
-        onSessionCreated({ id: "new-session" });
+        onSessionCreated?.({ id: "new-session" });
         resolve(true);
       };
     }));
@@ -329,9 +422,11 @@ describe("App", () => {
     const original = { activeId: chat.activeId, session: chat.session, projectId: chat.projectId };
     const user = userEvent.setup();
     const saved = { id: "new-session", projectId: "p1", messages: [] };
-    let create, accept, wasSubmittedDraft;
-    chat.send.mockImplementationOnce(({ onSessionCreated, isDraftActive }) => new Promise((resolve) => {
-      create = () => onSessionCreated(saved);
+    let create!: () => void;
+    let accept!: () => void;
+    let wasSubmittedDraft!: (() => boolean) | undefined;
+    chat.send.mockImplementationOnce(({ onSessionCreated, isDraftActive } = {}) => new Promise<boolean>((resolve) => {
+      create = () => onSessionCreated?.(saved);
       accept = () => resolve(true);
       wasSubmittedDraft = isDraftActive;
     }));
@@ -350,13 +445,13 @@ describe("App", () => {
       }
       await user.clear(input());
       await user.type(input(), "另一份新草稿");
-      expect(wasSubmittedDraft()).toBe(false);
+      expect(wasSubmittedDraft!()).toBe(false);
       await user.click(screen.getByRole("button", { name: "操作确认方式" }));
       await user.click(screen.getByRole("menuitemradio", { name: "完全权限" }));
       if (beforeSave) await act(async () => create());
       await act(async () => accept());
       expect(input()).toHaveValue("另一份新草稿");
-      expect(JSON.parse(localStorage.getItem("agentflow.native-chat.draft.u1.new:p1")).text).toBe("另一份新草稿");
+      expect(JSON.parse(localStorage.getItem("agentflow.native-chat.draft.u1.new:p1")!).text).toBe("另一份新草稿");
       expect(screen.getByRole("button", { name: "操作确认方式" })).toHaveTextContent("完全权限");
       Object.assign(chat, { activeId: saved.id, session: saved });
       view.rerender(<App />);
@@ -368,7 +463,7 @@ describe("App", () => {
   test("restores full permission only for the conversation and account that picked it", async () => {
     const original = { activeId: chat.activeId, session: chat.session, user: chat.user };
     const user = userEvent.setup();
-    const open = (id) => Object.assign(chat, { activeId: id, session: id && { id, messages: [] } });
+    const open = (id: string | null) => Object.assign(chat, { activeId: id, session: id ? { id, messages: [] } : null });
     try {
       open("s1");
       const first = render(<App />);
@@ -437,9 +532,10 @@ describe("App", () => {
     };
     const originKey = "agentflow.native-chat.draft.u1.new:p1";
     localStorage.setItem(originKey, JSON.stringify(failedDraft));
-    let create, rejectGeneration;
-    chat.send.mockImplementationOnce(({ onSessionCreated }) => new Promise((resolve) => {
-      create = () => onSessionCreated(saved);
+    let create!: () => void;
+    let rejectGeneration!: () => void;
+    chat.send.mockImplementationOnce(({ onSessionCreated } = {}) => new Promise<boolean>((resolve) => {
+      create = () => onSessionCreated?.(saved);
       rejectGeneration = () => resolve(false);
     }));
     try {
@@ -450,7 +546,7 @@ describe("App", () => {
       await user.click(screen.getByRole("button", { name: "发送消息" }));
       await act(async () => create());
       chat.session = away ? { id: "other-session", messages: [], projectId: "p1" } : saved;
-      chat.activeId = chat.session.id;
+      chat.activeId = chat.session!.id;
       view.rerender(<App />);
       const nextPrompt = "会话里另写的一条消息";
       if (differentPrompt) await user.type(screen.getByRole("textbox", { name: "消息" }), nextPrompt);
@@ -470,7 +566,7 @@ describe("App", () => {
         await user.clear(input);
         await user.type(input, nextPrompt);
       }
-      let acceptRetry;
+      let acceptRetry: (() => void) | undefined;
       if (returnDuringRetry) chat.send.mockImplementationOnce(() => new Promise((resolve) => {
         acceptRetry = () => resolve(true);
       }));
@@ -483,7 +579,7 @@ describe("App", () => {
         view.rerender(<App />);
         if (acceptRetry) {
           expect(screen.getByRole("textbox", { name: "消息" })).toHaveValue(failedDraft.text);
-          await act(async () => acceptRetry());
+          await act(async () => acceptRetry!());
         }
         const remaining = edited ? "另一份草稿" : (differentPrompt || replacesCopy) ? failedDraft.text : "";
         expect(screen.getByRole("textbox", { name: "消息" })).toHaveValue(remaining);
@@ -523,7 +619,7 @@ describe("App", () => {
     const user = userEvent.setup();
     const main = { id: "sop-main", shared: true, messages: [{ role: "user", content: "原消息" }] };
     const branch = { ...main, id: "sop-branch", parentSessionId: main.id, rootSessionId: main.id };
-    const select = async (name) => {
+    const select = async (name: string) => {
       await user.click(screen.getByRole("button", { name: "操作确认方式" }));
       await user.click(screen.getByRole("menuitemradio", { name }));
     };
@@ -567,21 +663,21 @@ describe("App", () => {
       view = render(<App />);
       let trigger = screen.getByRole("button", { name: "执行机器：开发 Mac" });
       expect(trigger.closest(".composer-context")).not.toBeNull();
-      trigger.getBoundingClientRect = () => ({ top: 500, bottom: 528, left: 200, right: 400, width: 200, height: 28 });
+      trigger.getBoundingClientRect = () => ({ top: 500, bottom: 528, left: 200, right: 400, width: 200, height: 28, x: 200, y: 500, toJSON: () => ({}) });
       await user.click(trigger);
       await user.click(screen.getByRole("option", { name: /LoopForge 云端/ }));
       expect(selectMachine).toHaveBeenCalledWith("");
       Object.assign(chat, { activeId: "s1", session: { id: "s1", messages: [] } });
       view.rerender(<App />);
       expect(screen.getAllByRole("button", { name: "执行机器：开发 Mac" })).toHaveLength(1);
-      chat.session.messages = [{ role: "user", content: "检查项目" }];
-      chat.session.executionTarget = {pool:"runner",runnerId:"mac"};
+      chat.session!.messages = [{ role: "user", content: "检查项目" }];
+      chat.session!.executionTarget = {pool:"runner",runnerId:"mac"};
       view.rerender(<App />);
       expect(screen.queryByRole("button", { name: "执行机器：开发 Mac" })).not.toBeInTheDocument();
       expect(screen.getByText("开发 Mac").closest(".header-actions")).not.toBeNull();
     } finally {
       view?.unmount();
-      for (const key of Object.keys(chat)) if (!(key in previous)) delete chat[key];
+      for (const key of Object.keys(chat)) if (!(key in previous)) delete (chat as unknown as Record<string, unknown>)[key];
       Object.assign(chat, previous);
     }
   });
@@ -596,8 +692,8 @@ describe("App", () => {
     await user.click(screen.getByLabelText("添加"));
     await user.click(screen.getByRole("menuitem", { name: "高级设置" }));
     await user.click(screen.getByRole("button", { name: /^高级环境选项/ }));
-    await user.click(screen.getByRole("option", { name: "显示", exact: true }));
-    await user.click(screen.getByRole("button", { name: "完成", exact: true }));
+    await user.click(screen.getByRole("option", { name: "显示", exact: true } as Parameters<typeof screen.getByRole>[1]));
+    await user.click(screen.getByRole("button", { name: "完成", exact: true } as Parameters<typeof screen.getByRole>[1]));
     const environment = screen.getByRole("button", { name: /^运行环境/ });
     expect(environment.closest(".composer-context")).toContainElement(screen.getByLabelText("选择项目"));
     expect(environment.closest(".composer-toolbar")).toBeNull();
@@ -622,21 +718,22 @@ describe("App", () => {
   test("a requirement handed over by the workbench opens @-mentioned in a new conversation", async () => {
     const previous = { ...chat };
     const originalFetch = globalThis.fetch;
-    const issues = {
+    const issues: Record<string, { id: string; title: string; projectId: string }> = {
       i1: { id: "i1", title: "个人主页徽章", projectId: "p1" },
       i2: { id: "i2", title: "导出报表", projectId: "p1" },
     };
-    globalThis.fetch = vi.fn(async (path) => ({
+    const fetchMock = vi.fn<typeof fetch>(async (path) => ({
       ok: true,
       status: 200,
-      json: async () => ({ issue: issues[decodeURIComponent(String(path).split("/").pop())] }),
-    }));
+      json: async () => ({ issue: issues[decodeURIComponent(String(path).split("/").pop() || "")] }),
+    }) as Response);
+    globalThis.fetch = fetchMock;
     Object.assign(chat, { projectId: "p1", startProjectDraft: vi.fn() });
     history.replaceState({}, "", "/?projectId=p1&mentionIssue=i1");
     let view;
     try {
       view = render(<App />);
-      const box = screen.getByRole("textbox");
+      const box = screen.getByRole<HTMLTextAreaElement>("textbox");
       await waitFor(() => expect(box.value).toBe("@个人主页徽章 "));
       expect(screen.getByLabelText("移除引用 个人主页徽章")).toBeInTheDocument();
       expect(globalThis.fetch).toHaveBeenCalledWith("/api/issues/i1", expect.anything());
@@ -670,21 +767,22 @@ describe("App", () => {
     if (lang === "en") {
       window.lfTranslate = (text) => text === "帮我澄清这个需求" ? prompt : text;
     }
-    const issues = {
+    const issues: Record<string, { id: string; title: string; projectId: string }> = {
       i1: { id: "i1", title: "导出 CSV", projectId: "p1" },
       i2: { id: "i2", title: "筛选条件", projectId: "p1" },
     };
-    globalThis.fetch = vi.fn(async (path) => ({
+    const fetchMock = vi.fn<typeof fetch>(async (path) => ({
       ok: true,
       status: 200,
-      json: async () => ({ issue: issues[decodeURIComponent(String(path).split("/").pop())] }),
-    }));
+      json: async () => ({ issue: issues[decodeURIComponent(String(path).split("/").pop() || "")] }),
+    }) as Response);
+    globalThis.fetch = fetchMock;
     Object.assign(chat, { projectId: "p1", startProjectDraft: vi.fn() });
     history.replaceState({}, "", "/?projectId=p1&mentionIssue=i1&mentionIntent=clarify");
     let view;
     try {
       view = render(<App />);
-      const box = screen.getByRole("textbox");
+      const box = screen.getByRole<HTMLTextAreaElement>("textbox");
       await waitFor(() => expect(box.value).toBe(`@导出 CSV ${prompt}`));
       expect(new URLSearchParams(location.search).has("mentionIssue")).toBe(false);
       expect(new URLSearchParams(location.search).has("mentionIntent")).toBe(false);
@@ -708,11 +806,11 @@ describe("App", () => {
   test("a requirement handoff keeps the project's unsent new-conversation draft", async () => {
     const previous = { ...chat };
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({
+    globalThis.fetch = vi.fn<typeof fetch>(async () => ({
       ok: true,
       status: 200,
       json: async () => ({ issue: { id: "i3", title: "订单导出", projectId: "p1" } }),
-    }));
+    }) as Response);
     Object.assign(chat, { projectId: "p1", startProjectDraft: vi.fn() });
     const owner = chat.user?.id || "guest";
     const projectDraftKey = `agentflow.native-chat.draft.${owner}.new:p1`;
@@ -726,14 +824,14 @@ describe("App", () => {
     let view;
     try {
       view = render(<App />);
-      const box = screen.getByRole("textbox");
+      const box = screen.getByRole<HTMLTextAreaElement>("textbox");
       await waitFor(() => expect(box.value).toBe("@订单导出 "));
       expect(screen.queryByText("spec.pdf")).not.toBeInTheDocument();
       expect(localStorage.getItem(projectDraftKey)).toBe(projectDraft);
       // The draft is saved by an effect that runs after the mention renders;
       // on a slow runner the box can already show it while storage does not.
       await waitFor(() => {
-        const issueDraft = JSON.parse(localStorage.getItem(`agentflow.native-chat.draft.${owner}.issue:i3`));
+        const issueDraft = JSON.parse(localStorage.getItem(`agentflow.native-chat.draft.${owner}.issue:i3`)!);
         expect(issueDraft.references).toEqual([{ type: "issue", id: "i3", name: "订单导出", projectId: "p1" }]);
       });
 
@@ -759,11 +857,11 @@ describe("App", () => {
     const fetchBefore = globalThis.fetch;
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
-    globalThis.fetch = vi.fn(async () => ({
+    globalThis.fetch = vi.fn<typeof fetch>(async () => ({
       ok: true,
       status: 200,
       json: async () => ({ issue: { id: "moved-issue", title: "迁移需求", projectId: chat.projectId } }),
-    }));
+    }) as Response);
     try {
       chat.projects = original.projects.map((project) => ({ ...project, members: ["u1"] }));
       chat.projectId = "p1";
@@ -794,13 +892,13 @@ describe("App", () => {
   test("leaving a requirement handoff before its details load cancels the mention", async () => {
     const previous = { ...chat };
     const originalFetch = globalThis.fetch;
-    let resolveIssue;
-    globalThis.fetch = vi.fn(() => new Promise((resolve) => {
+    let resolveIssue!: () => void;
+    globalThis.fetch = vi.fn<typeof fetch>(() => new Promise((resolve) => {
       resolveIssue = () => resolve({
         ok: true,
         status: 200,
         json: async () => ({ issue: { id: "i4", title: "慢需求", projectId: "p1" } }),
-      });
+      } as Response);
     }));
     Object.assign(chat, { projectId: "p1", startProjectDraft: vi.fn() });
     const owner = chat.user?.id || "guest";
@@ -814,7 +912,7 @@ describe("App", () => {
       await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
       fireEvent.keyDown(window, { key: "O", ctrlKey: true, shiftKey: true });
       expect(chat.newChat).toHaveBeenCalled();
-      const box = screen.getByRole("textbox");
+      const box = screen.getByRole<HTMLTextAreaElement>("textbox");
       await waitFor(() => expect(box.value).toBe("原来的草稿"));
       resolveIssue();
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -850,7 +948,7 @@ describe("App", () => {
     expect(screen.queryByText(/要检查代码仓库与交付流程，先选择项目/)).not.toBeInTheDocument();
     await user.click(screen.getByText("检查运行环境"));
     expect(screen.getByRole("listbox", { name: "项目" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox").value).toBe("");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
     expect(screen.queryByText("接入测试环境")).not.toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     const previousProject = chat.projectId;
@@ -858,10 +956,10 @@ describe("App", () => {
       chat.projectId = "p1";
       view.rerender(<App />);
       await user.click(screen.getByText("检查运行环境"));
-      expect(screen.getByRole("textbox").value).toMatch(/^帮我检查当前项目的执行机器/);
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toMatch(/^帮我检查当前项目的执行机器/);
       expect(screen.queryByText(/补充要运行的仓库和命令，再发送给助手/)).not.toBeInTheDocument();
       await user.click(screen.getByText("选用交付流程（LOOP）"));
-      expect(screen.getByRole("textbox").value).toMatch(/产品、前端和后端交付流程/);
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toMatch(/产品、前端和后端交付流程/);
       expect(chat.send).not.toHaveBeenCalled();
     } finally {
       chat.projectId = previousProject;
@@ -890,18 +988,19 @@ describe("App", () => {
   test("upload skips a partial download and keeps the complete file", async () => {
     const previous = { ...chat };
     const originalFetch = globalThis.fetch;
-    const upload = vi.fn(async (url, options) => {
+    const upload = vi.fn<typeof fetch>(async (url, options) => {
       if (String(url).endsWith("/api/assistant/attachments")) {
-        const name = options.body.get("file").name;
-        return { ok: true, json: async () => ({ id: "complete-file", name, mimeType: "text/plain", size: 9 }) };
+        const body = options?.body as FormData;
+        const name = (body.get("file") as File).name;
+        return { ok: true, json: async () => ({ id: "complete-file", name, mimeType: "text/plain", size: 9 }) } as Response;
       }
-      return { ok: true, json: async () => [] };
+      return { ok: true, json: async () => [] } as Response;
     });
     globalThis.fetch = upload;
     Object.assign(chat, { activeId: null, session: null, local: false });
     try {
       const { container } = render(<App />);
-      fireEvent.change(container.querySelector('input[type="file"]'), {
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
         target: { files: [
           new File(["partial content"], "meeting.CRDOWNLOAD"),
           new File(["normal content"], "meeting.crdownload.md", { type: "text/markdown" }),
@@ -910,7 +1009,7 @@ describe("App", () => {
       expect(await screen.findByText("meeting.crdownload.md")).toBeInTheDocument();
       const uploads = upload.mock.calls.filter(([url]) => String(url).endsWith("/api/assistant/attachments"));
       expect(uploads).toHaveLength(1);
-      expect(uploads[0][1].body.get("file").name).toBe("meeting.crdownload.md");
+      expect(((uploads[0][1]?.body as FormData).get("file") as File).name).toBe("meeting.crdownload.md");
       expect(chat.setError).toHaveBeenCalledWith(expect.stringContaining("尚未下载完成"));
     } finally {
       globalThis.fetch = originalFetch;
@@ -931,14 +1030,14 @@ describe("App", () => {
     try {
       render(<App />);
       await user.click(screen.getByRole("button", { name: "存为流程草稿 发布方案.md" }));
-      expect(screen.getByRole("textbox", { name: "消息" }).value).toContain("保留步骤、人工门禁及交付产物");
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "消息" }).value).toContain("保留步骤、人工门禁及交付产物");
       expect(screen.getByText(/本条消息将生成待确认的 LOOP 草稿/)).toBeInTheDocument();
       expect(chat.send).not.toHaveBeenCalled();
       await user.click(screen.getByRole("button", { name: "发送消息" }));
       expect(chat.send).toHaveBeenCalledWith(expect.objectContaining({
         approvalMode: "confirm", attachments: [], text: expect.stringContaining(file.id),
       }));
-      expect(JSON.parse(localStorage.getItem(preference)).mode).toBe("auto");
+      expect(JSON.parse(localStorage.getItem(preference)!).mode).toBe("auto");
     } finally {
       localStorage.removeItem(preference);
       localStorage.removeItem(`agentflow.native-chat.draft.u1.${session.id}`);
@@ -950,15 +1049,15 @@ describe("App", () => {
     const originalFetch = globalThis.fetch;
     const user = userEvent.setup();
     const query = "上线顺序";
-    globalThis.fetch = vi.fn(async url => {
-      const path = new URL(url, location.origin);
+    globalThis.fetch = vi.fn<typeof fetch>(async (url) => {
+      const path = new URL(String(url), location.origin);
       const hit = path.pathname === "/api/assistant/sessions" && path.searchParams.get("messageQuery") === query;
       return {
         ok: true,
         json: async () => hit ? [{
           id: "from-history", title: "交付讨论", projectId: "p1", updatedAt: "2026-10-21T10:00:00Z",
         }] : [],
-      };
+      } as Response;
     });
     try {
       render(<App />);
@@ -972,7 +1071,7 @@ describe("App", () => {
 
   test("the shell can open the existing conversation search from another view", () => {
     render(<App />);
-    const openSearch = (origin) => fireEvent(window, new MessageEvent("message", {
+    const openSearch = (origin: string) => fireEvent(window, new MessageEvent("message", {
       source: window.parent, origin, data: { type: "agentflow-chat-open-search" },
     }));
     openSearch("https://unrelated.test");
@@ -1002,7 +1101,7 @@ describe("App", () => {
   test("questions and replies show when they were sent, and the header switches project", async () => {
     const user = userEvent.setup();
     const previous = { ...chat };
-    const today = (h, m) => {
+    const today = (h: number, m: number) => {
       const d = new Date();
       d.setHours(h, m, 0, 0);
       return d.toISOString();
@@ -1033,7 +1132,7 @@ describe("App", () => {
 
     const switcher = screen.getByRole("button", { name: "当前项目：示例项目，切换项目" });
     // jsdom has no layout; give the anchor a box so the menu stays open.
-    switcher.getBoundingClientRect = () => ({ top: 10, bottom: 30, left: 600, right: 700, width: 100, height: 20 });
+    switcher.getBoundingClientRect = () => ({ top: 10, bottom: 30, left: 600, right: 700, width: 100, height: 20, x: 600, y: 10, toJSON: () => ({}) });
     await user.click(switcher);
     const list = screen.getByRole("listbox", { name: "切换项目" });
     expect(list).toBeInTheDocument();
@@ -1086,8 +1185,8 @@ describe("App", () => {
 
     await user.click(screen.getByLabelText("编辑消息"));
     const edit = screen.getByRole("dialog");
-    await user.clear(edit.querySelector("textarea"));
-    await user.type(edit.querySelector("textarea"), "修改后的消息");
+    await user.clear(edit.querySelector("textarea")!);
+    await user.type(edit.querySelector("textarea")!, "修改后的消息");
     chat.edit.mockResolvedValueOnce({ id: "s1", messages: [] });
     await user.click(screen.getByText("保存并重新生成"));
     expect(chat.edit).toHaveBeenCalled();
@@ -1097,7 +1196,7 @@ describe("App", () => {
     const rename = within(renameDialog).getByRole("textbox", { name: "会话名称" });
     await user.clear(rename);
     await user.type(rename, "新会话名");
-    let failRename;
+    let failRename!: (err: Error) => void;
     chat.rename.mockReturnValueOnce(new Promise((_, reject) => { failRename = reject; }));
     await user.keyboard("{Enter}");
     expect(within(renameDialog).getByRole("button", { name: "保存中…" })).toBeDisabled();
@@ -1115,7 +1214,7 @@ describe("App", () => {
     const openSessionMenu = async () => {
       const sessionLink = document.querySelector(".session-link");
       expect(sessionLink).toBeInTheDocument();
-      fireEvent.contextMenu(sessionLink, { clientX: 20, clientY: 20 });
+      fireEvent.contextMenu(sessionLink!, { clientX: 20, clientY: 20 });
       return screen.findByRole("menu", { name: "会话操作" });
     };
     await user.click(within(await openSessionMenu()).getByRole("menuitem", { name: "置顶" }));
@@ -1279,20 +1378,20 @@ describe("App", () => {
     chat.executor = "codebuddy";
     chat.local = true;
     view.rerender(<App />);
-    const fileInput = document.querySelector('input[type="file"]');
+    const fileInput = document.querySelector('input[type="file"]')!;
     fireEvent.change(fileInput, {
       target: { files: [new File(["hello"], "hello.txt", { type: "text/plain" })] },
     });
     expect(await screen.findByText("hello.txt")).toBeInTheDocument();
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({
+    globalThis.fetch = vi.fn<typeof fetch>(async () => ({
       ok: true,
       status: 200,
       json: async () => ({ id: "remote-file", name: "remote.txt", mimeType: "text/plain", size: 6 }),
-    }));
+    }) as Response);
     chat.local = false;
     view.rerender(<App />);
-    fireEvent.change(document.querySelector('input[type="file"]'), {
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
       target: { files: [new File(["remote"], "remote.txt", { type: "text/plain" })] },
     });
     expect(await screen.findByText("remote.txt")).toBeInTheDocument();
@@ -1314,7 +1413,7 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "共享会话" })).toBeDisabled();
 
     Object.assign(chat, {
-      session: { ...chat.session, readOnly: false, shared: true },
+      session: { ...chat.session!, readOnly: false, shared: true },
       readOnly: false,
       generation: { id: "g2", status: "failed", error: "中断原因" },
       live: {
@@ -1339,13 +1438,13 @@ describe("App", () => {
     URL.createObjectURL = vi.fn(() => "blob:composer-preview");
     URL.revokeObjectURL = vi.fn();
     const attachment = { id: "shot-1", name: "shot.png", mimeType: "image/png", size: 2048 };
-    globalThis.fetch = vi.fn(async () => ({
+    globalThis.fetch = vi.fn<typeof fetch>(async () => ({
       ok: true, status: 200, json: async () => attachment,
-    }));
+    }) as Response);
     const session = { id: "sent-screenshot", projectId: "p1", messages: [] };
     Object.assign(chat, { local: false, activeId: session.id, session, projectId: "p1", readOnly: false });
     const view = render(<App />);
-    let acknowledge;
+    let acknowledge!: (value: boolean) => void;
     try {
       fireEvent.paste(screen.getByLabelText("消息"), {
         clipboardData: {
@@ -1358,10 +1457,10 @@ describe("App", () => {
       const lightbox = screen.getByLabelText("查看大图 shot.png");
       fireEvent.click(within(lightbox).getByRole("button", { name: "关闭大图" }));
 
-      chat.send.mockImplementationOnce(({ attachments }) => {
+      chat.send.mockImplementationOnce(({ attachments } = {}) => {
         expect(attachments).toEqual([attachment]);
         chat.session = { ...session, messages: [{ role: "user", content: "截图", attachments }] };
-        return new Promise((resolve) => { acknowledge = resolve; });
+        return new Promise<boolean>((resolve) => { acknowledge = resolve; });
       });
       fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
       view.rerender(<App />);
@@ -1381,9 +1480,9 @@ describe("App", () => {
         expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:composer-preview");
       } finally {
         if (originalCreate) URL.createObjectURL = originalCreate;
-        else delete URL.createObjectURL;
+        else delete (URL as { createObjectURL?: typeof URL.createObjectURL }).createObjectURL;
         if (originalRevoke) URL.revokeObjectURL = originalRevoke;
-        else delete URL.revokeObjectURL;
+        else delete (URL as { revokeObjectURL?: typeof URL.revokeObjectURL }).revokeObjectURL;
       }
     }
   });
@@ -1398,11 +1497,11 @@ describe("App", () => {
     });
     globalThis.URL.createObjectURL = vi.fn(() => "blob:http-preview");
     globalThis.URL.revokeObjectURL = vi.fn();
-    globalThis.fetch = vi.fn(async () => ({
+    globalThis.fetch = vi.fn<typeof fetch>(async () => ({
       ok: true,
       status: 200,
       json: async () => ({ id: "shot-2", name: "http.png", mimeType: "image/png", size: 10 }),
-    }));
+    }) as Response);
     Object.assign(chat, {
       local: false,
       activeId: null,
@@ -1428,16 +1527,16 @@ describe("App", () => {
       );
       view.unmount();
     } finally {
-      delete globalThis.crypto.randomUUID;
+      delete (globalThis.crypto as { randomUUID?: typeof crypto.randomUUID }).randomUUID;
       globalThis.fetch = originalFetch;
       if (originalCreate) globalThis.URL.createObjectURL = originalCreate;
-      else delete globalThis.URL.createObjectURL;
+      else delete (globalThis.URL as { createObjectURL?: typeof URL.createObjectURL }).createObjectURL;
       if (originalRevoke) globalThis.URL.revokeObjectURL = originalRevoke;
-      else delete globalThis.URL.revokeObjectURL;
+      else delete (globalThis.URL as { revokeObjectURL?: typeof URL.revokeObjectURL }).revokeObjectURL;
     }
   });
 
-  const artifactSessions = (messages) => ({
+  const artifactSessions = (messages: unknown[]): TestChatSession => ({
     id: "session-artifacts",
     title: "产物会话",
     projectId: "p1",
@@ -1480,7 +1579,7 @@ describe("App", () => {
       expect(document.getElementById("conversation-artifacts")).toBeTruthy(),
     );
     expect(
-      document.getElementById("conversation-artifacts").getAttribute("aria-hidden"),
+      document.getElementById("conversation-artifacts")!.getAttribute("aria-hidden"),
     ).toBeNull();
     view.unmount();
     Object.assign(chat, previous);
@@ -1537,7 +1636,7 @@ describe("App", () => {
     const tail = { ...full, messagesPartial: true, messagesOffset: 6, messages: messages.slice(6) };
     return { full, tail };
   };
-  const openLongDraft = (session) => Object.assign(chat, {
+  const openLongDraft = (session: TestChatSession) => Object.assign(chat, {
     local: false,
     projectId: "p1",
     activeId: "long-draft",
@@ -1570,14 +1669,14 @@ describe("App", () => {
     const previous = { ...chat };
     const { full, tail } = longDraftSession();
     openLongDraft(tail);
-    const applyDraft = vi.fn(async () => {});
-    chat.applyDraft = applyDraft;
+    const applyDraft = vi.fn<(msgIndex: number, draftIndex: number, payload: { expected: { body: { title: string } } }) => Promise<void>>(async () => {});
+    chat.applyDraft = applyDraft as TestChatState["applyDraft"];
     const view = render(<App />);
     await userEvent.click(screen.getByLabelText("查看会话产物"));
     const drawer = await waitFor(() => {
       const panel = document.getElementById("conversation-artifacts");
       expect(panel).toBeTruthy();
-      return panel;
+      return panel!;
     });
     await userEvent.click(within(drawer).getByText("DRAFT-045"));
     await waitFor(() => expect(within(drawer).getAllByText(/DRAFT-045/).length).toBeGreaterThan(0));
@@ -1589,11 +1688,11 @@ describe("App", () => {
 
     openLongDraft(full);
     view.rerender(<App />);
-    const panel = document.getElementById("conversation-artifacts");
+    const panel = document.getElementById("conversation-artifacts")!;
     expect(within(panel).queryByText(/DRAFT-039/)).toBeNull();
     const confirm = within(panel)
       .getAllByRole("button")
-      .find((button) => button.className.includes("primary-button") && /^确认/.test(button.textContent));
+      .find((button) => button.className.includes("primary-button") && /^确认/.test(button.textContent || ""))!;
     expect(confirm).toBeTruthy();
     await userEvent.click(confirm);
     await waitFor(() => expect(applyDraft).toHaveBeenCalled());
@@ -1703,9 +1802,9 @@ describe("sidebar reply status", () => {
     const user = userEvent.setup();
     const previous = { ...chat };
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, recorded: true }) }));
+    globalThis.fetch = vi.fn<typeof fetch>(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, recorded: true }) }) as Response);
     const now = new Date().toISOString();
-    const row = (id, title, generationStatus, generationId, unread = false) => ({
+    const row = (id: string, title: string, generationStatus: string, generationId: string, unread = false) => ({
       id, title, projectId: "p1", userId: "u1", generationStatus, generationId, unread, updatedAt: now, messages: [],
     });
     Object.assign(chat, {
@@ -1723,14 +1822,14 @@ describe("sidebar reply status", () => {
     try {
       const showSidebar = screen.queryByLabelText("显示会话侧边栏");
       if (showSidebar) await user.click(showSidebar);
-      const status = (title) =>
-        screen.getAllByText(title)[0].closest(".session-link").querySelector(".session-status");
+      const status = (title: string) =>
+        screen.getAllByText(title)[0].closest(".session-link")!.querySelector(".session-status");
       await waitFor(() => expect(status("完成未读")).toHaveAttribute("data-session-status", "unread"));
       expect(status("完成未读")).toHaveAccessibleName("有新回复未读");
-      expect(status("完成未读").querySelector(".session-unread-dot")).not.toBeNull();
+      expect(status("完成未读")!.querySelector(".session-unread-dot")).not.toBeNull();
       expect(status("完成已读")).toBeNull();
-      expect(status("正在生成").querySelector('[data-icon="arc-spinner"]')).not.toBeNull();
-      expect(status("生成出错").querySelector('[data-icon="alert"]')).not.toBeNull();
+      expect(status("正在生成")!.querySelector('[data-icon="arc-spinner"]')).not.toBeNull();
+      expect(status("生成出错")!.querySelector('[data-icon="alert"]')).not.toBeNull();
 
       // Opening the conversation reports the reply read and clears its dot.
       Object.assign(chat, { activeId: "unread" });

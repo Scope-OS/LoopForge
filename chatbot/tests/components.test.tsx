@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
 const { apiMock, writeMock } = vi.hoisted(() => ({
-  apiMock: vi.fn(async (path) => {
+  apiMock: vi.fn(async (path: string): Promise<unknown> => {
     if (path.includes("/telemetry")) return { events: [], nextAfter: 0, hasMore: false };
     if (path.startsWith("/api/workflows?"))
       return [{ id: "wf1", name: "流程一", projectId: "p1", nodes: [] }];
@@ -28,7 +28,7 @@ const { apiMock, writeMock } = vi.hoisted(() => ({
       };
     return [];
   }),
-  writeMock: vi.fn(async (_path, body) => ({ id: "created", ...body })),
+  writeMock: vi.fn(async (_path: string, body?: Record<string, unknown>): Promise<unknown> => ({ id: "created", ...body })),
 }));
 vi.mock("../src/api.js", async (original) => ({
   ...(await original()),
@@ -155,7 +155,7 @@ describe("content and panels", () => {
         <Diagram source="graph TD; A-->B" />
         <Slides source={"# 演示\n---\n## 第二页"} />
         <CodeBlock language="html" source="<h1>预览</h1>" />
-        <Attachment attachment={{ id: "f1", name: "file.txt", size: 20 }} sessionId="s1" />
+        <Attachment attachment={{ id: "f1", name: "file.txt", size: 20 }} sessionId="s1" onOpen={vi.fn()} />
         <ZoomableImage src="/image.png" alt="示例图" />
         <ImageLightbox src="/large.png" alt="大图" onClose={vi.fn()} />
         <ArtifactPreview artifact={{ id: "x", name: "note.md", kind: "code", content: "hello", source: "测试" }} />
@@ -174,7 +174,7 @@ describe("content and panels", () => {
       await user.click(toggle);
     fireEvent.doubleClick(screen.getByAltText("示例图"));
     expect(screen.getByRole("dialog", { name: /查看大图 示例图/ })).toBeInTheDocument();
-    await user.click(screen.getAllByLabelText("关闭大图").at(-1));
+    await user.click(screen.getAllByLabelText("关闭大图").at(-1)!);
     const sourceTabs = screen.queryAllByRole("tab", { name: "源码" });
     if (sourceTabs.length) await user.click(sourceTabs[0]);
     const downloads = screen.queryAllByLabelText("下载文件");
@@ -190,7 +190,7 @@ describe("content and panels", () => {
         onOpen={vi.fn()}
       />,
     );
-    fireEvent.load(container.querySelector("img"));
+    fireEvent.load(container.querySelector("img")!);
     await user.click(screen.getByRole("button", { name: /截图\.png/ }));
     const dialog = screen.getByRole("dialog", { name: /查看大图 截图\.png/ });
     const link = within(dialog).getByRole("link", { name: "下载图片" });
@@ -210,15 +210,18 @@ describe("content and panels", () => {
 
   test("loads local and remote artifact contents", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async (url) => ({
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => ({
       ok: !String(url).includes("broken"),
       text: async () => "remote body",
-    }));
+    }) as Response);
+    globalThis.fetch = fetchMock as typeof fetch;
     render(
       <>
         <ArtifactPreview artifact={{
           id: "local-attachment-1",
           name: "local.txt",
+          kind: "attachment",
+          source: "测试",
           mimeType: "text/plain",
           localDataUrl: `data:text/plain;base64,${btoa("local body")}`,
         }} />
@@ -227,11 +230,14 @@ describe("content and panels", () => {
           name: "remote.md",
           mimeType: "text/markdown",
           kind: "markdown",
+          source: "测试",
           url: "/remote.md",
         }} />
         <ArtifactPreview artifact={{
           id: "binary",
           name: "archive.zip",
+          kind: "attachment",
+          source: "测试",
           mimeType: "application/zip",
           url: "/archive.zip",
         }} />
@@ -245,12 +251,15 @@ describe("content and panels", () => {
 
   test("offers oversized text artifacts for download instead of loading them", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({ ok: true, text: async () => "body" }));
+    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => "body" }) as Response);
+    globalThis.fetch = fetchMock as typeof fetch;
     render(
       <>
         <ArtifactPreview artifact={{
           id: "big",
           name: "big.log",
+          kind: "attachment",
+          source: "测试",
           mimeType: "text/plain",
           url: "/big.log",
           size: 6 * 1024 * 1024,
@@ -258,6 +267,8 @@ describe("content and panels", () => {
         <ArtifactPreview artifact={{
           id: "small",
           name: "small.log",
+          kind: "attachment",
+          source: "测试",
           mimeType: "text/plain",
           url: "/small.log",
           size: 1024,
@@ -273,11 +284,14 @@ describe("content and panels", () => {
 
   test("offers binary content declared as Markdown for download", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({ ok: true, text: async () => "PK\u0003\u0004\u0000\u0000garbage" }));
+    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => "PK\u0003\u0004\u0000\u0000garbage" }) as Response);
+    globalThis.fetch = fetchMock as typeof fetch;
     render(
       <ArtifactPreview artifact={{
         id: "zip",
         name: "pkg.zip",
+        kind: "attachment",
+        source: "测试",
         mimeType: "text/markdown",
         url: "/pkg.zip",
         size: 2048,
@@ -291,12 +305,14 @@ describe("content and panels", () => {
   test("previews an attached HTML file in the script-only sandbox", async () => {
     const user = userEvent.setup();
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({ ok: true, text: async () => "<h1>Demo</h1>" }));
+    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => "<h1>Demo</h1>" }) as Response);
+    globalThis.fetch = fetchMock as typeof fetch;
     render(
       <ArtifactPreview artifact={{
         id: "demo",
         name: "sidebar-demo.html",
         kind: "attachment",
+        source: "测试",
         mimeType: "text/html",
         url: "/api/assistant/attachments/demo?sessionId=s1",
       }} />,
@@ -311,15 +327,17 @@ describe("content and panels", () => {
 
   test("previews an HTML prototype attachment matched by .html extension even when mimeType is text/plain", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({
+    const fetchMock = vi.fn(async () => ({
       ok: true,
       text: async () => "<!doctype html><html><body><button>OK</button></body></html>",
-    }));
+    }) as Response);
+    globalThis.fetch = fetchMock as typeof fetch;
     render(
       <ArtifactPreview artifact={{
         id: "proto-ext",
         name: "checkout-prototype.html",
         kind: "attachment",
+        source: "测试",
         mimeType: "text/plain",
         url: "/api/runs/r1/artifacts/proto-ext",
       }} />,
@@ -368,7 +386,7 @@ describe("content and panels", () => {
     await user.click(screen.getByLabelText("图标按钮"));
     const combobox = screen.getByRole("combobox");
     await user.type(combobox, "甲");
-    const select = document.querySelector(".select-menu");
+    const select = document.querySelector(".select-menu")!;
     fireEvent.keyDown(select, { key: "ArrowDown" });
     fireEvent.keyDown(select, { key: "Home" });
     fireEvent.keyDown(select, { key: "Enter" });
@@ -379,7 +397,7 @@ describe("content and panels", () => {
     fireEvent.keyDown(menu, { key: "Home" });
     fireEvent.keyDown(menu, { key: "ArrowUp" });
     fireEvent.pointerDown(document.body);
-    fireEvent.mouseDown(document.querySelector(".dialog-backdrop"));
+    fireEvent.mouseDown(document.querySelector(".dialog-backdrop")!);
     expect(close).toHaveBeenCalled();
   });
 
@@ -388,7 +406,7 @@ describe("content and panels", () => {
     const action = vi.fn();
     function ControlledSelect() {
       const [open, setOpen] = React.useState(true);
-      const anchor = React.useRef(null);
+      const anchor = React.useRef<HTMLButtonElement | null>(null);
       return (
         <div className="chat-shell">
           <button ref={(node) => {
@@ -396,7 +414,7 @@ describe("content and panels", () => {
             if (node)
               node.getBoundingClientRect = () => ({
                 top: 200, bottom: 230, left: 200, right: 300,
-                width: 100, height: 30,
+                width: 100, height: 30, x: 200, y: 200, toJSON: () => ({}),
               });
           }}>anchor</button>
           <SelectMenu
@@ -437,12 +455,10 @@ describe("content and panels", () => {
 
   test("falls back to unavailable status when issue lookup returns 404 and clears search", async () => {
     const user = userEvent.setup();
-    const originalImpl = apiMock.getMockImplementation();
-    apiMock.mockImplementation(async (path) => {
+    const originalImpl = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string) => {
       if (path === "/api/issues/missing-issue") {
-        const err = new Error("not found");
-        err.status = 404;
-        throw err;
+        throw Object.assign(new Error("not found"), { status: 404 });
       }
       return originalImpl(path);
     });
@@ -474,6 +490,7 @@ describe("content and panels", () => {
       id: "d1",
       name: "保存需求",
       kind: "operation",
+      source: "测试",
       draft: { tool: "issues_save", body: { projectId: "p1", title: "需求" } },
     };
     const { rerender } = render(
@@ -500,7 +517,7 @@ describe("content and panels", () => {
         <ArtifactPanel
           artifacts={[
             { id: "f1", name: "readme.md", kind: "code", content: "text", source: "会话" },
-            { id: "sop1", name: "流程", kind: "sop", asset: { id: "wf1", status: "published" } },
+            { id: "sop1", name: "流程", kind: "sop", source: "会话", asset: { id: "wf1", kind: "sop", status: "published" } },
             draft,
           ]}
           runs={[run]}
@@ -585,6 +602,7 @@ describe("content and panels", () => {
       id: "d2",
       name: "角色草稿",
       kind: "role",
+      source: "测试",
       draft: {
         tool: "agents_save",
         body: { id: "role1", name: "评审角色", description: "负责评审", prompt: "认真检查" },
@@ -634,7 +652,7 @@ describe("content and panels", () => {
         <ArtifactPanel
           artifacts={[]}
           runs={[run]}
-          selected={{ id: "saved-sop", kind: "sop", name: "流程", asset: { id: "wf-saved" } }}
+          selected={{ id: "saved-sop", kind: "sop", source: "测试", name: "流程", asset: { id: "wf-saved", kind: "sop" } }}
           setSelected={vi.fn()}
           chat={chat}
           onClose={vi.fn()}
@@ -653,6 +671,7 @@ describe("content and panels", () => {
           selected={{
             id: "operation1",
             kind: "operation",
+            source: "测试",
             name: "执行结果",
             draft: { tool: "runs_start", saved: true, savedResult: { data: { runId: "r1" } }, body: {} },
           }}
@@ -680,6 +699,7 @@ describe("content and panels", () => {
       id: "kb-art",
       name: "报告.md",
       kind: "code",
+      source: "测试",
       mimeType: "text/markdown",
       content: "端口配置见 [[knowledge:ev_other_1]]。",
       runId: "r-target",
@@ -692,7 +712,7 @@ describe("content and panels", () => {
         nodes: { n1: { status: "succeeded", knowledgeReads: otherRunReads } },
       },
     ];
-    const panel = (selected) => (
+    const panel = (selected: Omit<typeof artifact, "runId"> & { runId?: string }) => (
       <div className="chat-shell">
         <header className="conversation-header" />
         <main className="conversation-main" />
@@ -737,6 +757,7 @@ describe("content and panels", () => {
           draftIndex: 0,
           name: "导入 TAPD 需求",
           kind: "operation",
+          source: "测试",
           draft: {
             tool: "issues_import_tapd",
             body: { projectId: "p1", workspaceId: "tapd", repositoryIds: [] },
@@ -750,7 +771,7 @@ describe("content and panels", () => {
     );
     await user.click(await screen.findByLabelText("仓库一"));
     const confirm = screen.queryByRole("button", { name: /^确认/ });
-    if (confirm && !confirm.disabled) await user.click(confirm);
+    if (confirm instanceof HTMLButtonElement && !confirm.disabled) await user.click(confirm);
     expect(screen.getByText("导入前请检查")).toBeInTheDocument();
   });
 
@@ -763,12 +784,12 @@ describe("content and panels", () => {
       return match ? [{ type: "sop", id: "private-sop", name: "Target-only LOOP" }] : [];
     });
     try {
-      render(<DraftCard artifact={{ id: "edit-project", kind: "operation", name: "Edit project",
+      render(<DraftCard artifact={{ id: "edit-project", kind: "operation", source: "测试", name: "Edit project",
         draft: { tool: "projects_save", body: { id: "target-project", name: "Target", workflowId: "private-sop" } },
-      }} context={{ projectId: "chat-project", projects: [{ id: "target-project", name: "Target" }] }} />);
+      }} onPreview={vi.fn()} context={{ projectId: "chat-project", projects: [{ id: "target-project", name: "Target" }] }} />);
       expect(await screen.findByText("Target-only LOOP")).toBeInTheDocument();
       expect(screen.queryByText("private-sop")).not.toBeInTheDocument();
-    } finally { apiMock.mockImplementation(previous); }
+    } finally { apiMock.mockImplementation(previous!); }
   });
 
   test("a confirmation card shows LOOP, repository and requirement names, not IDs", async () => {
@@ -776,12 +797,12 @@ describe("content and panels", () => {
     apiMock.mockImplementation(async (path) => {
       if (!path.startsWith("/api/assistant/references?")) return [];
       const q = new URLSearchParams(path.split("?")[1]);
-      const rows = {
+      const rows: Record<string, { type: string; id: string; name: string }> = {
         "sop:sop-mx2wdu0t-00nl": { type: "sop", id: "sop-mx2wdu0t-00nl", name: "后端交付 LOOP" },
         "repository:repo-1796": { type: "repository", id: "repo-1796", name: "loopforge-sweep" },
         "issue:gh-3": { type: "issue", id: "gh-3", name: "wrap_words 强制断行" },
       };
-      const row = q.get("projectId") === "p1" && rows[`${q.get("type")}:${q.get("q")}`];
+      const row = q.get("projectId") === "p1" ? rows[`${q.get("type")}:${q.get("q")}`] : undefined;
       return row ? [row] : [];
     });
     try {
@@ -793,6 +814,7 @@ describe("content and panels", () => {
             draftIndex: 0,
             name: "wrap_words 强制断行",
             kind: "operation",
+            source: "测试",
             draft: {
               tool: "issues_save",
               body: { id: "gh-3", projectId: "p1", title: "wrap_words 强制断行", repositoryId: "repo-1796", workflowId: "sop-mx2wdu0t-00nl" },
@@ -818,45 +840,46 @@ describe("content and panels", () => {
         ]),
       );
     } finally {
-      apiMock.mockImplementation(defaultApi);
+      apiMock.mockImplementation(defaultApi!);
     }
   });
 
   // A conversation that saves a requirement and then dispatches it shows two
   // cards for the same ID within seconds. The second card must name what the
   // first one wrote, not what the lookup saw before the write.
-  function referencesMock(names) {
-    return async (path) => {
+  function referencesMock(names: Record<string, string>) {
+    return async (path: string) => {
       if (!path.startsWith("/api/assistant/references?")) return [];
       const q = new URLSearchParams(path.split("?")[1]);
-      const name = q.get("projectId") === "p1" && q.get("type") === "issue" && names[q.get("q")];
-      return name ? [{ type: "issue", id: q.get("q"), name }] : [];
+      const query = q.get("q");
+      const name = q.get("projectId") === "p1" && q.get("type") === "issue" && query ? names[query] : undefined;
+      return name ? [{ type: "issue", id: query, name }] : [];
     };
   }
-  const dispatchCard = (id) => ({
-    id: `dispatch-${id}`, kind: "operation", name: "派发 LOOP",
+  const dispatchCard = (id: string) => ({
+    id: `dispatch-${id}`, kind: "operation", source: "测试", name: "派发 LOOP",
     draft: { tool: "issues_dispatch", path: { id }, body: { rerun: false } },
   });
 
   test("a requirement created with its own ID is named on the next card", async () => {
-    const defaultApi = apiMock.getMockImplementation();
-    const names = {};
+    const defaultApi = apiMock.getMockImplementation()!;
+    const names: Record<string, string> = {};
     apiMock.mockImplementation(referencesMock(names));
     try {
       const save = {
-        id: "save-new-id", kind: "operation", name: "format_amount 千分位",
+        id: "save-new-id", kind: "operation", source: "测试", name: "format_amount 千分位",
         draft: { tool: "issues_save", body: { id: "req-created-in-chat", projectId: "p1", title: "format_amount 千分位" } },
       };
-      const first = render(<DraftCard artifact={save} context={{ projectId: "p1", projects: chat.projects }} />);
+      const first = render(<DraftCard artifact={save} onPreview={vi.fn()} context={{ projectId: "p1", projects: chat.projects }} />);
       await waitFor(() => expect(apiMock).toHaveBeenCalledWith(
         "/api/assistant/references?projectId=p1&type=issue&q=req-created-in-chat"));
       // Not found yet: the card is about to create it.
       expect(await screen.findByText("req-created-in-chat")).toBeInTheDocument();
       names["req-created-in-chat"] = "format_amount 千分位";
-      first.rerender(<DraftCard artifact={{ ...save, draft: { ...save.draft, saved: true } }} context={{ projectId: "p1", projects: chat.projects }} />);
+      first.rerender(<DraftCard artifact={{ ...save, draft: { ...save.draft, saved: true } }} onPreview={vi.fn()} context={{ projectId: "p1", projects: chat.projects }} />);
       first.unmount();
 
-      render(<DraftCard artifact={dispatchCard("req-created-in-chat")} context={{ projectId: "p1", projects: chat.projects }} />);
+      render(<DraftCard artifact={dispatchCard("req-created-in-chat")} onPreview={vi.fn()} context={{ projectId: "p1", projects: chat.projects }} />);
       expect(await screen.findByText("format_amount 千分位")).toBeInTheDocument();
       expect(screen.queryByText("req-created-in-chat")).not.toBeInTheDocument();
     } finally {
@@ -865,21 +888,21 @@ describe("content and panels", () => {
   });
 
   test("a requirement renamed in the conversation shows its new name on the next card", async () => {
-    const defaultApi = apiMock.getMockImplementation();
-    const names = { "req-renamed-in-chat": "旧标题" };
+    const defaultApi = apiMock.getMockImplementation()!;
+    const names: Record<string, string> = { "req-renamed-in-chat": "旧标题" };
     apiMock.mockImplementation(referencesMock(names));
     try {
       const save = {
-        id: "save-rename", kind: "operation", name: "新标题",
+        id: "save-rename", kind: "operation", source: "测试", name: "新标题",
         draft: { tool: "issues_save", body: { id: "req-renamed-in-chat", projectId: "p1", title: "新标题" } },
       };
-      const first = render(<DraftCard artifact={save} context={{ projectId: "p1", projects: chat.projects }} />);
+      const first = render(<DraftCard artifact={save} onPreview={vi.fn()} context={{ projectId: "p1", projects: chat.projects }} />);
       expect(await screen.findByText("旧标题")).toBeInTheDocument();
       names["req-renamed-in-chat"] = "新标题";
-      first.rerender(<DraftCard artifact={{ ...save, draft: { ...save.draft, saved: true } }} context={{ projectId: "p1", projects: chat.projects }} />);
+      first.rerender(<DraftCard artifact={{ ...save, draft: { ...save.draft, saved: true } }} onPreview={vi.fn()} context={{ projectId: "p1", projects: chat.projects }} />);
       first.unmount();
 
-      render(<DraftCard artifact={dispatchCard("req-renamed-in-chat")} context={{ projectId: "p1", projects: chat.projects }} />);
+      render(<DraftCard artifact={dispatchCard("req-renamed-in-chat")} onPreview={vi.fn()} context={{ projectId: "p1", projects: chat.projects }} />);
       expect(await screen.findByText("新标题")).toBeInTheDocument();
       expect(screen.queryByText("旧标题")).not.toBeInTheDocument();
     } finally {
@@ -894,23 +917,23 @@ describe("content and panels", () => {
     ["created with its own ID", "req-same-reply-new", undefined, "需求在同一条回复里新建"],
     ["renamed", "req-same-reply-rename", "改名前的标题", "改名后的标题"],
   ])("a dispatch card shown with the save card names the requirement once it is %s", async (_, id, before, after) => {
-    const defaultApi = apiMock.getMockImplementation();
-    const names = before ? { [id]: before } : {};
+    const defaultApi = apiMock.getMockImplementation()!;
+    const names: Record<string, string> = before ? { [id]: before } : {};
     apiMock.mockImplementation(referencesMock(names));
     try {
       const save = {
-        id: `save-${id}`, kind: "operation", name: after,
+        id: `save-${id}`, kind: "operation", source: "测试", name: after,
         draft: { tool: "issues_save", body: { id, projectId: "p1", title: after } },
       };
       const context = { projectId: "p1", projects: chat.projects };
-      const cards = (saved) => (
+      const cards = (saved: boolean) => (
         <>
-          <DraftCard artifact={saved ? { ...save, draft: { ...save.draft, saved: true } } : save} context={context} />
-          <DraftCard artifact={dispatchCard(id)} context={context} />
+          <DraftCard artifact={saved ? { ...save, draft: { ...save.draft, saved: true } } : save} onPreview={vi.fn()} context={context} />
+          <DraftCard artifact={dispatchCard(id)} onPreview={vi.fn()} context={context} />
         </>
       );
       const view = render(cards(false));
-      const dispatch = () => within(view.container.querySelectorAll(".draft-card")[1]);
+      const dispatch = () => within(view.container.querySelectorAll<HTMLElement>(".draft-card")[1]);
       await waitFor(() => expect(apiMock).toHaveBeenCalledWith(
         `/api/assistant/references?projectId=p1&type=issue&q=${id}`));
       // Before the save the dispatch card can only show what exists now.
@@ -928,12 +951,13 @@ describe("content and panels", () => {
   test("a LOOP proposal is declined or muted from its card", async () => {
     const user = userEvent.setup();
     const decide = vi.fn(async () => ({}));
-    const artifact = (draft) => ({
+    const artifact = (draft: Record<string, unknown>) => ({
       id: "sop2",
       messageIndex: 3,
       draftIndex: 0,
       name: "积分排行榜",
       kind: "operation",
+      source: "测试",
       draft: {
         tool: "issues_save",
         body: { projectId: "p1", title: "积分排行榜", kind: "requirement", workflowId: "delivery" },
@@ -1035,6 +1059,7 @@ describe("content and panels", () => {
           draftIndex: 0,
           name: "积分排行榜",
           kind: "operation",
+          source: "测试",
           draft: {
             tool: "issues_save",
             body: { projectId: "p1", title: "积分排行榜", kind: "requirement", workflowId: "delivery" },

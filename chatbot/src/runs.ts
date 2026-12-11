@@ -14,6 +14,7 @@ export interface RunGateResult {
 }
 
 export interface RunNodeLike {
+  nodeId?: string;
   status?: string;
   error?: string;
   recoveryState?: string;

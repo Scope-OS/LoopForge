@@ -10,6 +10,7 @@ export interface PlatformDraftBody {
 
 export interface PlatformSavedResultData {
   id?: string;
+  runId?: string;
   name?: string;
   projectId?: string;
   description?: string;

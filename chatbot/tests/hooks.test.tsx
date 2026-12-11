@@ -11,7 +11,7 @@ const { apiMock, writeMock } = vi.hoisted(() => {
     updatedAt: "2026-01-01T00:00:00Z",
     messages: [{ role: "user", content: "原消息" }],
   };
-  const apiMock = vi.fn(async (path, options) => {
+  const apiMock = vi.fn<(path: string, options?: RequestInit) => Promise<unknown>>(async (path, options) => {
     if (options?.method === "DELETE") return {};
     if (path === "/mcp")
       return { result: { structuredContent: { data: { id: "saved" } } } };
@@ -28,13 +28,13 @@ const { apiMock, writeMock } = vi.hoisted(() => {
     if (path.startsWith("/api/assistant/sessions/")) return structuredClone(baseSession);
     return [];
   });
-  const writeMock = vi.fn(async (path, body) => {
+  const writeMock = vi.fn<(path: string, body?: Record<string, unknown>, ...args: unknown[]) => Promise<unknown>>(async (path, body) => {
     if (path === "/api/assistant/generations")
       return { id: "g1", status: "running", events: [] };
     if (path.endsWith("/fork") || path.endsWith("/edit"))
-      return { ...baseSession, id: path.endsWith("/fork") ? "s2" : "s1", messages: [{ role: "user", content: body.content }] };
-    if (path.includes("/issue")) return { ...baseSession, issueId: body.issueId };
-    if (path.endsWith("/title")) return { title: body.title, titleEdited: true };
+      return { ...baseSession, id: path.endsWith("/fork") ? "s2" : "s1", messages: [{ role: "user", content: body?.content }] };
+    if (path.includes("/issue")) return { ...baseSession, issueId: body?.issueId };
+    if (path.endsWith("/title")) return { title: body?.title, titleEdited: true };
     return { ...baseSession, ...body, id: body?.id || baseSession.id };
   });
   return { apiMock, writeMock };
@@ -57,11 +57,21 @@ import { usePanelPresence } from "../src/usePanelPresence.js";
 import { useArtifactPanelLayout } from "../src/useArtifactPanelLayout.js";
 import { useConversationRuns } from "../src/runs.js";
 
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("conversation hooks", () => {
   test("refreshes environments after returning from sandbox creation", async () => {
     const { result } = renderHook(() => useChat());
     await waitFor(() => expect(result.current.ready).toBe(true));
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     apiMock.mockImplementation((path, options) => path === "/api/sandboxes"
       ? Promise.resolve([{id:"created-from-chat",driver:"docker",projectId:"p1"}])
       : original(path, options));
@@ -76,10 +86,10 @@ describe("conversation hooks", () => {
 
   test.each(["/", "/?session=s1"])("reveals the embedded chat on %s while models and history are pending", async (url) => {
     const postMessage = vi.fn();
-    const parent = vi.spyOn(window, "parent", "get").mockReturnValue({ postMessage });
-    const original = apiMock.getMockImplementation();
-    const auth = Promise.withResolvers();
-    const remaining = Promise.withResolvers();
+    const parent = vi.spyOn(window, "parent", "get").mockReturnValue({ postMessage } as unknown as Window);
+    const original = apiMock.getMockImplementation()!;
+    const auth = deferred();
+    const remaining = deferred();
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/auth/current") await auth.promise;
       if (path === "/api/assistant/models" || path.endsWith("?view=recent")) await remaining.promise;
@@ -108,10 +118,10 @@ describe("conversation hooks", () => {
   });
 
   test("opens a deep link after authentication while the model catalog is still loading", async () => {
-    const original = apiMock.getMockImplementation();
-    let releaseCatalog;
-    const catalogGate = new Promise((resolve) => { releaseCatalog = resolve; });
-    apiMock.mockImplementation((path, options) => {
+    const original = apiMock.getMockImplementation()!;
+    let releaseCatalog!: () => void;
+    const catalogGate = new Promise<void>((resolve) => { releaseCatalog = resolve; });
+    apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/assistant/models") return catalogGate.then(() => ({
         models: [{ id: "legacy-model", engine: "codex" }],
         engines: [{ id: "codex", configured: true }],
@@ -126,7 +136,7 @@ describe("conversation hooks", () => {
     try {
       history.replaceState({}, "", "/?session=existing");
       const { result } = renderHook(useChat);
-      await waitFor(() => expect(result.current.session?.messages[0].content).toBe("已保存的回复"));
+      await waitFor(() => expect(result.current.session?.messages?.[0].content).toBe("已保存的回复"));
       expect(result.current.ready).toBe(false);
       const writes = writeMock.mock.calls.length;
       act(() => window.dispatchEvent(new MessageEvent("message", {
@@ -145,7 +155,7 @@ describe("conversation hooks", () => {
   });
 
   test.each([false, true])("checks a saved reply against its session revision (changed: %s)", async (changed) => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const base = "/api/assistant/sessions/compact";
     const revision = "2026-11-01T10:00:00Z";
     const newer = "2026-11-01T10:01:00Z";
@@ -174,19 +184,19 @@ describe("conversation hooks", () => {
         expect(pages[0]).toEqual({ events: [{ kind: "tool", detail: "full trace" }], next: 1 });
       });
       expect(apiMock.mock.calls.filter(([url]) => url.includes("view=activity"))).toHaveLength(1);
-      expect(result.current.session.messages[0]).toMatchObject({ activityRef: "trace-ref" });
-      expect(result.current.session.messages[0].activity).toBeUndefined();
+      expect(result.current.session!.messages![0]).toMatchObject({ activityRef: "trace-ref" });
+      expect(result.current.session!.messages![0].activity).toBeUndefined();
     } finally { apiMock.mockImplementation(original); }
   });
 
   test("shows the workbench before the session list and paints a long transcript from its tail", async () => {
-    const original = apiMock.getMockImplementation();
-    let releaseList;
-    let releaseFull;
-    const listGate = new Promise((resolve) => { releaseList = resolve; });
-    const fullGate = new Promise((resolve) => { releaseFull = resolve; });
+    const original = apiMock.getMockImplementation()!;
+    let releaseList!: () => void;
+    let releaseFull!: () => void;
+    const listGate = new Promise<void>((resolve) => { releaseList = resolve; });
+    const fullGate = new Promise<void>((resolve) => { releaseFull = resolve; });
     const messages = Array.from({ length: 45 }, (_, index) => ({ role: "user", content: `第${index}轮` }));
-    apiMock.mockImplementation((path, options) => {
+    apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/assistant/sessions") return listGate.then(() => [{ id: "long", title: "长会话" }]);
       if (path === "/api/assistant/sessions/long?view=recent") return {
         id: "long", messagesPartial: true, messages: messages.slice(-40),
@@ -202,13 +212,13 @@ describe("conversation hooks", () => {
       expect(result.current.sessions).toEqual([]);
       await waitFor(() => expect(result.current.session?.messages).toHaveLength(40));
       await waitFor(() => expect(result.current.replyStatePending).toBe(false));
-      expect(result.current.session.messages[0].content).toBe("第5轮");
-      expect(result.current.session.messagesPartial).toBe(true);
+      expect(result.current.session!.messages![0].content).toBe("第5轮");
+      expect(result.current.session!.messagesPartial).toBe(true);
       await act(async () => expect(await result.current.send({ text: "还不能发" })).toBe(false));
       expect(result.current.error).toContain("更早的对话");
       releaseFull();
       await waitFor(() => expect(result.current.session?.messages).toHaveLength(45));
-      expect(result.current.session.messagesPartial).toBeFalsy();
+      expect(result.current.session!.messagesPartial).toBeFalsy();
       releaseList();
       await waitFor(() => expect(result.current.sessions).toHaveLength(1));
     } finally {
@@ -219,10 +229,10 @@ describe("conversation hooks", () => {
   });
 
   test("keeps index writes and project binding off the recent tail of a long transcript", async () => {
-    const original = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
-    let releaseFull;
-    const fullGate = new Promise((resolve) => { releaseFull = resolve; });
+    const original = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
+    let releaseFull!: () => void;
+    const fullGate = new Promise<void>((resolve) => { releaseFull = resolve; });
     const messages = Array.from({ length: 46 }, (_, index) => ({
       role: index % 2 ? "assistant" : "user", content: `MSG-${String(index).padStart(3, "0")}`,
     }));
@@ -238,14 +248,14 @@ describe("conversation hooks", () => {
     });
     writeMock.mockImplementation((path, body, method) =>
       path === "/api/assistant/sessions/long" && method === "PUT"
-        ? Promise.resolve({ ...structuredClone(stored), projectId: body.projectId })
+        ? Promise.resolve({ ...structuredClone(stored), projectId: body?.projectId })
         : originalWrite(path, body, method));
     try {
       history.replaceState({}, "", "/?session=long");
       const { result } = renderHook(useChat);
       await waitFor(() => expect(result.current.session?.messagesPartial).toBe(true));
       // Index 38 of the tail is MSG-044; on the stored transcript it is MSG-038.
-      expect(result.current.session.messages[38].content).toBe("MSG-044");
+      expect(result.current.session!.messages![38].content).toBe("MSG-044");
       writeMock.mockClear();
       await act(async () => expect(await result.current.edit(38, "EDITED")).toBeNull());
       await act(async () => expect(await result.current.edit(38, "FORKED", true)).toBeNull());
@@ -260,13 +270,13 @@ describe("conversation hooks", () => {
       await act(() => result.current.selectProject("p1"));
       const bind = writeMock.mock.calls.find(([path, , method]) => path === "/api/assistant/sessions/long" && method === "PUT");
       expect(bind?.[1]).toMatchObject({ id: "long", projectId: "p1" });
-      const sent = JSON.parse(JSON.stringify(bind[1]));
+      const sent = JSON.parse(JSON.stringify(bind![1]));
       expect(sent).not.toHaveProperty("messages");
       expect(sent).not.toHaveProperty("messagesPartial");
 
       releaseFull();
       await waitFor(() => expect(result.current.session?.messages).toHaveLength(46));
-      expect(result.current.session.messagesPartial).toBeFalsy();
+      expect(result.current.session!.messagesPartial).toBeFalsy();
       writeMock.mockClear();
       await act(() => result.current.edit(44, "EDITED"));
       expect(writeMock).toHaveBeenCalledWith(
@@ -282,7 +292,11 @@ describe("conversation hooks", () => {
 
   // The full read can be served before a write made while the tail is shown
   // and still arrive after it (a slow server). It must not undo that write.
-  test.each([
+  test.each<[
+    string,
+    (chat: ReturnType<typeof useChat>) => Promise<unknown>,
+    (session: NonNullable<ReturnType<typeof useChat>["session"]> & { sandboxProfileId?: string; knowledgeRefs?: unknown[] }) => void,
+  ]>([
     ["binds a project", (chat) => chat.selectProject("p1"), (session) => expect(session.projectId).toBe("p1")],
     ["chooses a sandbox", (chat) => chat.selectSandbox("sandbox-1"), (session) => expect(session.sandboxProfileId).toBe("sandbox-1")],
     ["chooses knowledge", (chat) => chat.saveKnowledgeRefs([{ connectorId: "kb-1", id: "doc-1" }]),
@@ -290,14 +304,14 @@ describe("conversation hooks", () => {
     ["links an issue", (chat) => chat.linkIssue("CRL-1"), (session) => expect(session.issueId).toBe("CRL-1")],
     ["renames the conversation", (chat) => chat.rename("long", "改过的标题"), (session) => expect(session.title).toBe("改过的标题")],
   ])("a late full read keeps what the user saved when it %s on the recent tail", async (_, change, check) => {
-    const original = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
-    let releaseFull;
-    const fullGate = new Promise((resolve) => { releaseFull = resolve; });
+    const original = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
+    let releaseFull!: () => void;
+    const fullGate = new Promise<void>((resolve) => { releaseFull = resolve; });
     const messages = Array.from({ length: 46 }, (_, index) => ({
       role: index % 2 ? "assistant" : "user", content: `MSG-${String(index).padStart(3, "0")}`,
     }));
-    let stored = { id: "long", title: "长会话", projectId: "", updatedAt: "2026-11-27T00:00:00.000Z", messages };
+    let stored: Record<string, unknown> = { id: "long", title: "长会话", projectId: "", updatedAt: "2026-11-27T00:00:00.000Z", messages };
     apiMock.mockImplementation((path, options) => {
       if (path === "/api/assistant/sessions") return Promise.resolve([{ id: "long", title: stored.title }]);
       if (path === "/api/assistant/sessions/long?view=recent") return Promise.resolve({
@@ -313,18 +327,18 @@ describe("conversation hooks", () => {
     });
     writeMock.mockImplementation((path, body, method) => {
       if (!path.startsWith("/api/assistant/sessions/long")) return originalWrite(path, body, method);
-      const saved = (changes) => {
+      const saved = (changes: Record<string, unknown>) => {
         stored = { ...stored, ...changes, updatedAt: "2026-11-27T00:00:01.000Z" };
         return Promise.resolve(structuredClone(stored));
       };
       if (path.endsWith("/title")) {
-        stored = { ...stored, title: body.title, titleEdited: true };
-        return Promise.resolve({ title: body.title, titleEdited: true });
+        stored = { ...stored, title: String(body?.title || ""), titleEdited: true };
+        return Promise.resolve({ title: body?.title, titleEdited: true });
       }
-      if (path.endsWith("/sandbox")) return saved({ sandboxProfileId: body.sandboxProfileId });
-      if (path.endsWith("/knowledge")) return saved({ knowledgeRefs: body.knowledgeRefs });
-      if (path.endsWith("/issue")) return saved({ issueId: body.issueId });
-      return saved({ projectId: body.projectId });
+      if (path.endsWith("/sandbox")) return saved({ sandboxProfileId: body?.sandboxProfileId });
+      if (path.endsWith("/knowledge")) return saved({ knowledgeRefs: body?.knowledgeRefs });
+      if (path.endsWith("/issue")) return saved({ issueId: body?.issueId });
+      return saved({ projectId: body?.projectId });
     });
     try {
       history.replaceState({}, "", "/?session=long");
@@ -333,13 +347,13 @@ describe("conversation hooks", () => {
       await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/assistant/sessions/long?view=transcript"));
       await act(async () => { await change(result.current); });
       expect(result.current.error).toBe("");
-      check(result.current.session);
+      check(result.current.session!);
 
       releaseFull();
       await act(async () => { await fullGate; await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(result.current.session.messages).toHaveLength(46);
-      expect(result.current.session.messagesPartial).toBeFalsy();
-      check(result.current.session);
+      expect(result.current.session!.messages).toHaveLength(46);
+      expect(result.current.session!.messagesPartial).toBeFalsy();
+      check(result.current.session!);
       // Choosing another project follows the server's binding, not the late
       // read's: a bound conversation starts a new chat instead of a PUT (409).
       const bound = !!stored.projectId;
@@ -355,7 +369,7 @@ describe("conversation hooks", () => {
   });
 
   test("drops the recent tail when the server refuses the full transcript", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     let fullReads = 0;
     const messages = Array.from({ length: 45 }, (_, index) => ({ role: "user", content: `第${index}轮` }));
     apiMock.mockImplementation((path, options) => {
@@ -419,9 +433,9 @@ describe("conversation hooks", () => {
   });
 
   test("requires an available executor for a new chat and recovers a stale CLI preference", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const user = { id: 1, loginName: "tester" };
-    let engines = [];
+    let engines: Array<{ id: string; configured: boolean }> = [];
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/auth/current") return { user };
       if (path === "/api/users") return [user];
@@ -449,7 +463,7 @@ describe("conversation hooks", () => {
   });
 
   test("removes a deleted CLI and selects the re-added executor without reloading the chat", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     let zcode = true, codebuddy = true;
     const identity = { id: 1, loginName: "tester", avatarUrl: "/avatar.png" };
     apiMock.mockImplementation(async (path, options) => {
@@ -477,13 +491,13 @@ describe("conversation hooks", () => {
       zcode = codebuddy = false;
       notifyChange();
       await waitFor(() => expect(result.current.executors).toEqual([]));
-      await waitFor(() => expect(result.current.user.agentCliCredentials).toBeUndefined());
+      await waitFor(() => expect(result.current.user!.agentCliCredentials).toBeUndefined());
 
       codebuddy = true;
       notifyChange();
       await waitFor(() => expect(result.current.executor).toBe("codebuddy"));
       expect(result.current.executors.map(item => item.id)).toEqual(["codebuddy"]);
-      expect(result.current.user.avatarUrl).toBe(identity.avatarUrl);
+      expect(result.current.user!.avatarUrl).toBe(identity.avatarUrl);
     } finally {
       apiMock.mockImplementation(original);
     }
@@ -496,17 +510,17 @@ describe("conversation hooks", () => {
     { status: "running", accepted: true, transcriptUnavailable: true },
     { status: "running", accepted: true, superseded: true },
   ])("recovers a lost send response only for its own request ($status, accepted: $accepted, unavailable: $transcriptUnavailable, superseded: $superseded)", async ({ status, accepted, transcriptUnavailable, superseded }) => {
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
-    let submitted;
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
+    let submitted: Record<string, unknown> | undefined;
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/assistant/sessions/s1/generation") return {
         id: "concurrent-generation", status, events: [],
-        clientRequestId: accepted && !superseded ? submitted.clientRequestId : "another-members-request",
+        clientRequestId: accepted && !superseded ? submitted!.clientRequestId : "another-members-request",
       };
       if (submitted && (path.split("?")[0] === "/api/assistant/sessions/s1")) {
         if (transcriptUnavailable) throw Object.assign(Error("记录暂不可用"), { status: 503 });
-        if (superseded) return { ...(await originalAPI(path, options)), recentClientRequestIds: [submitted.clientRequestId] };
+        if (superseded) return { ...((await originalAPI(path, options)) as Record<string, unknown>), recentClientRequestIds: [submitted.clientRequestId] };
       }
       return originalAPI(path, options);
     });
@@ -523,7 +537,7 @@ describe("conversation hooks", () => {
         session: expect.objectContaining({ id: "s1" }), replyStatePending: false,
       }));
       await act(async () => expect(await result.current.send({ text: "这条消息必须正确确认" })).toBe(accepted));
-      expect(submitted.clientRequestId).toBeTruthy();
+      expect(submitted!.clientRequestId).toBeTruthy();
       if (!accepted) expect(result.current.error).toBe("发送响应丢失");
     } finally {
       apiMock.mockImplementation(originalAPI);
@@ -532,11 +546,12 @@ describe("conversation hooks", () => {
   });
 
   test("an earlier generation poll cannot replace a newly accepted running generation", async () => {
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
     const previous = { id: "previous", status: "completed", events: [] };
     const running = { id: "new-reply", status: "running", events: [] };
-    let reads = 0, reportPrevious;
+    let reads = 0;
+    let reportPrevious!: () => void;
     apiMock.mockImplementation((path, options) => {
       if (path.includes("/sessions/s1/generation?")) {
         reads++;
@@ -565,13 +580,13 @@ describe("conversation hooks", () => {
   });
 
   test("pauses a send if the late Codex runner catalog no longer supports the displayed effort", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const session = {
       id: "s1", titleGenerated: true, model: "codex:gpt-5.5", executor: "codex", effort: "max",
       executionTarget: { pool: "runner", runnerId: "codex-runner" },
       messages: [{ role: "user", content: "原消息" }],
     };
-    let loadCatalog;
+    let loadCatalog!: () => void;
     apiMock.mockImplementation(async (path, options) => {
       if ((path.split("?")[0] === "/api/assistant/sessions/s1")) return session;
       if (path === "/api/runners?mine=1") return [
@@ -590,7 +605,7 @@ describe("conversation hooks", () => {
         model: session.model, effort: session.effort, machinesReady: true,
       }));
       await waitFor(() => expect(loadCatalog).toBeTypeOf("function"));
-      let request;
+      let request!: Promise<boolean>;
       act(() => { request = result.current.send({ text: "保留我的思考强度" }); });
       await act(async () => {
         loadCatalog();
@@ -612,7 +627,7 @@ describe("conversation hooks", () => {
     ["codex", "gpt-5.5", false],
     ["claude-code", "claude-sonnet-4-6", true],
   ])("uses the selected runner authentication to choose %s models", async (executor, accountID, saved) => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const gatewayModel = { id: `${executor}:gateway/model`, engine: executor, efforts: ["low"] };
     const accountModel = { id: accountID, discoveredReasoningEfforts: ["high"] };
     const localRunner = {
@@ -630,7 +645,7 @@ describe("conversation hooks", () => {
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/runners?mine=1") return [localRunner, keyRunner];
       if (path === "/api/assistant/models") {
-        const catalog = await original(path, options);
+        const catalog = (await original(path, options)) as Record<string, unknown>;
         return { ...catalog, engines: [{ id: executor, configured: true }], models: [gatewayModel] };
       }
       if (path === `/api/assistant/models?executor=${executor}&builtin=1`)
@@ -646,11 +661,11 @@ describe("conversation hooks", () => {
       await act(() => result.current.selectMachine(localRunner.id));
       const accountModelID = saved ? `${executor}:${accountID}` : accountID;
       await waitFor(() => expect(result.current.models.map(model => model.id)).toEqual([accountModelID]));
-      expect(result.current.modelDetails.efforts).toEqual(["high"]);
+      expect(result.current.modelDetails!.efforts).toEqual(["high"]);
 
       await act(() => result.current.selectMachine(keyRunner.id));
       expect(result.current.models).toEqual([gatewayModel]);
-      expect(result.current.modelDetails.efforts).toEqual(["low"]);
+      expect(result.current.modelDetails!.efforts).toEqual(["low"]);
       act(() => result.current.setEffort("low"));
       await act(() => result.current.selectMachine(localRunner.id));
       act(() => result.current.setEffort("high"));
@@ -669,7 +684,7 @@ describe("conversation hooks", () => {
   });
 
   test("restores the conversation's unsent choices even after choosing a stronger model elsewhere", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/assistant/models") return {
         default: "m1",
@@ -713,12 +728,13 @@ describe("conversation hooks", () => {
   });
 
   test("restores model choices before polling the generation of an opened transcript", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const stored = {
       id: "s1", title: "会话", titleGenerated: true, model: "m1", executor: "codebuddy",
       messages: [{ role: "user", content: "原消息" }],
     };
-    let initial, reads = 0;
+    let initial!: () => void;
+    let reads = 0;
     apiMock.mockImplementation((path, options) => {
       if (path === "/api/assistant/models") return Promise.resolve({
         default: "m1", models: [{ id: "m1" }, { id: "m2", efforts: ["high"] }],
@@ -742,7 +758,7 @@ describe("conversation hooks", () => {
       expect(writeMock).toHaveBeenCalledWith("/api/assistant/generations", expect.objectContaining({
         sessionId: "s1", model: "m2", effort: "high",
       }));
-      expect(result.current.session.messages.at(-1)?.content).toBe("继续");
+      expect(result.current.session!.messages!.at(-1)?.content).toBe("继续");
     } finally {
       initial?.();
       apiMock.mockImplementation(original);
@@ -752,9 +768,11 @@ describe("conversation hooks", () => {
   test.each([
     "credential check", "first save", "first save after reopening the draft",
   ])("keeps a model picked during the %s for later messages", async (delay) => {
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
-    let saved, completePending, userReads = 0;
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
+    let saved: unknown;
+    let completePending!: () => void;
+    let userReads = 0;
     apiMock.mockImplementation((path, options) => {
       if (path === "/api/assistant/models") return Promise.resolve({
         default: "m1", models: [{ id: "m1" }, { id: "m2", efforts: ["high"] }],
@@ -778,7 +796,7 @@ describe("conversation hooks", () => {
       const { result } = renderHook(useChat);
       await waitFor(() => expect(result.current.machinesReady).toBe(true));
       await act(() => result.current.selectProject("p1"));
-      let sending;
+      let sending!: Promise<boolean>;
       act(() => { sending = result.current.send({ text: "第一条消息" }); });
       await waitFor(() => expect(completePending).toBeTypeOf("function"));
       if (delay === "first save after reopening the draft") {
@@ -808,8 +826,9 @@ describe("conversation hooks", () => {
   });
 
   test("sends a draft to its own conversation when navigation happens during a credential check", async () => {
-    const original = apiMock.getMockImplementation();
-    let userReads = 0, completeCheck;
+    const original = apiMock.getMockImplementation()!;
+    let userReads = 0;
+    let completeCheck!: () => void;
     apiMock.mockImplementation((path, options) => {
       if (path === "/api/assistant/models") return Promise.resolve({
         default: "m1", models: [{ id: "m1" }],
@@ -825,7 +844,7 @@ describe("conversation hooks", () => {
     try {
       const { result } = renderHook(useChat);
       await waitFor(() => expect(result.current.machinesReady).toBe(true));
-      let sending;
+      let sending!: Promise<boolean>;
       act(() => { sending = result.current.send({ text: "原草稿", approvalMode: "auto" }); });
       await waitFor(() => expect(completeCheck).toBeTypeOf("function"));
       act(() => result.current.open("s1"));
@@ -849,8 +868,8 @@ describe("conversation hooks", () => {
   });
 
   test("reports an unsent message when the catalog fails before the generation request", async () => {
-    const original = apiMock.getMockImplementation();
-    let rejectCatalog;
+    const original = apiMock.getMockImplementation()!;
+    let rejectCatalog!: (reason?: unknown) => void;
     apiMock.mockImplementation((path, options) => {
       if (path === "/api/assistant/models?executor=codex")
         return new Promise((_, reject) => { rejectCatalog = reject; });
@@ -865,7 +884,7 @@ describe("conversation hooks", () => {
       const { result } = renderHook(useChat);
       await waitFor(() => expect(result.current.model).toBe("codex:historical"));
       await waitFor(() => expect(rejectCatalog).toBeTypeOf("function"));
-      let sending;
+      let sending!: Promise<boolean>;
       act(() => { sending = result.current.send({ text: "继续" }); });
       await act(async () => {
         rejectCatalog(Error("目录加载失败"));
@@ -884,7 +903,7 @@ describe("conversation hooks", () => {
     ["account default", "codex", "gateway/flash", null],
     ["local choice", "opencode", null, "opencode:glm-5.3-flash"],
   ])("restores the saved custom %s when the personal gateway has no catalog", async (_name, executor, accountModel, storedModel) => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const preference = `loopforge.assistant.model.${executor}`;
     const old = localStorage.getItem(preference);
     if (storedModel) localStorage.setItem(preference, storedModel);
@@ -913,7 +932,7 @@ describe("conversation hooks", () => {
   });
 
   test("sends the exact manual OpenCode model when its gateway has no catalog", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/assistant/models") return { models: [], engines: [{ id: "opencode", configured: true }] };
       if (path === "/api/assistant/models?executor=opencode") return { models: [], customModel: true };
@@ -942,9 +961,9 @@ describe("conversation hooks", () => {
   });
 
   test("does not create a chat without a concrete model on Pi", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     apiMock.mockImplementation(async (path, options) => path === "/api/assistant/models"
-      ? { ...(await original(path, options)), engines: [{ id: "pi", configured: true }] }
+      ? { ...((await original(path, options)) as Record<string, unknown>), engines: [{ id: "pi", configured: true }] }
       : original(path, options));
     const view = renderHook(() => useChat());
     try {
@@ -962,8 +981,8 @@ describe("conversation hooks", () => {
   });
 
   test("reads Antigravity model families and restores a previous variant as an effort", async () => {
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
     apiMock.mockImplementation((path, options) => {
       if (path === "/api/runners?mine=1") return Promise.resolve([
         { id: "mac", name: "Mac", status: "online", ownerUserId: 1,
@@ -995,7 +1014,7 @@ describe("conversation hooks", () => {
       ]));
       expect(writeMock).toHaveBeenCalledWith("/api/runners/mac/models/probe", { provider: "agy", useSaved: true });
       expect(view.result.current.model).toBe("agy:claude-sonnet-5-5-medium");
-      expect(view.result.current.modelDetails.efforts).toEqual(["low", "medium", "high"]);
+      expect(view.result.current.modelDetails!.efforts).toEqual(["low", "medium", "high"]);
       expect(view.result.current.effort).toBe("high");
       act(() => view.result.current.setEffort(""));
       expect(view.result.current.effort).toBe("");
@@ -1016,8 +1035,8 @@ describe("conversation hooks", () => {
   });
 
   test("asks for a new model before continuing on a retired Antigravity variant", async () => {
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
     const session = {
       id: "legacy-agy", executor: "agy", model: "agy:gemini-3.8-flash-high", effort: "",
       executionTarget: { pool: "runner", runnerId: "mac" },
@@ -1060,13 +1079,13 @@ describe("conversation hooks", () => {
   });
 
   test("keeps the draft unsent when the new runner does not list the visible Antigravity model", async () => {
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
     const gemini = "agy:gemini-a-high", claude = "agy:claude-b-medium";
     const runners = ["runner-a", "runner-b"].map((id) => ({
       id, status: "online", ownerUserId: 1, runtimes: [{ provider: "agy", authMode: "local" }],
     }));
-    let completeProbe;
+    let completeProbe!: () => void;
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/runners?mine=1") return runners;
       if (path === "/api/runners/default?conversation=1") return { runnerId: "runner-a" };
@@ -1088,7 +1107,7 @@ describe("conversation hooks", () => {
       await act(async () => result.current.selectMachine("runner-b"));
       await waitFor(() => expect(completeProbe).toBeTypeOf("function"));
       expect(result.current.model).toBe(gemini);
-      let request;
+      let request!: Promise<boolean>;
       act(() => { request = result.current.send({ text: "不要换模型" }); });
       await act(async () => {
         completeProbe();
@@ -1117,8 +1136,8 @@ describe("conversation hooks", () => {
     { action: "send", slowMachines: true },
     { action: "regenerate" },
   ])("validates the saved effort against the target runner catalog before $action ($slowMachines)", async ({ action, slowMachines }) => {
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
     const model = "agy:gemini-3.8-flash-low";
     const stored = {
       id: "agy-session", executor: "agy", model,
@@ -1134,7 +1153,8 @@ describe("conversation hooks", () => {
       discoveredReasoningEfforts: ["low", "high"],
       efforts: { low: "gemini-3.8-flash-low", high: "gemini-3.8-flash-high" },
     }] };
-    let completeMachines, completeCatalog;
+    let completeMachines: (() => void) | undefined;
+    let completeCatalog!: () => void;
     const machines = slowMachines
       ? new Promise((resolve) => { completeMachines = () => resolve(runners); })
       : Promise.resolve(runners);
@@ -1153,9 +1173,9 @@ describe("conversation hooks", () => {
       const { result } = renderHook(useChat);
       await waitFor(() => expect(result.current.session?.id).toBe(action === "send" ? stored.id : "s1"));
       if (!slowMachines) await waitFor(() => expect(result.current.machinesReady).toBe(true));
-      let request;
+      let request!: Promise<boolean>;
       act(() => { request = action === "send" ? result.current.send({ text: "继续" }) : result.current.regenerate(stored); });
-      if (completeMachines) await act(async () => completeMachines());
+      if (completeMachines) await act(async () => completeMachines?.());
       await waitFor(() => expect(completeCatalog).toBeTypeOf("function"));
       expect(writeMock).not.toHaveBeenCalledWith("/api/assistant/generations", expect.anything());
       await act(async () => {
@@ -1175,7 +1195,7 @@ describe("conversation hooks", () => {
   });
 
   test.each(["after saving a key", "during the first open"])("refreshes a pending Cursor catalog %s", async (scenario) => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     let configured = scenario === "during the first open";
     let discovered = false;
     let pendingReads = 0;
@@ -1207,10 +1227,10 @@ describe("conversation hooks", () => {
       }
       await waitFor(() => expect(pendingReads).toBeGreaterThan(0));
       await waitFor(() => expect(result.current.modelDetails?.name).toBe("Widget"));
-      expect(result.current.modelDetails.efforts || []).toEqual([]);
+      expect(result.current.modelDetails!.efforts || []).toEqual([]);
       act(() => { result.current.setModel(result.current.model); });
       discovered = true;
-      await waitFor(() => expect(result.current.modelDetails.efforts).toEqual(["low", "xhigh"]), { timeout: 3500 });
+      await waitFor(() => expect(result.current.modelDetails!.efforts).toEqual(["low", "xhigh"]), { timeout: 3500 });
       act(() => result.current.setEffort("xhigh"));
       expect(result.current.effort).toBe("xhigh");
       await act(() => result.current.send({ text: "验证强度" }));
@@ -1227,7 +1247,7 @@ describe("conversation hooks", () => {
     [true, "当前 CLI 暂无可用模型，请在个人配置中获取或添加模型。"],
   ])("blocks sends without a usable CodeBuddy model (key configured: %s)", async (configured, message) => {
     localStorage.removeItem("loopforge.assistant.executor");
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const user = { id: 1, loginName: "tester", codeBuddyApiKeyConfigured: configured };
     apiMock.mockImplementation((path, options) => {
       if (path === "/api/auth/current") return Promise.resolve({ user });
@@ -1252,7 +1272,7 @@ describe("conversation hooks", () => {
 
   test("reloads the model list if a CodeBuddy key was added in another tab", async () => {
     localStorage.removeItem("loopforge.assistant.executor");
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const user = { id: 1, loginName: "tester" };
     let configured = false;
     apiMock.mockImplementation((path, options) => {
@@ -1287,7 +1307,7 @@ describe("conversation hooks", () => {
     ["explicitly selected model", "m1", { executor: "codebuddy", model: "m3" }, "m2", "m1", ""],
   ])("uses the %s when reopening and regenerating an old conversation", async (_name, savedModel, preferences, catalogDefault, expectedModel, expectedEffort) => {
     localStorage.removeItem("loopforge.assistant.executor");
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const saved = {
       id: "s1", projectId: "p1", executor: "codebuddy", model: savedModel,
       messages: [{ role: "user", content: "继续" }],
@@ -1317,7 +1337,7 @@ describe("conversation hooks", () => {
 
   test("without an own key chat is limited to the administrator's shared models", async () => {
     localStorage.removeItem("loopforge.assistant.executor");
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/auth/current") return { user: { id: 1, loginName: "tester", codeBuddyApiKeyConfigured: false } };
       if (path === "/api/users") return [{ id: 1, loginName: "tester", codeBuddyApiKeyConfigured: false }];
@@ -1348,11 +1368,11 @@ describe("conversation hooks", () => {
 
   test("restores model and effort choices in fresh chats and across catalog sources", async () => {
     localStorage.setItem("loopforge.assistant.model.codebuddy", "default");
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     let personalCodexCatalog = false;
     apiMock.mockImplementation(async (path, options) => {
       if (path === "/api/assistant/models") {
-        const models = [
+        const models: Array<{ id: string; engine?: string; name: string; efforts?: string[] }> = [
           { id: "default", name: "CLI 默认模型" },
           { id: "m1", name: "模型一", efforts: ["low"] },
           { id: "claude-opus-5.5", name: "Opus", efforts: ["max"] },
@@ -1440,8 +1460,8 @@ describe("conversation hooks", () => {
   });
 
   test("regenerates using the model and CLI of the conversation returned by an edit", async () => {
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
     const main = {
       id: "main", executor: "codex", model: "codex:gpt-main",
       messages: [{ role: "user", content: "修改" }],
@@ -1470,7 +1490,10 @@ describe("conversation hooks", () => {
       await waitFor(() => expect(result.current.session?.id).toBe("s1"));
 
       const { edit, regenerate } = result.current;
-      await act(async () => regenerate(await edit(0, "修改"), "assisted"));
+      await act(async () => {
+        const edited = await edit(0, "修改");
+        if (edited) await regenerate(edited, "assisted");
+      });
       expect(writeMock).toHaveBeenCalledWith("/api/assistant/generations", expect.objectContaining({
         sessionId: main.id, executor: "codex", model: "codex:gpt-alternate", effort: "high",
         approvalMode: "assisted",
@@ -1482,7 +1505,7 @@ describe("conversation hooks", () => {
   });
 
   test("regenerates and reopens a fork using its server-resolved CLI for an unprefixed model", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const fork = {
       id: "fork", parentSessionId: "s1", executor: "codex", model: "gpt-5", effort: "high",
       messages: [{ role: "user", content: "修改" }],
@@ -1513,7 +1536,7 @@ describe("conversation hooks", () => {
 
   test("an open conversation keeps its model and effort when the model is missing from the picker", async () => {
     localStorage.removeItem("loopforge.assistant.executor");
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const codexSession = {
       id: "s9", title: "Codex 会话", projectId: "p1", executor: "codex", model: "codex:gpt-5.6-sol", effort: "high",
       updatedAt: "2026-01-01T00:00:00Z",
@@ -1530,7 +1553,7 @@ describe("conversation hooks", () => {
       expect(result.current.executor).toBe("codex");
       expect(result.current.model).toBe("codex:gpt-5.6-sol");
       expect(result.current.effort).toBe("high");
-      expect(result.current.modelDetails.efforts).toEqual(["high"]);
+      expect(result.current.modelDetails!.efforts).toEqual(["high"]);
       await act(() => result.current.send({ text: "继续" }));
       expect(writeMock).toHaveBeenCalledWith("/api/assistant/generations", expect.objectContaining({
         model: "codex:gpt-5.6-sol", effort: "high",
@@ -1554,7 +1577,7 @@ describe("conversation hooks", () => {
   });
 
   test("keeps machine choices local and binds the final choice on the first send", async () => {
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     apiMock.mockImplementation((path, options) => path === "/api/runners?mine=1"
       ? Promise.resolve([{ id: "mac", ownerUserId: 1, status: "online" }])
       : original(path, options));
@@ -1578,9 +1601,9 @@ describe("conversation hooks", () => {
   });
 
   test("waits for the personal machine default before allowing the first send", async () => {
-    const original=apiMock.getMockImplementation();
-    let release;
-    const delayed=new Promise(resolve=>{release=resolve;});
+    const original=apiMock.getMockImplementation()!;
+    let release!: (value: { runnerId: string }) => void;
+    const delayed=new Promise<{ runnerId: string }>(resolve=>{release=resolve;});
     apiMock.mockImplementation((path, opts) => {
       if (path === "/api/runners/default?conversation=1") return delayed;
       if (path === "/api/runners?mine=1") return Promise.resolve([{ id: "mac", ownerUserId: 1 }]);
@@ -1618,8 +1641,8 @@ describe("conversation hooks", () => {
 
   test("binding a project leaves a title renamed on another device alone", async () => {
     const path = "/api/assistant/sessions/s1";
-    const originalAPI = apiMock.getMockImplementation();
-    const originalWrite = writeMock.getMockImplementation();
+    const originalAPI = apiMock.getMockImplementation()!;
+    const originalWrite = writeMock.getMockImplementation()!;
     const stale = { id: "s1", title: "旧名字", titleGenerated: true, projectId: "", messages: [{ role: "user", content: "问题" }] };
     apiMock.mockImplementation(async (url, options) => url.split("?")[0] === path ? structuredClone(stale)
       : url === "/api/assistant/sessions" ? [stale] : originalAPI(url, options));
@@ -1648,7 +1671,7 @@ describe("conversation hooks", () => {
 
   test("keeps a running session's new title as earlier reads finish", async () => {
     const path = "/api/assistant/sessions/s1";
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     const old = {
       id: "s1",
       title: "上次手动设置的名称",
@@ -1660,9 +1683,10 @@ describe("conversation hooks", () => {
     let delayList = false;
     let replyRequested = false;
     let serverTitle = old.title;
-    let releaseReply, releaseList;
-    const reply = new Promise((resolve) => { releaseReply = resolve; });
-    const list = new Promise((resolve) => { releaseList = resolve; });
+    let releaseReply!: (value: typeof finished) => void;
+    let releaseList!: (value: Array<typeof old>) => void;
+    const reply = new Promise<typeof finished>((resolve) => { releaseReply = resolve; });
+    const list = new Promise<Array<typeof old>>((resolve) => { releaseList = resolve; });
     apiMock.mockImplementation(async (url, options) => {
       if (url.startsWith(path + "/generation")) return { id: "g1", status: finishReply ? "completed" : "running" };
       if (url.split("?")[0] === path) {
@@ -1723,10 +1747,11 @@ describe("conversation hooks", () => {
         content: JSON.stringify({ message: "确认", drafts: [{ tool: "issues_save", body: { title: "需求" } }] }),
       }],
     });
-    await act(() => result.current.applyDraft(0, 0, { approved: true }));
-    const mcp = apiMock.mock.calls.find(([path]) => path === "/mcp");
-    expect(mcp[1].headers).toEqual({ "x-agentflow-chat-session": "s1" });
-    expect(JSON.parse(mcp[1].body).params).toMatchObject({ name: "issues_save", arguments: { body: { title: "需求" } } });
+    const approvedReview = { approved: true } as Parameters<typeof result.current.applyDraft>[2];
+    await act(() => result.current.applyDraft(0, 0, approvedReview));
+    const mcp = apiMock.mock.calls.find(([path]) => path === "/mcp")!;
+    expect(mcp[1]!.headers).toEqual({ "x-agentflow-chat-session": "s1" });
+    expect(JSON.parse(String(mcp[1]!.body)).params).toMatchObject({ name: "issues_save", arguments: { body: { title: "需求" } } });
     act(() => result.current.newChat());
     expect(result.current.activeId).toBeNull();
   });
@@ -1750,14 +1775,15 @@ describe("conversation hooks", () => {
       });
       const projectLoads = () => apiMock.mock.calls.filter(([path]) => path === "/api/projects").length;
       const before = projectLoads();
-      await act(() => result.current.applyDraft(0, 0, { approved: true }));
+      const approvedReview = { approved: true } as Parameters<typeof result.current.applyDraft>[2];
+      await act(() => result.current.applyDraft(0, 0, approvedReview));
       await waitFor(() => expect(projectLoads()).toBe(before + 1));
       expect(parent.postMessage).toHaveBeenCalledWith({ type: "agentflow-projects-changed" }, location.origin);
-      const generation = writeMock.mock.calls.filter(([path]) => path === "/api/assistant/generations").at(-1);
-      expect(generation[1].messages.at(-1)).toMatchObject({ role: "user", createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+      const generation = writeMock.mock.calls.filter(([path]) => path === "/api/assistant/generations").at(-1)!;
+      expect((generation[1] as { messages: unknown[] }).messages.at(-1)).toMatchObject({ role: "user", createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
     } finally {
       if (original) Object.defineProperty(window, "parent", original);
-      else delete window.parent;
+      else delete (window as { parent?: Window }).parent;
     }
   });
 
@@ -1772,8 +1798,9 @@ describe("conversation hooks", () => {
       projectId: "p1",
       messages: [{ role: "assistant", content: JSON.stringify({ message: "建议", drafts: [{ ...draft, ...extra }] }) }],
     });
-    const original = writeMock.getMockImplementation();
+    const original = writeMock.getMockImplementation()!;
     const mcpCalls = () => apiMock.mock.calls.filter(([path]) => path === "/mcp");
+    const approvedReview = { approved: true } as Parameters<typeof result.current.applyDraft>[2];
     try {
       writeMock.mockImplementation((path, body, method) =>
         path.endsWith("/proposals")
@@ -1781,7 +1808,7 @@ describe("conversation hooks", () => {
           : original(path, body, method),
       );
       apiMock.mockResolvedValueOnce(withDraft());
-      await act(() => expect(result.current.applyDraft(0, 0, { approved: true })).rejects.toThrow("已经处理过"));
+      await act(() => expect(result.current.applyDraft(0, 0, approvedReview)).rejects.toThrow("已经处理过"));
       expect(mcpCalls()).toHaveLength(0);
 
       writeMock.mockImplementation((path, body, method) =>
@@ -1790,12 +1817,12 @@ describe("conversation hooks", () => {
           : original(path, body, method),
       );
       apiMock.mockResolvedValueOnce(withDraft());
-      await act(() => result.current.applyDraft(0, 0, { approved: true }));
+      await act(() => result.current.applyDraft(0, 0, approvedReview));
       const accept = writeMock.mock.calls.findIndex(([path]) => path.endsWith("/proposals"));
       const mcp = apiMock.mock.calls.findIndex(([path]) => path === "/mcp");
       expect(writeMock.mock.invocationCallOrder[accept]).toBeLessThan(apiMock.mock.invocationCallOrder[mcp]);
-      const saved = writeMock.mock.calls.find(([path, , method]) => (path.split("?")[0] === "/api/assistant/sessions/s1") && method === "PUT");
-      expect(JSON.parse(saved[1].messages[0].content).drafts[0]).toMatchObject({ decision: "accepted", saved: true });
+      const saved = writeMock.mock.calls.find(([path, , method]) => (path.split("?")[0] === "/api/assistant/sessions/s1") && method === "PUT")!;
+      expect(JSON.parse((saved[1] as { messages: Array<{ content: string }> }).messages[0].content).drafts[0]).toMatchObject({ decision: "accepted", saved: true });
     } finally {
       writeMock.mockImplementation(original);
     }
@@ -1807,15 +1834,17 @@ describe("conversation hooks", () => {
     act(() => result.current.open("s1"));
     await waitFor(() => expect(result.current.session?.id).toBe("s1"));
     const draft = { tool: "issues_dispatch", path: { id: "i1" }, proposal: { reason: "走 LOOP", timing: "start" } };
-    const withDraft = (value) => ({
-      ...result.current.session,
+    const withDraft = (value: Record<string, unknown>) => ({
+      ...result.current.session!,
+      id: result.current.session!.id,
       messages: [{ role: "assistant", content: JSON.stringify({ message: "建议", drafts: [value] }) }],
     });
     act(() => result.current.setSession(withDraft(draft)));
     const latest = withDraft({ ...draft, decision });
     apiMock.mockResolvedValueOnce(latest);
 
-    await act(() => expect(result.current.applyDraft(0, 0, { approved: true })).rejects.toThrow("这条建议已经处理过"));
+    const approvedReview = { approved: true } as Parameters<typeof result.current.applyDraft>[2];
+    await act(() => expect(result.current.applyDraft(0, 0, approvedReview)).rejects.toThrow("这条建议已经处理过"));
 
     expect(apiMock).not.toHaveBeenCalledWith("/mcp", expect.anything());
     expect(writeMock).not.toHaveBeenCalled();
@@ -1825,11 +1854,11 @@ describe("conversation hooks", () => {
   test("provides local fixture conversations and completes a local reply", async () => {
     history.replaceState({}, "", "/?localPreview=1");
     vi.useFakeTimers();
-    const real = {
+    const real: Parameters<typeof useLocalConversations>[0] = {
       user: { id: 1, loginName: "tester", chineseName: "测试" },
       ready: true, activeId: null, sessions: [], projectId: "", model: "m1",
-      open: vi.fn(), newChat: vi.fn(), setError: vi.fn(), setModel: vi.fn(),
-      setSession: vi.fn(), send: vi.fn(), stop: vi.fn(), rename: vi.fn(),
+      open: vi.fn(), newChat: vi.fn(), startProjectDraft: vi.fn(), setError: vi.fn(), setModel: vi.fn(),
+      setEffort: vi.fn(), setSession: vi.fn(), send: vi.fn(), stop: vi.fn(), rename: vi.fn(),
       archive: vi.fn(), remove: vi.fn(), edit: vi.fn(), regenerate: vi.fn(),
       selectProject: vi.fn(), linkIssue: vi.fn(), applyDraft: vi.fn(), refresh: vi.fn(),
     };
@@ -1841,16 +1870,16 @@ describe("conversation hooks", () => {
     expect(result.current.local).toBe(true);
     await act(() => result.current.send({ text: "请总结", attachments: [], references: [] }));
     await act(() => vi.advanceTimersByTimeAsync(700));
-    expect(result.current.session.messages.at(-1).role).toBe("assistant");
+    expect(result.current.session!.messages!.at(-1)!.role).toBe("assistant");
     await act(() => result.current.rename(local.id, "重命名"));
     await act(() => result.current.linkIssue("ISSUE-2"));
     await act(() => result.current.edit(0, "修改本地消息", false));
-    let forked;
+    let forked: { id: string } | null = null;
     await act(async () => { forked = await result.current.edit(0, "创建分支", true); });
-    await act(() => result.current.regenerate(forked));
+    await act(() => result.current.regenerate(forked as never));
     await act(() => result.current.stop());
     await act(() => result.current.selectProject("p1"));
-    await act(() => result.current.archive(forked.id, true));
+    await act(() => result.current.archive(forked!.id, true));
     await act(() => result.current.remove(local.id));
     vi.useRealTimers();
     history.replaceState({}, "", "/");
@@ -1858,7 +1887,13 @@ describe("conversation hooks", () => {
 
   test("a new account has no fixture conversations unless explicitly previewing", async () => {
     history.replaceState({}, "", "/");
-    const real = { user: { id: 99 }, ready: true, activeId: null, sessions: [], model: "m1" };
+    const real: Parameters<typeof useLocalConversations>[0] = {
+      user: { id: 99 }, ready: true, activeId: null, sessions: [], model: "m1",
+      open: vi.fn(), newChat: vi.fn(), startProjectDraft: vi.fn(), setError: vi.fn(), setModel: vi.fn(),
+      setEffort: vi.fn(), setSession: vi.fn(), send: vi.fn(), stop: vi.fn(), rename: vi.fn(),
+      archive: vi.fn(), remove: vi.fn(), edit: vi.fn(), regenerate: vi.fn(),
+      selectProject: vi.fn(), linkIssue: vi.fn(), applyDraft: vi.fn(), refresh: vi.fn(),
+    };
     const { result } = renderHook(() => useLocalConversations(real));
     await act(async () => {});
     expect(result.current.sessions).toEqual([]);
@@ -1867,8 +1902,14 @@ describe("conversation hooks", () => {
 
   test("passes on whether the conversation took a model choice, so the picker can close", async () => {
     history.replaceState({}, "", "/");
-    const setModel = vi.fn((id) => id === "opencode:glm-5.3-flash");
-    const real = { user: { id: 99 }, ready: true, activeId: null, sessions: [], model: "", models: [], setModel };
+    const setModel = vi.fn((id: string) => id === "opencode:glm-5.3-flash");
+    const real: Parameters<typeof useLocalConversations>[0] = {
+      user: { id: 99 }, ready: true, activeId: null, sessions: [], model: "", models: [], setModel,
+      open: vi.fn(), newChat: vi.fn(), startProjectDraft: vi.fn(), setError: vi.fn(),
+      setEffort: vi.fn(), setSession: vi.fn(), send: vi.fn(), stop: vi.fn(), rename: vi.fn(),
+      archive: vi.fn(), remove: vi.fn(), edit: vi.fn(), regenerate: vi.fn(),
+      selectProject: vi.fn(), linkIssue: vi.fn(), applyDraft: vi.fn(), refresh: vi.fn(),
+    };
     const { result } = renderHook(() => useLocalConversations(real));
     await act(async () => {});
     expect(result.current.setModel("opencode:glm-5.3-flash")).toBe(true);
@@ -1893,19 +1934,19 @@ describe("conversation hooks", () => {
     host.className = "chat-shell";
     host.innerHTML = '<header class="conversation-header"></header><main class="conversation-main"></main><aside class="artifact-panel"><button>inside</button></aside>';
     document.body.append(host);
-    const panel = host.querySelector(".artifact-panel");
-    host.querySelector(".conversation-header").getBoundingClientRect = () => ({ width: 1000, top: 0, bottom: 40, left: 0, right: 1000 });
+    const panel = host.querySelector<HTMLElement>(".artifact-panel")!;
+    host.querySelector(".conversation-header")!.getBoundingClientRect = () => ({ width: 1000, height: 40, top: 0, bottom: 40, left: 0, right: 1000, x: 0, y: 0, toJSON: () => ({}) });
     panel.setPointerCapture = vi.fn();
     const root = { current: panel };
     const { result, rerender, unmount } = renderHook(
-      ({ nodeId, open }) => useArtifactPanelLayout(root, close, nodeId, open),
-      { initialProps: { nodeId: null, open: true } },
+      ({ nodeId, open }: { nodeId: string | null; open: boolean }) => useArtifactPanelLayout(root, close, nodeId, open),
+      { initialProps: { nodeId: null as string | null, open: true } },
     );
-    act(() => result.current.startResize({ button: 0, clientX: 600, pointerId: 1, currentTarget: panel, preventDefault: vi.fn() }));
-    act(() => result.current.resize({ clientX: 550 }));
+    act(() => result.current.startResize({ button: 0, clientX: 600, pointerId: 1, currentTarget: panel, preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.startResize>[0]));
+    act(() => result.current.resize({ clientX: 550 } as Parameters<typeof result.current.resize>[0]));
     act(() => result.current.finishResize());
-    act(() => result.current.resizeByKey({ key: "End", preventDefault: vi.fn() }));
-    act(() => result.current.resizeByKey({ key: "Enter", preventDefault: vi.fn() }));
+    act(() => result.current.resizeByKey({ key: "End", preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.resizeByKey>[0]));
+    act(() => result.current.resizeByKey({ key: "Enter", preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.resizeByKey>[0]));
     rerender({ nodeId: "n1", open: true });
     rerender({ nodeId: null, open: false });
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1939,18 +1980,20 @@ describe("conversation hooks", () => {
   });
 
   test("consumes generation updates from EventSource", async () => {
-    const sources = [];
+    const sources: FakeEventSource[] = [];
     class FakeEventSource {
-      constructor(url) {
+      url: string | URL;
+      generation?: (event: { data: string }) => void;
+      constructor(url: string | URL) {
         this.url = url;
         sources.push(this);
       }
-      addEventListener(type, listener) {
+      addEventListener(type: string, listener: (event: { data: string }) => void) {
         if (type === "generation") this.generation = listener;
       }
       close = vi.fn();
     }
-    globalThis.EventSource = FakeEventSource;
+    Reflect.set(globalThis, "EventSource", FakeEventSource);
     apiMock.mockImplementation(async (path) => {
       if (path === "/api/auth/current")
         return { user: { id: 1, loginName: "tester", codeBuddyApiKeyConfigured: true } };
@@ -1988,7 +2031,7 @@ describe("conversation hooks", () => {
     await waitFor(() => expect(sources).toHaveLength(1));
     expect(result.current.workspaceSandbox).toBeNull();
     await act(async () => {
-      sources[0].generation({
+      sources[0].generation!({
         data: JSON.stringify({
           id: "g-stream",
           status: "running",
@@ -2000,7 +2043,7 @@ describe("conversation hooks", () => {
     });
     await waitFor(() => expect(result.current.workspaceSandbox).toEqual({ id: "mac-tools", driver: "native" }));
     await act(async () => {
-      sources[0].generation({
+      sources[0].generation!({
         data: JSON.stringify({
           id: "g-stream",
           status: "completed",
@@ -2011,12 +2054,12 @@ describe("conversation hooks", () => {
     await waitFor(() => expect(result.current.generation?.status).toBe("completed"));
     expect(result.current.live.answer).toBe("部分完成");
     unmount();
-    delete globalThis.EventSource;
+    Reflect.deleteProperty(globalThis, "EventSource");
   });
 
   test("replaces a new prompt title with the background summary without touching messages", async () => {
     const prompt = "请帮我把积分商城的需求、缺口和验收标准整理出来";
-    const original = apiMock.getMockImplementation();
+    const original = apiMock.getMockImplementation()!;
     let summarized = false;
     apiMock.mockImplementation(async (path, options) => {
       if ((path.split("?")[0] === "/api/assistant/sessions/s1")) {
@@ -2032,8 +2075,8 @@ describe("conversation hooks", () => {
       await waitFor(() => expect(result.current.session?.title).toBe(prompt.slice(0, 36)));
       summarized = true;
       await waitFor(() => expect(result.current.session?.title).toBe("积分商城梳理"), { timeout: 5000 });
-      expect(result.current.session.titleGenerated).toBe(true);
-      expect(result.current.session.messages).toEqual([{ role: "user", content: prompt }]);
+      expect(result.current.session!.titleGenerated).toBe(true);
+      expect(result.current.session!.messages).toEqual([{ role: "user", content: prompt }]);
       unmount();
     } finally {
       apiMock.mockImplementation(original);

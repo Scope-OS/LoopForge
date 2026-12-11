@@ -93,11 +93,10 @@ print("OK: no duplicate JS/TS modules in chatbot/src")
 
 ## 5. Documented JS Exceptions & Intentional Non-TS Subsystems
 
-**100% of first-party production JavaScript across the repository is migrated** (`chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8; `internal/preview/`, `internal/runtime/`, and `local/` runtime scripts: 12 upstream scripts / 10 TypeScript sources in Section 9). The remaining tracked `.js`/`.jsx`/`.mjs`/`.cjs` files intentionally stay JavaScript to keep test/config tooling minimal and avoid modifying vendored upstream skills:
+**100% of first-party production JavaScript and `chatbot/tests/` across the repository are migrated** (`chatbot/src/`: 83 modules in Section 7; `web/`: 78 modules in `web/ts/` in Section 8; `internal/preview/`, `internal/runtime/`, and `local/` runtime scripts: 12 upstream scripts / 10 TypeScript sources in Section 9; `chatbot/tests/`: `68/68` files — `setup.ts` + 67 test files — in Section 10). The remaining tracked `.js`/`.jsx`/`.mjs`/`.cjs` files intentionally stay JavaScript to keep test/config tooling minimal and avoid modifying vendored upstream skills:
 
-### Configuration & Test Suites (272 files + 2 configs)
-- `chatbot/vite.config.js`, `chatbot/vitest.config.js`, `chatbot/tests/setup.js`: remain `.js` for minimal tooling footprint.
-- `chatbot/tests/*.test.{mjs,js,jsx}` (67 files): Vitest suites importing migrated `chatbot/src/*.ts`/`.tsx` via Vite/Vitest resolution.
+### Configuration & Separate Test Suites (204 files + 2 configs)
+- `chatbot/vite.config.js`, `chatbot/vitest.config.js`: remain `.js` for minimal tooling footprint.
 - `web/*_test.js` (33 files) and `web/hui_fake_dom.js`: standalone Node test helpers invoked directly by Go `exec.Command("node", ...)`.
 - `webtest/` (109 files: 106 `tests/*.test.mjs`, `lib/load-app.mjs`, 2 scripts under `webtest/scripts/`): `node --test` + `c8` suite (85% line-coverage gate over compiled `web/` scripts).
 - `e2e/` (61 `*.mjs` files): Playwright + `node --test` live acceptance suite.
@@ -369,10 +368,10 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 
 ---
 
-## 10. Sub-project 4: `chatbot/tests/` Migration (`chore/chatbot-tests-ts-migration`)
+## 10. Sub-project 4: `chatbot/tests/` Migration (`chore/chatbot-tests-ts-migration`) — Complete (`68/68`, `100%`)
 
 ### Setup & Mixed JS/TS Test Strategy
-- **Type-checking scope:** `chatbot/tsconfig.json` now has `"include": ["src", "tests"]` with `"strict": true`, `"allowJs": true`, `"checkJs": false`, and `"noEmit": true`. Unconverted `*.test.{mjs,js,jsx}` files continue running alongside strictly type-checked `.ts`/`.tsx` test files.
+- **Type-checking scope:** `chatbot/tsconfig.json` has `"include": ["src", "tests"]` with `"strict": true`, `"allowJs": true`, `"checkJs": false`, and `"noEmit": true`. All `68/68` files under `chatbot/tests/` (`setup.ts` + `67` Vitest suites) are now strictly type-checked TypeScript modules (`0` remaining `.js`/`.jsx`/`.mjs` files in `chatbot/tests/`).
 - **Vitest bootstrap:** `chatbot/vitest.config.js` loads `setupFiles: ["tests/setup.ts"]` (keeping `chatbot/vite.config.js` and `chatbot/vitest.config.js` as `.js` configuration exceptions).
 - **Commands:**
   - Strict typecheck (covering `chatbot/src` + migrated `chatbot/tests`): `npm --prefix chatbot run typecheck`
@@ -453,3 +452,6 @@ Follow these steps whenever pulling updates from `upstream/main` (`https://githu
 | `chatbot/tests/quick-access-wizard.test.jsx` | `chatbot/tests/quick-access-wizard.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 4 `QuickAccessWizard` channel pairing & QR login component test |
 | `chatbot/tests/knowledge-citations.test.jsx` | `chatbot/tests/knowledge-citations.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 4 `Markdown` & `ArtifactPanel` knowledge citation rendering test |
 | `chatbot/tests/message-queue-hook.test.jsx` | `chatbot/tests/message-queue-hook.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 5 Wave 4 `useMessageQueue` & queued edit/send hook integration test |
+| `chatbot/tests/components.test.jsx` | `chatbot/tests/components.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 `RichContent`, `SidePanel`, `DraftCard`, `ArtifactPanel`, `SopRunPanel` & `RunAlerts` test; added `PlatformSavedResultData.runId` in `src/platform.ts` and `RunNodeLike.nodeId` in `src/runs.ts` |
+| `chatbot/tests/app-render.test.jsx` | `chatbot/tests/app-render.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 full `<App />` render, handoff, upload, artifact drawer & sidebar status test |
+| `chatbot/tests/hooks.test.jsx` | `chatbot/tests/hooks.test.tsx` | `c382709c6734d815f1c09adf8f5dd68a7831a3bd` | Batch 6 Wave 4 `useChat`, `useLocalConversations`, `usePanelPresence`, `useArtifactPanelLayout` & `useConversationRuns` hook test |
