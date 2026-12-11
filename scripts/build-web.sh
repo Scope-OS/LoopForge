@@ -18,8 +18,21 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       exit 1
     fi
   done < <(find web/ts -type f -name '*.ts' ! -name '*.d.ts' -print0)
+  if [[ -d web/ts-tests ]]; then
+    while IFS= read -r -d '' ts_file; do
+      rel="${ts_file#web/ts-tests/}"
+      js_path="web/${rel%.ts}.js"
+      if git ls-files --error-unmatch "$js_path" >/dev/null 2>&1; then
+        echo "Duplicate tracked source: both $ts_file and $js_path are tracked by git" >&2
+        exit 1
+      fi
+    done < <(find web/ts-tests -type f -name '*.ts' ! -name '*.d.ts' -print0)
+  fi
 fi
 
 "$tsc_bin" -p "$repo_root/web/tsconfig.json"
 "$tsc_bin" -p "$repo_root/web/tsconfig.extension.json"
+if [[ -f "$repo_root/web/tsconfig.tests.json" ]]; then
+  "$tsc_bin" -p "$repo_root/web/tsconfig.tests.json"
+fi
 bash "$repo_root/scripts/build-runtime-js.sh"

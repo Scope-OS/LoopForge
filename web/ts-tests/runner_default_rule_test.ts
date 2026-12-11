@@ -1,17 +1,27 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const code = fs.readFileSync(require('node:path').join(__dirname, 'app/runners.js'), 'utf8');
-function extract(name) {
+import assert = require('node:assert/strict');
+import fs = require('node:fs');
+import path = require('node:path');
+import vm = require('node:vm');
+const code = fs.readFileSync(path.join(__dirname, 'app/runners.js'), 'utf8');
+function extract(name: string): string {
   const start = code.indexOf(`function ${name}(`);
   assert.ok(start >= 0, name);
   return code.slice(start, code.indexOf('\n}', start) + 2);
 }
 
-const context = {state: {minRunnerVersion: '0.8.0'}, lfT: zh => zh};
+interface RunnerLike {
+  status: string;
+  runnerVersion: string;
+}
+
+const context: {
+  state: { minRunnerVersion: string };
+  lfT: (zh: string) => string;
+  runnerDefaultBlocker?: (runner: RunnerLike) => string;
+} = { state: { minRunnerVersion: '0.8.0' }, lfT: (zh: string) => zh };
 vm.createContext(context);
 vm.runInContext(extract('runnerVersionAtLeast') + extract('runnerDefaultBlocker'), context);
-const blocker = r => context.runnerDefaultBlocker(r);
+const blocker = (r: RunnerLike): string => context.runnerDefaultBlocker!(r);
 
 assert.equal(blocker({status: 'online', runnerVersion: '0.8.0'}), '');
 assert.equal(blocker({status: 'online', runnerVersion: 'v0.9.2'}), '');

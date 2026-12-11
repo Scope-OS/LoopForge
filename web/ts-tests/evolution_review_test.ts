@@ -1,16 +1,29 @@
-const assert = require('node:assert/strict');
-const path = require('node:path');
-const { createDOM } = require('./hui_fake_dom');
+import assert = require('node:assert/strict');
+import path = require('node:path');
+import { createDOM, type FakeElement } from './hui_fake_dom';
+
+interface EvoReviewAPI {
+  evo: { modal?: Record<string, unknown>; projectId?: string };
+  evoReviewScoreHTML: (score: number) => string;
+  evoReviewReplayTable: (modal: Record<string, unknown>) => string;
+  evoReviewChangeHTML: (opts: Record<string, unknown>, p: Record<string, unknown>) => string;
+  evoReviewJSONChanges: (a: string, b: string) => Array<{ path: string; before: string; after: string }> | null;
+  evoReviewTrialHTML: (p: Record<string, unknown>) => string;
+  evoLoadLiveVersion: (m: Record<string, unknown>, p: Record<string, unknown>, request: Record<string, unknown>) => Promise<void>;
+  evoStartCanary: (id: string, button: FakeElement) => Promise<void>;
+}
+
+const htmlEsc: Record<string, string> = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 
 (async () => {
   const dom = createDOM(), w = dom.window;
-  w.$ = selector => dom.document.querySelector(selector);
-  w.$$ = selector => [...dom.document.querySelectorAll(selector)];
-  w.escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  w.$ = (selector: string) => dom.document.querySelector(selector);
+  w.$$ = (selector: string) => [...dom.document.querySelectorAll(selector)];
+  w.escapeHTML = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => htmlEsc[c] ?? c);
   w.state = {projectFilter:'review-test'};
-  w.kbBadge = (label, tone) => `<span class="${tone}">${label}</span>`;
+  w.kbBadge = (label: string, tone: string) => `<span class="${tone}">${label}</span>`;
   for (const file of ['evolution.js','app/evolution-simple.js','app/evolution-review.js','app/evolution-story.js']) dom.load(path.join(__dirname, file));
-  const api = dom.run('({evo,evoReviewScoreHTML,evoReviewReplayTable,evoReviewChangeHTML,evoReviewJSONChanges,evoReviewTrialHTML,evoLoadLiveVersion,evoStartCanary})');
+  const api = dom.run<EvoReviewAPI>('({evo,evoReviewScoreHTML,evoReviewReplayTable,evoReviewChangeHTML,evoReviewJSONChanges,evoReviewTrialHTML,evoLoadLiveVersion,evoStartCanary})');
   const finishedAt = '2026-11-23T00:00:00Z';
   const replays = [
     {id:'waiting',sourceRunId:'a',sourceScore:0,score:0,status:'running',finishedAt:'0001-01-01T00:00:00Z'},
@@ -32,11 +45,11 @@ const { createDOM } = require('./hui_fake_dom');
   assert.match(diff, /data-evo-diff-expand/, 'long rewrites must be expandable');
   assert.ok(!diff.includes('<script>unsafe'), 'prompt content must be escaped');
   assert.match(api.evoReviewChangeHTML({diffSplit:true}, p), /evo-before-after/);
-  const change=api.evoReviewJSONChanges('{"evidence":{"line":1},"same":"ok"}', '{"evidence":{"line":3},"same":"ok"}');
+  const change=api.evoReviewJSONChanges('{"evidence":{"line":1},"same":"ok"}', '{"evidence":{"line":3},"same":"ok"}')!;
   assert.equal(change.length,1); assert.equal(change[0].path,'evidence.line'); assert.equal(change[0].before,'1'); assert.equal(change[0].after,'3');
   assert.equal(api.evoReviewJSONChanges('plain output','{}'),null,'free text keeps the original output view');
   assert.equal(api.evoReviewJSONChanges('null','{}'),null,'null is not a structured object');
-  const typeChange=api.evoReviewJSONChanges('{"v":1}','{"v":"1"}')[0];
+  const typeChange=api.evoReviewJSONChanges('{"v":1}','{"v":"1"}')![0];
   assert.equal(typeChange.before,'1'); assert.equal(typeChange.after,'"1"','type changes must remain visible');
   const multiline={...p,baseContent:Array.from({length:12},(_,i)=>`old-${i}`).join('\n'),candidateContent:Array.from({length:12},(_,i)=>`new-${i}`).join('\n')};
   assert.equal((api.evoReviewChangeHTML({},multiline).match(/evo-diff-preview-line/g)||[]).length,2,'the initial diff shows one addition and one deletion');
@@ -59,7 +72,7 @@ const { createDOM } = require('./hui_fake_dom');
     assert.ok(buttons.every(b => b.disabled), 'drift or missing hash must disable trial in both places');
   }
   buttons.forEach(b => b.disabled=true);
-  let resolve;
+  let resolve!: (value: unknown) => void;
   w.api = () => new Promise(r => {resolve=r;});
   const pending=api.evoLoadLiveVersion(m,p,request);
   api.evo.modal={};
@@ -68,9 +81,9 @@ const { createDOM } = require('./hui_fake_dom');
   assert.ok(buttons.every(b => b.disabled), 'stale version response must not enable another detail page');
 
   api.evo.modal=m;
-  const form=w.$('#evoDetailCanary');
+  const form=w.$('#evoDetailCanary')!;
   form.open=false; form.showModal=()=>{form.open=true;}; form.close=()=>{form.open=false;};
-  w.$('#evoCanaryPercent').value='25'; w.$('#evoCanaryMinRuns').value='10';
+  w.$('#evoCanaryPercent')!.value='25'; w.$('#evoCanaryMinRuns')!.value='10';
   let prompts=0, writes=0;
   w.afPrompt=async()=>{prompts++;return null;};
   await api.evoStartCanary('p',buttons[0]);

@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "commonjs",
+    "moduleDetection": "force",
+    "esModuleInterop": true,
+    "strict": true,
+    "noEmitOnError": true,
+    "rootDir": "./ts-tests",
+    "outDir": ".",
+    "sourceMap": false,
+    "declaration": false,
+    "removeComments": false,
+    "newLine": "lf",
+    "skipLibCheck": true,
+    "typeRoots": ["../chatbot/node_modules/@types"],
+    "types": ["node"]
+  },
+  "include": ["ts-tests/**/*.ts", "ts-tests/**/*.d.ts"],
+  "exclude": []
+}
