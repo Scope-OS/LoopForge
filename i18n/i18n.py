@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import json  # noqa: E402
 
-from i18n.i18nlib import build, manifest, scope  # noqa: E402
+from i18n.i18nlib import build, manifest, scope, verify  # noqa: E402
 
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
 
@@ -89,6 +89,14 @@ def cmd_build(args) -> int:
     return 0
 
 
+def cmd_verify(args) -> int:
+    errors = verify.verify_all(args.repo)
+    for error in errors:
+        print(error)
+    print(f"{len(errors)} problem(s)")
+    return 1 if errors else 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="i18n.py", description=__doc__)
     p.add_argument("--repo", type=Path, default=DEFAULT_REPO)
@@ -112,6 +120,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--out", type=Path, required=True)
     s.add_argument("--allow-stale", action="store_true")
     s.set_defaults(func=cmd_build)
+    s = sub.add_parser("verify", help="check translations keep the source's structure")
+    s.set_defaults(func=cmd_verify)
     return p
 
 
