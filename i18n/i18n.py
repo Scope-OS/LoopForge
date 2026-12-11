@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import json  # noqa: E402
 
-from i18n.i18nlib import manifest, scope  # noqa: E402
+from i18n.i18nlib import build, manifest, scope  # noqa: E402
 
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
 
@@ -73,6 +73,22 @@ def cmd_diff(args) -> int:
     return 0
 
 
+def cmd_build(args) -> int:
+    try:
+        result = build.build(args.repo, args.out, allow_stale=args.allow_stale)
+    except build.BuildError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"built {result.out} (version {result.version}, {len(result.overlaid)} translated files)")
+    for path in result.skipped:
+        print(f"skipped (not in package): {path}")
+    wrapper = Path(__file__).resolve().parent / "devflow-en"
+    print("install, for example:")
+    print(f"  {wrapper} {result.out} install claude --project-root /path/to/project")
+    print(f"  {wrapper} {result.out} install pi --edition portable --project-root /path/to/project")
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="i18n.py", description=__doc__)
     p.add_argument("--repo", type=Path, default=DEFAULT_REPO)
@@ -92,6 +108,10 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("diff", help="show how a source changed since it was translated")
     s.add_argument("path")
     s.set_defaults(func=cmd_diff)
+    s = sub.add_parser("build", help="build an English copy of the local/ workflow package")
+    s.add_argument("--out", type=Path, required=True)
+    s.add_argument("--allow-stale", action="store_true")
+    s.set_defaults(func=cmd_build)
     return p
 
 

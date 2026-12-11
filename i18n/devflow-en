@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run the devflow CLI from an English build made by `python3 i18n/i18n.py build --out DIR`.
+# Usage: i18n/devflow-en <build-dir> <devflow arguments...>
+set -euo pipefail
+
+if [ $# -lt 1 ]; then
+  echo "usage: devflow-en <build-dir> <devflow arguments...>" >&2
+  exit 2
+fi
+build_dir="$1"
+shift
+if [ ! -f "$build_dir/.i18n-build" ]; then
+  echo "devflow-en: $build_dir is not an English build (missing .i18n-build); run: python3 i18n/i18n.py build --out $build_dir" >&2
+  exit 1
+fi
+build_dir="$(cd "$build_dir" && pwd)"
+export PYTHONPATH="$build_dir/src${PYTHONPATH:+:$PYTHONPATH}"
+export DEVFLOW_ASSET_ROOT="$build_dir"
+exec python3 -m devflow_cli.cli "$@"
