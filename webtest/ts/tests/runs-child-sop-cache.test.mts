@@ -8,7 +8,7 @@ import { loadApp, settle, WEB_ROOT } from '../lib/load-app.mjs';
 
 const HAN = /[\u3400-\u9fff]/;
 
-async function translateHTML(html) {
+async function translateHTML(html: string) {
   const dom = new JSDOM('<!doctype html><html data-lang="en"><body></body></html>', {
     runScripts: 'outside-only', url: 'http://127.0.0.1/',
   });
@@ -27,7 +27,13 @@ test('child SOP cache immediately refetches when parent recovers from failed or 
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
 
-  let childState = {
+  let childState: {
+    id: string;
+    status: string;
+    workflowId: string;
+    workflowSnapshot: unknown;
+    nodes: Record<string, { status: string; attempt: number; error?: string }>;
+  } = {
     id: 'run-child', status: 'failed', workflowId: 'child-wf',
     workflowSnapshot: { id: 'child-wf', name: '子流程A', nodes: [{ id: 's1', name: '子步骤', type: 'script' }], edges: [] },
     nodes: { s1: { status: 'failed', attempt: 1, error: 'boom' } },
@@ -111,8 +117,8 @@ test('English child SOP callout and panel render English chrome while preserving
     nodes: { gate: { status: 'waiting_approval', attempt: 1 } },
   };
   app.evaluate(`state.childRuns={ 'run-child-en': { run: ${JSON.stringify(child)}, at: Date.now(), loading: false } };`);
-  const callout = app.evaluate(`childSOPCalloutHTML(${JSON.stringify(parent)})`);
-  const panel = app.evaluate(`childSOPPanelHTML(${JSON.stringify(parent)}, 'sub')`);
+  const callout = String(app.evaluate(`childSOPCalloutHTML(${JSON.stringify(parent)})`));
+  const panel = String(app.evaluate(`childSOPPanelHTML(${JSON.stringify(parent)}, 'sub')`));
   assert.match(callout, /Child LOOP inside “子流程节点” awaits human approval/);
   assert.doesNotMatch(callout, /里的子 LOOP/);
   assert.match(panel, /Child LOOP: <span>子交付模板<\/span>/);
@@ -148,21 +154,21 @@ test('a failed parent refreshes the error when the same child fails again while 
   await new Promise(r => setTimeout(r, 70));
   assert.match(panel(), /refund checksum mismatch/);
   assert.doesNotMatch(panel(), /missing refund ledger/);
-  assert.match(app.document.querySelector('#runDetail .child-sop-callout').textContent, /refund checksum mismatch/);
+  assert.match(app.document.querySelector('#runDetail .child-sop-callout')?.textContent || '', /refund checksum mismatch/);
 });
 
 test('a failed parent keeps checking for recovery while its child runs an unchanged step', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   const nativeSetInterval = app.window.setInterval.bind(app.window);
-  let recoveryTick;
-  app.window.setInterval = (callback, delay, ...args) => {
+  let recoveryTick: (() => void) | undefined;
+  app.window.setInterval = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
     if (delay === 4000 && app.evaluate("state.childRunWatchMode === 'recovery'")) {
-      recoveryTick = callback;
+      recoveryTick = callback as () => void;
       return 8123;
     }
     return nativeSetInterval(callback, delay, ...args);
-  };
+  }) as typeof app.window.setInterval;
   const now = new Date().toISOString();
   let parent = {
     id: 'run-delayed-parent', status: 'failed', createdAt: now,
@@ -186,32 +192,32 @@ test('a failed parent keeps checking for recovery while its child runs an unchan
 
   child = { ...child, status: 'running', nodes: { check: { status: 'running', attempt: 2 } } };
   app.evaluate(`state.childRuns['run-delayed-child'].at=0`);
-  recoveryTick();
+  recoveryTick!();
   await settle(8);
   assert.equal(app.evaluate('state.activeRun.status'), 'failed', 'the first parent response is still terminal');
   const readsBeforeRecovery = parentReads;
 
   parent = { ...parent, status: 'running', nodes: { audit: { ...parent.nodes.audit, status: 'running', attempt: 2 } } };
-  recoveryTick();
+  recoveryTick!();
   await settle(8);
   assert.ok(parentReads > readsBeforeRecovery);
   assert.equal(app.evaluate('state.activeRun.status'), 'running');
   assert.equal(app.evaluate('state.childRunWatchMode'), 'live');
-  assert.match(app.evaluate('state.runStream?.url'), /run-delayed-parent\/stream/);
+  assert.match(String(app.evaluate('state.runStream?.url')), /run-delayed-parent\/stream/);
 });
 
 test('a failed parent keeps polling with backoff after its child succeeds until long workspace recovery completes', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   const nativeSetInterval = app.window.setInterval.bind(app.window);
-  let recoveryTick;
-  app.window.setInterval = (callback, delay, ...args) => {
+  let recoveryTick: (() => void) | undefined;
+  app.window.setInterval = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
     if (delay === 4000 && app.evaluate("state.childRunWatchMode === 'recovery'")) {
-      recoveryTick = callback;
+      recoveryTick = callback as () => void;
       return 8124;
     }
     return nativeSetInterval(callback, delay, ...args);
-  };
+  }) as typeof app.window.setInterval;
   const now = new Date().toISOString();
   let parent = {
     id: 'run-slow-restore-parent', status: 'failed', createdAt: now,
@@ -236,14 +242,14 @@ test('a failed parent keeps polling with backoff after its child succeeds until 
   // Child succeeds directly between polls while parent workspace restoration is still running.
   child = { ...child, status: 'succeeded', nodes: { check: { status: 'succeeded', attempt: 2 } } };
   app.evaluate(`state.childRuns['run-slow-restore-child'].at=0`);
-  recoveryTick();
+  recoveryTick!();
   await settle(8);
   assert.equal(app.evaluate('state.activeRun.status'), 'failed');
 
   // First 6 recovery ticks (24s): parent is polled on every tick.
   const readsBeforeFastWindow = parentReads;
   for (let i = 0; i < 6; i++) {
-    recoveryTick();
+    recoveryTick!();
     await settle(6);
   }
   assert.equal(parentReads - readsBeforeFastWindow, 6);
@@ -251,7 +257,7 @@ test('a failed parent keeps polling with backoff after its child succeeds until 
   // Backoff window 1 (24s..72s, ticks 6..17): polls every 2nd tick (8s cadence).
   const readsAt24s = parentReads;
   for (let i = 6; i < 18; i++) {
-    recoveryTick();
+    recoveryTick!();
     await settle(4);
   }
   assert.equal(parentReads - readsAt24s, 6, 'backs off to every 2nd tick between 24s and 72s');
@@ -259,19 +265,19 @@ test('a failed parent keeps polling with backoff after its child succeeds until 
   // Backoff window 2 (>72s, ticks 18+): polls every 4th tick (16s cadence) and never stops.
   const readsAt72s = parentReads;
   for (let i = 18; i < 21; i++) {
-    recoveryTick();
+    recoveryTick!();
     await settle(4);
   }
   assert.equal(parentReads, readsAt72s, 'skips 3 intermediate ticks at 16s backoff cadence');
 
   // Parent finishes restoring workspace well past 28s; next backoff tick (tick 21) picks it up.
   parent = { ...parent, status: 'running', nodes: { audit: { ...parent.nodes.audit, status: 'running', attempt: 2 } } };
-  recoveryTick();
+  recoveryTick!();
   await settle(8);
   assert.equal(parentReads, readsAt72s + 1);
   assert.equal(app.evaluate('state.activeRun.status'), 'running');
   assert.equal(app.evaluate('state.childRunWatchMode'), 'live');
-  assert.match(app.evaluate('state.runStream?.url'), /run-slow-restore-parent\/stream/);
+  assert.match(String(app.evaluate('state.runStream?.url')), /run-slow-restore-parent\/stream/);
 });
 
 test('English project repo card and project header keep user Chinese names intact and translate chrome', async (t) => {
@@ -279,19 +285,19 @@ test('English project repo card and project header keep user Chinese names intac
   t.after(app.close);
 
   const repos = [{ id: 'r1', name: 'demo-repo', cloneUrl: 'https://github.com/org/demo-repo', defaultBranch: 'main' }];
-  const repoHTML = app.evaluate(`projectRepoListHTML(${JSON.stringify(repos)}, '')`);
+  const repoHTML = String(app.evaluate(`projectRepoListHTML(${JSON.stringify(repos)}, '')`));
   const { dom: repoDom, host: repoHost } = await translateHTML(repoHTML);
   t.after(() => repoDom.window.close());
-  assert.match(repoHost.textContent, /No integration branch/);
-  assert.match(repoHost.textContent, /Add repository/);
+  assert.match(repoHost.textContent || '', /No integration branch/);
+  assert.match(repoHost.textContent || '', /Add repository/);
   assert.equal(repoHost.querySelector('[data-repo-edit]')?.getAttribute('aria-label'), 'Edit repository demo-repo');
   assert.equal(repoHost.querySelector('[data-repo-delete]')?.getAttribute('aria-label'), 'Delete repository demo-repo');
-  assert.doesNotMatch(repoHost.textContent, HAN);
+  assert.doesNotMatch(repoHost.textContent || '', HAN);
 
   const headerHTML = `<span data-i18n-skip>客服交班QA项目</span>`;
   const { dom, host } = await translateHTML(headerHTML);
   t.after(() => dom.window.close());
-  assert.equal(host.textContent.trim(), '客服交班QA项目', 'user project name must not be rewritten into QAProjects');
+  assert.equal(host.textContent?.trim(), '客服交班QA项目', 'user project name must not be rewritten into QAProjects');
 });
 
 test('child SOP panel redraws when a retried child run fails again with a new error', async (t) => {
@@ -360,7 +366,7 @@ test('child polling preserves an in-progress approval note and its focus in the 
   app.router.get('/api/runs/run-evidence', () => child);
   app.evaluate(`switchView('runs');showRunDetail('run-signoff')`);
   await settle(5);
-  const field = () => app.document.querySelector('#runDetail .approval-callout [data-human-context]');
+  const field = () => app.document.querySelector<HTMLTextAreaElement>('#runDetail .approval-callout [data-human-context]');
   const original = field();
   assert.ok(original);
   original.value = 'Archive the verified refund totals.';
@@ -379,12 +385,12 @@ test('child polling preserves an in-progress approval note and its focus in the 
     nodes: { check: { status: 'waiting_approval', attempt: 1 } },
   };
   await poll();
-  assert.match(app.document.querySelector('.child-sop-callout').textContent, /awaits human approval/);
-  assert.equal(field().value, original.value);
+  assert.match(app.document.querySelector('.child-sop-callout')?.textContent || '', /awaits human approval/);
+  assert.equal(field()?.value, original.value);
   assert.equal(app.document.activeElement, field());
-  assert.deepEqual([field().selectionStart, field().selectionEnd], [8, 15]);
+  assert.deepEqual([field()?.selectionStart, field()?.selectionEnd], [8, 15]);
   app.evaluate(`state.activeRun.nodes.approve.attempt=2;renderRunDetail(state.activeRun)`);
-  assert.equal(field().value, '', 'a new approval attempt starts with a fresh field');
+  assert.equal(field()?.value, '', 'a new approval attempt starts with a fresh field');
 });
 
 test('runStepStatusText recognizes English and Chinese manually passed script activities', async (t) => {
@@ -409,9 +415,9 @@ test('runStepStatusText recognizes English and Chinese manually passed script ac
   );
 
   // Built-in generic-docker displays as "Docker sandbox" in EN while preserving raw persisted name.
-  const card = app.evaluate(`(() => {
+  const card = String(app.evaluate(`(() => {
     state.assetType = 'sandboxes';
     return assetCardHTML({ id: 'generic-docker', name: '通用后端容器沙箱', projectId: 'platform', shared: true, driver: 'docker' });
-  })()`);
+  })()`));
   assert.match(card, /<h3 data-i18n-skip>Docker sandbox<\/h3>/);
 });

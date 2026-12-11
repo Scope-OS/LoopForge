@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type RecordedCall } from '../lib/load-app.mjs';
 
 // Issue #10: relative links in a SkillHub package open the package file instead
 // of resolving to the platform origin (404), and an installed SkillHub skill is
@@ -29,17 +29,17 @@ test('SkillHub package docs link to files inside the package', async (t) => {
         { path: 'SKILL.md', size: 300 }, { path: 'references/implementation.md', size: 40 },
         { path: 'references/debugging.md', size: 40 }, { path: 'scripts/project_probe.py', size: 40 },
       ] } },
-      { path: /^\/api\/skillhub\/skills\/dev-god\/file\?/, body: call => {
-        const path = new URLSearchParams(call.search).get('path');
-        if (path === 'SKILL.md') return { path, previewable: true, content: skillMd };
-        if (path === 'references/implementation.md') return { path, previewable: true, content: '# 实现\n[回到调试](debugging.md)\n[回到首页](../SKILL.md)' };
-        return { path, previewable: true, content: 'print(1)\n' };
+      { path: /^\/api\/skillhub\/skills\/dev-god\/file\?/, body: (call: RecordedCall) => {
+        const filePath = new URLSearchParams(call.search).get('path');
+        if (filePath === 'SKILL.md') return { path: filePath, previewable: true, content: skillMd };
+        if (filePath === 'references/implementation.md') return { path: filePath, previewable: true, content: '# 实现\n[回到调试](debugging.md)\n[回到首页](../SKILL.md)' };
+        return { path: filePath, previewable: true, content: 'print(1)\n' };
       } },
     ],
   });
   t.after(app.close);
 
-  const rewritten = app.evaluate(`skillhubPackageMarkdown(${JSON.stringify(skillMd)},'SKILL.md')`);
+  const rewritten = String(app.evaluate(`skillhubPackageMarkdown(${JSON.stringify(skillMd)},'SKILL.md')`));
   assert.match(rewritten, /\(#skillhub-file=references%2Fimplementation\.md\)/);
   assert.match(rewritten, /\(#skillhub-file=references%2Fdebugging\.md\)/);
   assert.match(rewritten, /\(<#skillhub-file=scripts%2Fproject_probe\.py>\)/);
@@ -50,30 +50,30 @@ test('SkillHub package docs link to files inside the package', async (t) => {
 
   await app.evaluate(`openSkillhubDrawer({slug:'dev-god',namespace:'ake',name:'编程大神.Skill'})`);
   await settle(12);
-  const drawer = app.document.querySelector('#skillhubDrawer');
-  const link = [...drawer.querySelectorAll('.skillhub-md a')].find(a => a.textContent === '实现与契约');
+  const drawer = app.document.querySelector('#skillhubDrawer')!;
+  const link = [...drawer.querySelectorAll<HTMLAnchorElement>('.skillhub-md a')].find(a => a.textContent === '实现与契约')!;
   assert.ok(link, 'the overview renders SKILL.md links');
-  assert.doesNotMatch(link.getAttribute('href'), /\/references\/implementation\.md$/, 'no longer points at the platform root');
+  assert.doesNotMatch(link.getAttribute('href') || '', /\/references\/implementation\.md$/, 'no longer points at the platform root');
   link.click();
   await settle(8);
   assert.equal(app.evaluate('state.skillhubDrawer.tab'), 'files');
   assert.equal(app.evaluate('state.skillhubDrawer.filePath'), 'references/implementation.md');
-  assert.match(drawer.textContent, /实现/);
+  assert.match(drawer.textContent || '', /实现/);
 
   // A link inside a nested doc resolves against that doc's folder.
-  const nested = [...drawer.querySelectorAll('.skillhub-md a')].find(a => a.textContent === '回到调试');
+  const nested = [...drawer.querySelectorAll<HTMLAnchorElement>('.skillhub-md a')].find(a => a.textContent === '回到调试')!;
   nested.click();
   await settle(8);
   assert.equal(app.evaluate('state.skillhubDrawer.filePath'), 'references/debugging.md');
 
   // Missing and out-of-package targets explain themselves instead of navigating.
-  const toasts = [];
+  const toasts: string[] = [];
   app.evaluate(`window.__toast=toast;toast=(m)=>{window.__toasts=(window.__toasts||[]).concat(m)}`);
   app.evaluate(`state.skillhubDrawer.tab='overview';renderSkillhubDrawer()`);
   for (const label of ['缺失', '包外']) {
-    [...drawer.querySelectorAll('.skillhub-md a')].find(a => a.textContent === label).click();
+    [...drawer.querySelectorAll<HTMLAnchorElement>('.skillhub-md a')].find(a => a.textContent === label)?.click();
   }
-  toasts.push(...app.evaluate('window.__toasts||[]'));
+  toasts.push(...(app.evaluate('window.__toasts||[]') as string[]));
   assert.match(toasts[0], /没有 references\/missing\.md/);
   assert.match(toasts[1], /技能包以外/);
   assert.equal(app.evaluate('state.skillhubDrawer.tab'), 'overview');
@@ -88,20 +88,20 @@ test('an installed SkillHub skill has no 保存修改 and keeps its name and des
     state.assetType='skills';state.skillScope='project';state.selectedAsset='dev-god';renderAssets();
   `);
   await settle(4);
-  const form = app.document.querySelector('#assetForm');
-  const head = app.document.querySelector('#assetDetailHead');
+  const form = app.document.querySelector<HTMLFormElement>('#assetForm')!;
+  const head = app.document.querySelector('#assetDetailHead')!;
   assert.ok(form, 'the detail form renders');
   assert.equal(app.document.querySelector('[data-asset-save]'), null, 'no 保存修改 in the header');
-  assert.doesNotMatch(form.textContent, /保存修改/, 'no 保存修改 in the footer');
-  assert.match(head.textContent, /来自 SkillHub · 只读/);
-  assert.equal(form.elements.name.readOnly, true);
-  assert.equal(form.elements.description.readOnly, true);
+  assert.doesNotMatch(form.textContent || '', /保存修改/, 'no 保存修改 in the footer');
+  assert.match(head.textContent || '', /来自 SkillHub · 只读/);
+  assert.equal((form.elements.namedItem('name') as HTMLInputElement).readOnly, true);
+  assert.equal((form.elements.namedItem('description') as HTMLTextAreaElement).readOnly, true);
   assert.ok(head.querySelector('[data-asset-share]'), 'sharing is still available');
   app.evaluate(`window.__toasts=[]; toast=(m)=>{window.__toasts.push(m)}`);
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(2);
   assert.equal(app.router.calls.some(c => c.method === 'PUT' && c.path === '/api/skills'), false, 'saving is blocked');
-  assert.match(app.evaluate(`(window.__toasts||[]).at(-1)||''`), /来自 SkillHub 的技能只读/);
+  assert.match(String(app.evaluate(`(window.__toasts||[]).at(-1)||''`)), /来自 SkillHub 的技能只读/);
 
   // A skill made in this project still saves.
   app.evaluate(`state.data.skills.push({id:'own',name:'自建',projectId:'project-1',files:[]});state.selectedAsset='own';renderAssets()`);

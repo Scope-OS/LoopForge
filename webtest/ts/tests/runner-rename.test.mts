@@ -14,30 +14,30 @@ test('an owner can rename an offline runner and the refreshed card shows the sav
   app.router.get('/api/runners/default', { platformRunner: { name: 'Platform runner', status: 'online' } });
   app.router.post('/api/runners/bind-codes', { code: 'BIND', expiresAt: '2099-01-01T00:00:00Z' });
   app.router.put(endpoint, ({ body }) => {
-    machines[0].name = body.name;
-    return { name: body.name };
+    machines[0].name = (body as { name: string }).name;
+    return { name: machines[0].name };
   });
   await app.evaluate(`state.currentUser={id:1};refreshRunners()`);
 
-  const button = () => app.document.querySelector('[data-runner-rename="mine"]');
+  const button = () => app.document.querySelector<HTMLButtonElement>('[data-runner-rename="mine"]')!;
   assert.equal(app.document.querySelector('[data-runner-rename="shared"]'), null);
   assert.equal(app.document.querySelector('#platformRunnerHost [data-runner-rename]'), null);
   assert.equal(button().disabled, false);
   button().focus();
   button().click();
-  const input = app.document.querySelector('#confirmPromptInput');
-  const save = app.document.querySelector('#confirmOkBtn');
+  const input = app.document.querySelector<HTMLInputElement>('#confirmPromptInput')!;
+  const save = app.document.querySelector<HTMLElement>('#confirmOkBtn')!;
   assert.equal(input.value, 'Laptop');
   input.value = '   ';
   save.click();
   await settle(3);
-  assert.match(app.document.querySelector('#confirmMessage').textContent, /1 到 120/);
+  assert.match(app.document.querySelector('#confirmMessage')!.textContent, /1 到 120/);
   assert.equal(app.router.calls.some(c => c.path === endpoint), false);
 
   input.value = '  构建机 <A>  ';
   save.click();
   await settle(5);
   assert.deepEqual(app.router.calls.find(c => c.method === 'PUT' && c.path === endpoint)?.body, { name: '构建机 <A>' });
-  assert.equal(button().closest('.runner-card-name').querySelector('b').textContent, '构建机 <A>');
+  assert.equal(button().closest('.runner-card-name')!.querySelector('b')!.textContent, '构建机 <A>');
   assert.equal(app.document.activeElement, button());
 });

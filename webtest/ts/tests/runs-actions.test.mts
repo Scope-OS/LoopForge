@@ -5,7 +5,7 @@ import { loadApp } from '../lib/load-app.mjs';
 test('failed script cards show bounded, escaped output next to the exit code', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const card = (node, type) => app.evaluate(`gateResultCardHTML(${JSON.stringify(node)}, ${JSON.stringify(type)})`);
+  const card = (node: Record<string, unknown>, type: string) => app.evaluate<string>(`gateResultCardHTML(${JSON.stringify(node)}, ${JSON.stringify(type)})`);
   const node = {status: 'failed', error: 'Run: exit status 17', output: 'start\n' + '发'.repeat(710) + '\nmissing <currency>'};
   const html = card(node, 'script');
   assert.match(html, /exit status 17/);
@@ -22,7 +22,7 @@ test('failed script cards show bounded, escaped output next to the exit code', a
   assert.doesNotMatch(card(node, 'agent'), /missing/);
   assert.doesNotMatch(card({...node, error: 'artifact contract: missing invoice'}, 'script'), /currency/);
   assert.equal(card({...node, status: 'succeeded'}, 'script'), '');
-  const retry = app.evaluate(`(() => {
+  const retry = app.evaluate<{ error?: string; output?: string; outputTail?: string }>(`(() => {
     state.activeRun = {id:'run-retry', nodes:{step:{attempt:1, status:'failed', error:'exit status 17', output:'old failure', outputTail:'old tail'}}};
     return mergeLiveRun('run-retry', {nodes:{step:{attempt:2, status:'failed', error:'exit status 42'}}}, {}).nodes.step;
   })()`);
@@ -81,7 +81,30 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
     session: { url: 'https://preview.example/new', backendUrl: 'https://new-api.example' }
   });
   app.router.route('HEAD', '/probe', '', 200);
-  const result = structuredClone(app.evaluate(`(() => {
+  const result = structuredClone(app.evaluate<{
+    mergedStatus: string;
+    mergedOutput: string;
+    logsNow: number[];
+    telemetryNow: number[];
+    sorted: string[];
+    progress: { done: number; total: number; pct: number };
+    stages: string[][];
+    timing: { execution: number };
+    timingTitle: string;
+    trigger: Array<{ label: string }>;
+    tokens: string[];
+    outputs: string[];
+    logs: string[];
+    workspace: string;
+    preview: string;
+    statuses: string[];
+    gate: string;
+    compact: Array<{ message: string }>;
+    adapters: boolean[];
+    urls: string[];
+    clean: boolean[];
+    page: [{ runId: string }, string, boolean];
+  }>(`(() => {
     const run={id:'run-x',status:'failed',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:05:00Z',
       workflowId:'flow-1',workflowSnapshot:{id:'flow-1',name:'Flow',preview:{enabled:true,sourcePath:'dist'},
         nodes:[{id:'a',name:'Build'},{id:'b',name:'Review'}],edges:[{source:'a',target:'b'}]},
@@ -182,43 +205,44 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
     host.innerHTML='<div data-run-pane="eval"></div>';
   `);
   await app.evaluate(`loadRunEval('run-x',false)`);
-  assert.match(app.document.querySelector('[data-run-pane="eval"]').textContent, /Solid run/);
+  assert.match(app.document.querySelector('[data-run-pane="eval"]')!.textContent, /Solid run/);
   app.evaluate(`window.afConfirm=async()=>true`);
   await app.evaluate(`applyRunEvalRec(state.activeRun,'rec-1')`);
-  const applyCall = app.router.calls.find(c => c.path.endsWith('/eval/apply'));
-  assert.deepEqual(applyCall.body.recommendationIds, ['rec-1']);
+  const applyCall = app.router.calls.find(c => c.path.endsWith('/eval/apply'))!;
+  assert.deepEqual((applyCall.body as { recommendationIds: string[] }).recommendationIds, ['rec-1']);
   await app.evaluate(`previewArtifact(state.activeRun,'art-1')`);
-  const artifactModal = app.document.querySelector('#artifactModal');
+  const artifactModal = app.document.querySelector<HTMLDialogElement>('#artifactModal')!;
   assert.equal(artifactModal.open, true);
-  assert.match(app.document.querySelector('#artifactPreview').textContent, /Report/);
+  assert.match(app.document.querySelector('#artifactPreview')!.textContent, /Report/);
   Object.defineProperty(app.window, 'isSecureContext', { value: true });
-  const copyArtifact = artifactModal.querySelector('[data-copy-artifact]');
+  const copyArtifact = artifactModal.querySelector<HTMLElement & { onclick: () => Promise<void> }>('[data-copy-artifact]')!;
   await copyArtifact.onclick();
-  assert.match(artifactModal.querySelector('.toast-item-msg').textContent, /产物内容已复制到剪贴板/);
+  assert.match(artifactModal.querySelector('.toast-item-msg')!.textContent, /产物内容已复制到剪贴板/);
   const writeText = app.window.navigator.clipboard.writeText;
-  const execCommand = app.document.execCommand;
-  let fallbackText;
+  const execCommand = (app.document as unknown as { execCommand: (cmd: string) => boolean }).execCommand;
+  let fallbackText: string | undefined;
   app.window.navigator.clipboard.writeText = async () => { throw new Error('Clipboard unavailable'); };
-  app.document.execCommand = command => {
+  (app.document as unknown as { execCommand: (cmd: string) => boolean }).execCommand = command => {
     fallbackText = artifactModal.querySelector('textarea')?.value;
     return command === 'copy';
   };
   copyArtifact.focus();
   try {
     await copyArtifact.onclick();
-    assert.match(fallbackText, /# Report/);
+    assert.match(fallbackText!, /# Report/);
     assert.equal(artifactModal.querySelector('textarea'), null);
     assert.equal(app.document.activeElement, copyArtifact);
   } finally {
     app.window.navigator.clipboard.writeText = writeText;
-    app.document.execCommand = execCommand;
+    (app.document as unknown as { execCommand: (cmd: string) => boolean }).execCommand = execCommand;
   }
-  app.document.querySelector('#artifactPreview [data-mode="source"]')?.click();
-  assert.match(app.document.querySelector('#artifactPreview .artifact-content').textContent, /console\.log/);
-  const downloads = [];
-  const clickAnchor = app.window.HTMLAnchorElement.prototype.click;
-  app.window.HTMLAnchorElement.prototype.click = function () { downloads.push([this.getAttribute('href'), this.download]); };
-  const download = artifactModal.querySelector('[data-download-artifact]');
+  app.document.querySelector<HTMLElement>('#artifactPreview [data-mode="source"]')?.click();
+  assert.match(app.document.querySelector('#artifactPreview .artifact-content')!.textContent, /console\.log/);
+  const downloads: Array<[string | null, string]> = [];
+  const winAnchor = (app.window as unknown as { HTMLAnchorElement: typeof HTMLAnchorElement }).HTMLAnchorElement;
+  const clickAnchor = winAnchor.prototype.click;
+  winAnchor.prototype.click = function (this: HTMLAnchorElement) { downloads.push([this.getAttribute('href'), this.download]); };
+  const download = artifactModal.querySelector<HTMLElement>('[data-download-artifact]')!;
   assert.equal(download.tagName, 'BUTTON');
   download.click();
   assert.deepEqual(downloads.at(-1), ['/api/runs/run-x/artifacts/art-1', 'report.md']);
@@ -229,24 +253,24 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
   await app.evaluate(`previewArtifact(state.activeRun,'art-bin')`);
   assert.equal(artifactModal.open, true);
   assert.equal(artifactCalls(), callsBefore, 'an oversized artifact is not read into the page');
-  assert.match(app.document.querySelector('#artifactPreview').textContent, /不在页面内预览/);
-  assert.match(app.document.querySelector('#artifactPreview').textContent, /超过 5 MiB/);
-  artifactModal.querySelector('[data-download-artifact]').click();
+  assert.match(app.document.querySelector('#artifactPreview')!.textContent, /不在页面内预览/);
+  assert.match(app.document.querySelector('#artifactPreview')!.textContent, /超过 5 MiB/);
+  artifactModal.querySelector<HTMLElement>('[data-download-artifact]')!.click();
   assert.deepEqual(downloads.at(-1), ['/api/runs/run-x/artifacts/art-bin', 'model.bin']);
   artifactModal.close();
   await app.evaluate(`previewArtifact(state.activeRun,'art-image')`);
   assert.equal(artifactCalls(), callsBefore, 'a declared binary artifact is not read into the page');
-  artifactModal.querySelector('[data-download-artifact]').click();
+  artifactModal.querySelector<HTMLElement>('[data-download-artifact]')!.click();
   assert.deepEqual(downloads.at(-1), ['/api/runs/run-x/artifacts/art-image', 'chart.png']);
   artifactModal.close();
   await app.evaluate(`previewArtifact(state.activeRun,'art-zip')`);
-  assert.match(app.document.querySelector('#artifactPreview').textContent, /不在页面内预览/);
-  assert.match(app.document.querySelector('#artifactPreview').textContent, /无法按文本显示/);
-  artifactModal.querySelector('[data-download-artifact]').click();
+  assert.match(app.document.querySelector('#artifactPreview')!.textContent, /不在页面内预览/);
+  assert.match(app.document.querySelector('#artifactPreview')!.textContent, /无法按文本显示/);
+  artifactModal.querySelector<HTMLElement>('[data-download-artifact]')!.click();
   assert.deepEqual(downloads.at(-1), ['/api/runs/run-x/artifacts/art-zip', 'pkg.zip']);
   artifactModal.close();
   await app.evaluate(`previewArtifact(state.activeRun,'art-ndjson')`);
-  assert.match(app.document.querySelector('#artifactPreview .artifact-content').textContent, /"id":1/);
+  assert.match(app.document.querySelector('#artifactPreview .artifact-content')!.textContent, /"id":1/);
   artifactModal.close();
 
   // Interactive HTML prototype deliverable preview + viewport switch + source mode.
@@ -268,28 +292,28 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
   `);
   await app.evaluate(`previewArtifact(state.activeRun,'art-html')`);
   assert.equal(artifactModal.open, true);
-  assert.equal(app.document.querySelector('#artifactPreviewHeading .artifact-preview-icon').textContent, 'HTML');
-  const htmlFrame = artifactModal.querySelector('.req-proto-frame');
+  assert.equal(app.document.querySelector('#artifactPreviewHeading .artifact-preview-icon')!.textContent, 'HTML');
+  const htmlFrame = artifactModal.querySelector('.req-proto-frame')!;
   assert.ok(htmlFrame, 'HTML prototype artifact should render a sandboxed iframe');
   assert.equal(htmlFrame.getAttribute('sandbox'), 'allow-scripts allow-forms');
   assert.equal(htmlFrame.getAttribute('src'), '/api/runs/run-x/artifacts/art-html');
-  artifactModal.querySelector('[data-vp="mobile"]').click();
+  artifactModal.querySelector<HTMLElement>('[data-vp="mobile"]')!.click();
   assert.ok(artifactModal.querySelector('.req-proto-stage.is-mobile'), 'viewport switcher updates stage class');
-  artifactModal.querySelector('[data-mode="source"]').click();
-  assert.match(artifactModal.querySelector('.artifact-content').textContent, /<button>Pay<\/button>/);
+  artifactModal.querySelector<HTMLElement>('[data-mode="source"]')!.click();
+  assert.match(artifactModal.querySelector('.artifact-content')!.textContent, /<button>Pay<\/button>/);
   artifactModal.close();
 
   // Markdown deliverable with embedded ```html prototype auto-enhances into interactive preview.
   await app.evaluate(`previewArtifact(state.activeRun,'art-md-proto')`);
-  const embeddedFrame = artifactModal.querySelector('.md-html-preview-frame');
+  const embeddedFrame = artifactModal.querySelector('.md-html-preview-frame')!;
   assert.ok(embeddedFrame, 'Markdown deliverable HTML code block should render interactive preview iframe');
   assert.equal(embeddedFrame.getAttribute('sandbox'), 'allow-scripts');
-  assert.match(artifactModal.querySelector('.md-code-lang').textContent, /checkout\.html/);
+  assert.match(artifactModal.querySelector('.md-code-lang')!.textContent, /checkout\.html/);
   artifactModal.close();
 
-  app.window.HTMLAnchorElement.prototype.click = clickAnchor;
+  winAnchor.prototype.click = clickAnchor;
   app.evaluate(`toast('Outside artifact preview')`);
-  assert.match(app.document.querySelector('#toastContainer').textContent, /Outside artifact preview/);
+  assert.match(app.document.querySelector('#toastContainer')!.textContent, /Outside artifact preview/);
   app.evaluate(`
     const pane=document.createElement('div');
     pane.innerHTML='<button data-preview-download>Download</button><button data-preview-refresh></button><button data-preview-copy></button><button data-preview-open></button><button data-preview-backend-edit></button>';
@@ -297,11 +321,11 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
       info:{status:'ready'},session:{url:'https://preview.example/x',backendUrl:'https://api.example'}};
     bindPreviewPane(state.activeRun,pane);window.__previewPane=pane;
   `);
-  app.document.querySelector('[data-preview-copy]').click();
-  app.document.querySelector('[data-preview-open]').click();
-  app.document.querySelector('[data-preview-download]').click();
+  app.document.querySelector<HTMLElement>('[data-preview-copy]')!.click();
+  app.document.querySelector<HTMLElement>('[data-preview-open]')!.click();
+  app.document.querySelector<HTMLElement>('[data-preview-download]')!.click();
   await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(app.document.querySelector('[data-preview-download]').disabled, false);
+  assert.equal(app.document.querySelector<HTMLButtonElement>('[data-preview-download]')!.disabled, false);
   app.evaluate(`window.afPrompt=async()=> 'https://new-api.example'`);
   await app.evaluate(`editPreviewBackend(state.activeRun)`);
   assert.equal(app.evaluate(`state.runPreview.backendUrl`), 'https://new-api.example');
@@ -318,14 +342,14 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
   const httpsProbe = await app.evaluate(`resolvePreviewSessionURL('http://127.0.0.1:80/preview/token/')`);
   assert.equal(httpsProbe, 'https://127.0.0.1/preview/token/');
   assert.ok(app.router.calls.length > callsBeforeProbe);
-  assert.equal(app.router.calls.at(-1).url.protocol, 'https:');
+  assert.equal(app.router.calls.at(-1)!.url.protocol, 'https:');
 
-  assert.equal(app.router.calls.at(-1).url.protocol, 'https:');
+  assert.equal(app.router.calls.at(-1)!.url.protocol, 'https:');
 
-  app.router.get('/api/runs/run-x', { ...app.evaluate('structuredClone(state.activeRun)'), status: 'cancelled' });
+  app.router.get('/api/runs/run-x', { ...app.evaluate<Record<string, unknown>>('structuredClone(state.activeRun)'), status: 'cancelled' });
   app.router.post('/api/runs/run-x/cancel', { ok: true });
   await app.evaluate(`runAction('run-x','cancel',{})`);
-  assert.equal(app.router.calls.find(c => c.path.endsWith('/cancel')).method, 'POST');
+  assert.equal(app.router.calls.find(c => c.path.endsWith('/cancel'))!.method, 'POST');
   app.evaluate(`
     state.activeRun={id:'run-live',status:'running',nodes:{},telemetry:[]};
     state.selectedRun='run-live';state.data.runs=[state.activeRun];
@@ -351,7 +375,13 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
       ids:refreshChildRuns(parent)
     };
   `);
-  const child = structuredClone(app.evaluate(`window.__child`));
+  const child = structuredClone(app.evaluate<{
+    focus: { node: { id: string } };
+    graph: { text: string };
+    panel: string;
+    callout: string;
+    ids: string[];
+  }>(`window.__child`));
   assert.equal(child.focus.node.id, 'approve');
   assert.match(child.graph.text, /子 LOOP/);
   assert.match(child.panel, /Child Flow/);
@@ -372,7 +402,7 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
   `);
   assert.equal(app.evaluate(`state.runWorkspace.maximized`), true);
   await app.evaluate(`downloadRunLogs('run-live')`);
-  assert.equal(app.router.calls.find(c => c.path.endsWith('/logs.txt')).method, 'GET');
+  assert.equal(app.router.calls.find(c => c.path.endsWith('/logs.txt'))!.method, 'GET');
   app.evaluate(`
     const evalRun={id:'run-x',status:'failed',workflowId:'flow-1',nodes:{}};
     state.activeRun=evalRun;state.selectedRun='run-x';
@@ -387,7 +417,7 @@ test('run helpers merge streams and format timing, output, logs, telemetry, prev
     bindRunEvalPane(state.activeRun,host);
   }`);
   await submittingEvaluation;
-  assert.equal(app.router.calls.find(c => c.method === 'POST' && c.path === '/api/runs/run-x/eval')?.body.model, 'codex:model-x');
+  assert.equal((app.router.calls.find(c => c.method === 'POST' && c.path === '/api/runs/run-x/eval')?.body as { model?: string } | undefined)?.model, 'codex:model-x');
   app.evaluate(`stopRunEvalStream()`);
   app.evaluate(`
     state.data.runs=[{id:'run-select',status:'succeeded',workflowId:'flow-1',createdAt:'2026-02-01',nodes:{}}];
@@ -412,7 +442,7 @@ test('preview session URL probing skips only the panel\'s own origin', async (t)
   assert.equal(await app.evaluate(`resolvePreviewSessionURL('http://preview.example.com:8090/preview/token/')`),
     'https://preview.example.com:8090/preview/token/');
   assert.ok(app.router.calls.length > before);
-  assert.equal(app.router.calls.at(-1).url.protocol, 'https:');
+  assert.equal(app.router.calls.at(-1)!.url.protocol, 'https:');
   // Another port on this host may serve TLS too: keep probing it as well.
   assert.equal(await app.evaluate(`resolvePreviewSessionURL('http://127.0.0.1:9443/preview/token/')`),
     'https://127.0.0.1:9443/preview/token/');
@@ -436,7 +466,7 @@ test('run activation waits for workspace restoration, deduplicates intent, and f
     const host=document.querySelector('#runDetail');host.dataset.runId='run-1';
     host.innerHTML='<div class="run-detail-header"></div><button data-retry-node>Retry</button>';
   `);
-  const values = await app.evaluate(`Promise.all([
+  const values = await app.evaluate<Array<{ status: string }>>(`Promise.all([
     requestRunActivation('run-1','retry',{nodeId:'node-1',reason:'continue'}),
     requestRunActivation('run-1','retry',{nodeId:'node-1',reason:'continue'})
   ])`);
@@ -444,9 +474,7 @@ test('run activation waits for workspace restoration, deduplicates intent, and f
   assert.equal(values[1].status, 'running');
   assert.equal(activationCalls, 2);
   const posts = app.router.calls.filter(c => c.method === 'POST' && c.path.endsWith('/retry'));
-  assert.equal(posts[0].body.expected.status, 'failed');
-  assert.equal(posts[0].body.expected.attempt, 2);
-  assert.equal(posts[0].body.expected.reworkCount, 1);
+  assert.deepEqual((posts[0].body as { expected: { status: string; attempt: number; reworkCount: number } }).expected, { status: 'failed', attempt: 2, reworkCount: 1 });
   assert.equal(app.document.querySelector('[data-run-activation-status]'), null);
-  assert.equal(app.document.querySelector('[data-retry-node]').disabled, false);
+  assert.equal(app.document.querySelector<HTMLButtonElement>('[data-retry-node]')!.disabled, false);
 });

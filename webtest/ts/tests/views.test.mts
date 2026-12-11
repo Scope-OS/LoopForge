@@ -19,7 +19,7 @@ test('boots with platform-shaped data and renders every routed view', async (t) 
   }
   assert.ok(app.router.calls.some((call) => call.path === '/api/bootstrap'));
   assert.ok(app.document.querySelectorAll('.view').length > 10);
-  assert.equal(app.document.querySelector('#pageTitle').textContent, '定时任务');
+  assert.equal(app.document.querySelector('#pageTitle')?.textContent, '定时任务');
   assert.ok(app.document.querySelector('#knowledgeView'), 'knowledgeView exists');
   assert.ok(app.document.querySelector('[data-view="knowledge"]'), 'knowledge nav entry exists');
   for (const removed of ['metrics', 'businessDomains', 'businessDomainManagement']) {
@@ -49,9 +49,9 @@ test('run status filter buttons switch the active filter', async (t) => {
   app.evaluate(`switchView('runs')`);
   await settle(2);
   for (const filter of ['failed', 'succeeded', 'all']) {
-    app.document.querySelector(`#runFilters [data-run-filter="${filter}"]`).click();
+    app.document.querySelector<HTMLElement>(`#runFilters [data-run-filter="${filter}"]`)?.click();
     await settle(2);
     assert.equal(app.evaluate('state.runFilter'), filter);
-    assert.ok(app.document.querySelector(`#runFilters [data-run-filter="${filter}"]`).classList.contains('active'), filter);
+    assert.ok(app.document.querySelector(`#runFilters [data-run-filter="${filter}"]`)?.classList.contains('active'), filter);
   }
 });

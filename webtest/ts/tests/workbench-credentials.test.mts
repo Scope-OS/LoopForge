@@ -17,7 +17,7 @@ test('the version notice waits for the background check only for administrators'
     : { version: 'v0.4.5', url: 'https://github.com/Tencent/LoopForge/releases/tag/v0.4.5' });
   app.evaluate(`state.currentUser={id:1,loginName:'member'};renderUserProfilePopover()`);
   assert.equal(checks, 0);
-  const notice = () => app.document.querySelector('[data-platform-release]');
+  const notice = () => app.document.querySelector<HTMLElement>('[data-platform-release]')!;
   assert.equal(notice().hidden, true);
   app.evaluate(`state.currentUser.isPlatformAdmin=true;renderUserProfilePopover();renderUserProfilePopover()`);
   assert.equal(notice().hidden, true);
@@ -39,42 +39,42 @@ test('personal settings lists a managed Git credential even without personal Git
     renderPersonalSettings();
   `);
   await settle(4);
-  const group = app.document.querySelector('[data-credential-group="platform"]');
-  assert.match(group.querySelector('[data-credential-git-rows]').textContent, /内部托管凭据/);
-  assert.equal(group.querySelector('[data-credential-git-id="managed"]').textContent.trim(), '查看');
-  assert.equal(group.querySelector('.credential-group-note').hidden, false);
+  const group = app.document.querySelector('[data-credential-group="platform"]')!;
+  assert.match(group.querySelector('[data-credential-git-rows]')?.textContent || '', /内部托管凭据/);
+  assert.equal(group.querySelector('[data-credential-git-id="managed"]')?.textContent?.trim(), '查看');
+  assert.equal(group.querySelector<HTMLElement>('.credential-group-note')?.hidden, false);
 });
 
 test('personal settings summarizes saved credentials instead of a completion ratio', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const render = async (flags) => {
+  const render = async (flags: Record<string, boolean>) => {
     app.evaluate(`
       state.currentUser={...state.data.users[0],id:1,isGuest:false,gitHubCredentialConfigured:false,gitHttpCredentialsConfigured:false,gitSshKeyConfigured:false,codeBuddyApiKeyConfigured:false,...${JSON.stringify(flags)}};
       state.data.users[0]=state.currentUser;
       renderPersonalSettings();
     `);
     await settle(4);
-    return app.document.querySelector('.credential-task-preparation');
+    return app.document.querySelector('.credential-task-preparation')!;
   };
   let summary = await render({});
-  assert.equal(summary.querySelector('[data-credential-configured-count]').textContent, '尚未保存个人凭据');
-  assert.match(summary.textContent, /无需配齐全部凭据/);
-  assert.match(summary.textContent, /私有仓库或需要推送代码时/);
-  assert.doesNotMatch(summary.textContent, /\d+\s*\/\s*\d+/);
+  assert.equal(summary.querySelector('[data-credential-configured-count]')?.textContent, '尚未保存个人凭据');
+  assert.match(summary.textContent || '', /无需配齐全部凭据/);
+  assert.match(summary.textContent || '', /私有仓库或需要推送代码时/);
+  assert.doesNotMatch(summary.textContent || '', /\d+\s*\/\s*\d+/);
 
   summary = await render({ gitHubCredentialConfigured: true, gitHttpCredentialsConfigured: true });
-  assert.equal(summary.querySelector('[data-credential-configured-count]').textContent, '已保存 1 类个人凭据');
+  assert.equal(summary.querySelector('[data-credential-configured-count]')?.textContent, '已保存 1 类个人凭据');
 
   summary = await render({ gitHubCredentialConfigured: true, gitHttpCredentialsConfigured: true, gitSshKeyConfigured: true, codeBuddyApiKeyConfigured: true });
-  assert.equal(summary.querySelector('[data-credential-configured-count]').textContent, '已保存 3 类个人凭据');
+  assert.equal(summary.querySelector('[data-credential-configured-count]')?.textContent, '已保存 3 类个人凭据');
 });
 
 test('personal settings counts Git HTTPS tokens for other hosts separately from the GitHub token', async (t) => {
   const app = await loadApp();
   t.after(app.close);
   const github = {id:'gh',name:'GitHub',host:'github.com',platform:'github'};
-  let credentials = [github, {id:'gl',name:'GitLab',host:'gitlab.example.test',platform:'gitlab'}];
+  let credentials: Array<{ id: string; name: string; host: string; platform: string; managed?: boolean }> = [github, {id:'gl',name:'GitLab',host:'gitlab.example.test',platform:'gitlab'}];
   app.router.get('/api/users/1/git-http-credentials', () => credentials);
   const render = async () => {
     app.evaluate(`
@@ -83,7 +83,7 @@ test('personal settings counts Git HTTPS tokens for other hosts separately from 
       renderPersonalSettings();
     `);
     await settle(4);
-    return app.document.querySelector('[data-credential-configured-count]').textContent;
+    return app.document.querySelector('[data-credential-configured-count]')?.textContent;
   };
   assert.equal(await render(), '已保存 2 类个人凭据');
 
@@ -99,11 +99,11 @@ test('managed Git credentials alone do not count as personal credentials', async
   t.after(app.close);
   const managed = {id:'managed',name:'内部托管凭据',host:'git.example.test',platform:'gitlab',managed:true};
   const github = {id:'gh',name:'GitHub',host:'github.com',platform:'github'};
-  let credentials = [managed];
+  let credentials: Array<Record<string, unknown>> = [managed];
   app.router.get('/api/users/1/git-http-credentials', () => credentials);
   app.router.delete('/api/users/1/git-http-credentials/gh', () => (credentials = [managed]));
-  const count = () => app.document.querySelector('[data-credential-configured-count]').textContent;
-  const render = async (flags) => {
+  const count = () => app.document.querySelector('[data-credential-configured-count]')?.textContent;
+  const render = async (flags: Record<string, boolean>) => {
     app.evaluate(`
       state.currentUser={...state.data.users[0],id:1,isGuest:false,gitHttpCredentialsConfigured:true,...${JSON.stringify(flags)}};
       state.data.users[0]=state.currentUser;
@@ -131,9 +131,9 @@ test('English personal settings summary says not every credential is required', 
     renderPersonalSettings();
   `);
   await settle(4);
-  const summary = app.document.querySelector('.credential-task-preparation');
-  assert.equal(summary.querySelector('[data-credential-configured-count]').textContent, '1 personal credential type saved');
-  assert.match(summary.textContent, /do not have to set up every credential/);
+  const summary = app.document.querySelector('.credential-task-preparation')!;
+  assert.equal(summary.querySelector('[data-credential-configured-count]')?.textContent, '1 personal credential type saved');
+  assert.match(summary.textContent || '', /do not have to set up every credential/);
 });
 
 test('credential wizard selects a provider, validates input, saves, and finishes', async (t) => {
@@ -146,23 +146,23 @@ test('credential wizard selects a provider, validates input, saves, and finishes
   });
   await app.evaluate(`renderPersonalSettings()`);
   app.evaluate(`openCredentialWizard()`);
-  const wizard = () => app.document.querySelector('#credentialWizard');
-  wizard().querySelector('[data-wizard-kind="codeBuddyApiKey"]').click();
-  wizard().querySelector('[data-wizard-next]').click();
+  const wizard = () => app.document.querySelector('#credentialWizard')!;
+  wizard().querySelector<HTMLElement>('[data-wizard-kind="codeBuddyApiKey"]')?.click();
+  wizard().querySelector<HTMLElement>('[data-wizard-next]')?.click();
   await settle(3);
-  const secret = wizard().querySelector('input[name="secret"]');
+  const secret = wizard().querySelector<HTMLInputElement>('input[name="secret"]')!;
   secret.value = 'placeholder-codebuddy-key';
   secret.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.equal(wizard().querySelector('[data-wizard-next]').disabled, true);
-  const site = wizard().querySelector('select[name="extra"]');
+  assert.equal(wizard().querySelector<HTMLButtonElement>('[data-wizard-next]')?.disabled, true);
+  const site = wizard().querySelector<HTMLSelectElement>('select[name="extra"]')!;
   site.value = ''; // An explicit selection of International still saves the legacy empty value.
   site.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  wizard().querySelector('[data-wizard-next]').click();
+  wizard().querySelector<HTMLElement>('[data-wizard-next]')?.click();
   await settle(3);
-  wizard().querySelector('[data-wizard-next]').click();
+  wizard().querySelector<HTMLElement>('[data-wizard-next]')?.click();
   await settle(6);
-  assert.match(wizard().textContent, /已保存/);
-  wizard().querySelector('[data-wizard-done]').click();
+  assert.match(wizard().textContent || '', /已保存/);
+  wizard().querySelector<HTMLElement>('[data-wizard-done]')?.click();
   assert.ok(app.router.calls.some((call) => call.path === '/api/users/1/credentials'));
 });
 
@@ -171,19 +171,19 @@ test('English executor setup localizes each provider form and key guide', async 
   t.after(app.close);
   const translate = await readFile(path.join(WEB_ROOT, 'i18n.js'), 'utf8');
   app.evaluate(`state.currentUser={id:1,isGuest:false};state.data.users[0]=state.currentUser;renderPersonalSettings()`);
-  const providers = app.evaluate("CREDENTIAL_KINDS.filter(kind => kind.group === 'model').map(({key,name}) => ({key,name}))");
+  const providers = app.evaluate("CREDENTIAL_KINDS.filter(kind => kind.group === 'model').map(({key,name}) => ({key,name}))") as Array<{ key: string; name: string }>;
   for (const { key, name } of providers) {
     app.evaluate(`openCredentialWizard(${JSON.stringify(key)})`);
     app.evaluate(translate);
-    const dialog = app.document.querySelector('#credentialWizard [role="dialog"]');
+    const dialog = app.document.querySelector('#credentialWizard [role="dialog"]')!;
     assert.equal(dialog.getAttribute('aria-label'), `Add ${name}`);
-    assert.equal(dialog.querySelector('h3').textContent, `Add ${name}`);
-    assert.equal(dialog.querySelector('[data-wizard-next]').textContent, 'Save executor');
-    assert.equal(dialog.querySelector('summary').textContent, 'How to get an API Key');
-    const copy = [dialog.textContent, ...Array.from(dialog.querySelectorAll('[placeholder]'), el => el.placeholder)];
+    assert.equal(dialog.querySelector('h3')?.textContent, `Add ${name}`);
+    assert.equal(dialog.querySelector('[data-wizard-next]')?.textContent, 'Save executor');
+    assert.equal(dialog.querySelector('summary')?.textContent, 'How to get an API Key');
+    const copy = [dialog.textContent || '', ...Array.from(dialog.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[placeholder]'), el => el.placeholder)];
     assert.doesNotMatch(copy.join('\n'), /\p{Script=Han}/u, name);
     if (key === 'codeBuddyApiKey') {
-      assert.match(dialog.querySelector('.credential-guide').textContent, /enter the service URL provided by your organization/);
+      assert.match(dialog.querySelector('.credential-guide')?.textContent || '', /enter the service URL provided by your organization/);
     }
   }
 });
@@ -194,18 +194,18 @@ test('Antigravity shows the Base URL guidance for the selected protocol in setup
   app.evaluate("state.currentUser={id:1,isGuest:false};state.data.users[0]=state.currentUser;renderPersonalSettings();openCredentialWizard('agentCli.agy')");
   const gemini = 'https://generativelanguage.googleapis.com';
   const gateway = 'https://gateway.example.com/v1';
-  const enter = (field, value) => {
+  const enter = (field: HTMLInputElement | HTMLSelectElement, value: string) => {
     field.value = value;
     field.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   };
-  const baseURL = (form, placeholder, note) => {
-    const input = form.querySelector('input[name="extra"]');
+  const baseURL = (form: Element, placeholder: string, note: RegExp) => {
+    const input = form.querySelector<HTMLInputElement>('input[name="extra"]')!;
     assert.equal(input.placeholder, placeholder);
-    assert.match(input.closest('label').querySelector('em').textContent, note);
+    assert.match(input.closest('label')?.querySelector('em')?.textContent || '', note);
     return input;
   };
-  const wizard = app.document.querySelector('#credentialWizard');
-  const wizardProtocol = wizard.querySelector('select[name="protocol"]');
+  const wizard = app.document.querySelector('#credentialWizard')!;
+  const wizardProtocol = wizard.querySelector<HTMLSelectElement>('select[name="protocol"]')!;
   assert.equal(wizardProtocol.value, 'gemini');
   baseURL(wizard, gemini, /留空直连官方服务.*\/v1beta/);
   enter(wizardProtocol, 'chat');
@@ -215,13 +215,13 @@ test('Antigravity shows the Base URL guidance for the selected protocol in setup
   assert.equal(baseURL(wizard, gemini, /留空直连官方服务/).value, 'https://proxy.example.test/gemini');
 
   app.evaluate("closeCredentialWizard(true);state.currentUser.agentCliCredentials={agy:{apiKeyConfigured:true,protocol:'chat',baseUrl:'https://proxy.example.test/v1'}};renderPersonalSettings()");
-  const row = app.document.querySelector('[data-credential-row="agentCli.agy"]');
-  row.querySelector('.credential-row-main').click();
-  const editProtocol = row.querySelector('select[name="protocol"]');
+  const row = app.document.querySelector('[data-credential-row="agentCli.agy"]')!;
+  row.querySelector<HTMLElement>('.credential-row-main')?.click();
+  const editProtocol = row.querySelector<HTMLSelectElement>('select[name="protocol"]')!;
   baseURL(row, gateway, /OpenAI 兼容网关必填/);
   enter(editProtocol, 'gemini');
   assert.equal(baseURL(row, gemini, /留空直连官方服务/).value, 'https://proxy.example.test/v1');
-  row.querySelector('[data-credential-act="cancel"]').click();
+  row.querySelector<HTMLElement>('[data-credential-act="cancel"]')?.click();
   assert.equal(editProtocol.value, 'chat');
   baseURL(row, gateway, /OpenAI 兼容网关必填/);
 });
@@ -233,21 +233,21 @@ test('Claude Code credentials show and save the chosen auth method on setup and 
   const url = 'https://gateway.example/anthropic';
   const credentials = '/api/users/1/credentials';
   app.router.put(credentials, ({ body }) => ({
-    id: 1, claudeCodeApiKeyConfigured: true, claudeCodeBaseUrl: url, claudeCodeAuthMode: body.claudeCodeAuthMode,
+    id: 1, claudeCodeApiKeyConfigured: true, claudeCodeBaseUrl: url, claudeCodeAuthMode: (body as { claudeCodeAuthMode?: string }).claudeCodeAuthMode,
   }));
   const probe = '/api/users/1/cli-models/probe';
   app.router.post(probe, { connected: true });
-  const wizard = app.document.querySelector('#credentialWizard');
-  const hint = wizard.querySelector('[data-credential-hint="secret"]');
-  const mode = wizard.querySelector('select[name="authMode"]');
+  const wizard = app.document.querySelector('#credentialWizard')!;
+  const hint = wizard.querySelector('[data-credential-hint="secret"]')!;
+  const mode = wizard.querySelector<HTMLSelectElement>('select[name="authMode"]')!;
   assert.equal(mode.value, 'api-key');
   assert.deepEqual(Array.from(mode.options, (option) => option.textContent), [
     'API Key (x-api-key)', 'Bearer Token (Authorization: Bearer)',
   ]);
-  const secret = wizard.querySelector('input[name="secret"]');
-  const endpoint = wizard.querySelector('input[name="extra"]');
-  const save = wizard.querySelector('[data-wizard-next]');
-  const enter = (field, value) => {
+  const secret = wizard.querySelector<HTMLInputElement>('input[name="secret"]')!;
+  const endpoint = wizard.querySelector<HTMLInputElement>('input[name="extra"]')!;
+  const save = wizard.querySelector<HTMLButtonElement>('[data-wizard-next]')!;
+  const enter = (field: HTMLInputElement | HTMLSelectElement, value: string) => {
     field.value = value;
     field.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   };
@@ -262,23 +262,23 @@ test('Claude Code credentials show and save the chosen auth method on setup and 
   await settle(6);
   const saves = () => app.router.calls.filter((call) => call.method === 'PUT' && call.path === credentials);
   assert.deepEqual(saves()[0]?.body, { claudeCodeApiKey: 'fixture-gateway-token', claudeCodeAuthMode: 'bearer', claudeCodeBaseUrl: url });
-  const row = () => app.document.querySelector('[data-credential-row="claudeCodeApiKey"]');
-  const summary = () => row().querySelector('.credential-row-who small').textContent;
+  const row = () => app.document.querySelector('[data-credential-row="claudeCodeApiKey"]')!;
+  const summary = () => row().querySelector('.credential-row-who small')?.textContent || '';
   assert.match(summary(), /^Bearer Token/);
-  row().querySelector('.credential-row-main').click();
-  const editorMode = row().querySelector('select[name="authMode"]');
-  const editSave = row().querySelector('[data-credential-act="save"]');
+  row().querySelector<HTMLElement>('.credential-row-main')?.click();
+  const editorMode = row().querySelector<HTMLSelectElement>('select[name="authMode"]')!;
+  const editSave = row().querySelector<HTMLButtonElement>('[data-credential-act="save"]')!;
   assert.equal(editorMode.value, 'bearer');
   assert.equal(editSave.disabled, true);
   enter(editorMode, 'api-key');
   assert.equal(editSave.disabled, false);
-  row().querySelector('[data-catalog-act="connection"]').click();
+  row().querySelector<HTMLElement>('[data-catalog-act="connection"]')?.click();
   await settle(4);
-  assert.equal(app.router.calls.find((call) => call.path === probe)?.body.claudeCodeAuthMode, 'api-key');
-  row().querySelector('[data-credential-act="cancel"]').click();
+  assert.equal((app.router.calls.find((call) => call.path === probe)?.body as { claudeCodeAuthMode?: string } | undefined)?.claudeCodeAuthMode, 'api-key');
+  row().querySelector<HTMLElement>('[data-credential-act="cancel"]')?.click();
   assert.equal(editorMode.value, 'bearer');
   assert.equal(editSave.disabled, true);
-  row().querySelector('.credential-row-main').click();
+  row().querySelector<HTMLElement>('.credential-row-main')?.click();
   enter(editorMode, 'api-key');
   editSave.click();
   await settle(6);
@@ -292,24 +292,24 @@ test('credential wizard focuses the first field on its own but never pulls focus
   app.evaluate(`state.data.users[0].id=1;state.currentUser={...state.data.users[0],id:1,isGuest:false};state.data.users[0]=state.currentUser`);
   await app.evaluate(`renderPersonalSettings()`);
   app.evaluate(`openCredentialWizard()`);
-  const wizard = app.document.querySelector('#credentialWizard');
-  const pane = () => wizard.querySelector('.credential-pane:not(.is-leaving)');
+  const wizard = app.document.querySelector('#credentialWizard')!;
+  const pane = () => wizard.querySelector('.credential-pane:not(.is-leaving)')!;
   const afterFocusTimers = () => new Promise((resolve) => setTimeout(resolve, 300));
-  wizard.querySelector('[data-wizard-kind="codexApiKey"]').click();
-  wizard.querySelector('[data-wizard-next]').click();
+  wizard.querySelector<HTMLElement>('[data-wizard-kind="codexApiKey"]')?.click();
+  wizard.querySelector<HTMLElement>('[data-wizard-next]')?.click();
   await afterFocusTimers();
   assert.equal(app.document.activeElement, pane().querySelector('input[name="secret"]'));
 
-  wizard.querySelector('[data-wizard-back]').click();
-  wizard.querySelector('[data-wizard-next]').click();
-  const baseURL = pane().querySelector('input[name="extra"]');
+  wizard.querySelector<HTMLElement>('[data-wizard-back]')?.click();
+  wizard.querySelector<HTMLElement>('[data-wizard-next]')?.click();
+  const baseURL = pane().querySelector<HTMLInputElement>('input[name="extra"]')!;
   baseURL.focus();
   await afterFocusTimers();
   assert.equal(app.document.activeElement, baseURL);
   baseURL.value = 'not-a-url';
   baseURL.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  assert.match(pane().querySelector('[data-credential-hint="extra"]').textContent, /http:\/\//);
-  assert.equal(pane().querySelector('input[name="secret"]').value, '');
+  assert.match(pane().querySelector('[data-credential-hint="extra"]')?.textContent || '', /http:\/\//);
+  assert.equal(pane().querySelector<HTMLInputElement>('input[name="secret"]')?.value, '');
 });
 
 test('CodeBuddy wizard supports a custom Base URL alongside its network environment', async (t) => {
@@ -320,15 +320,15 @@ test('CodeBuddy wizard supports a custom Base URL alongside its network environm
   app.router.put('/api/users/1/credentials', { id: 1, username: 'tester', codeBuddyApiKeyConfigured: true, codeBuddyInternetEnvironment: 'internal', codeBuddyBaseUrl: baseUrl });
   await app.evaluate(`renderPersonalSettings()`);
   app.evaluate(`openCredentialWizard('codeBuddyApiKey')`);
-  const pane = () => app.document.querySelector('#credentialWizard .credential-pane:not(.is-leaving)');
-  const select = pane().querySelector('select[name="extra"]');
+  const pane = () => app.document.querySelector('#credentialWizard .credential-pane:not(.is-leaving)')!;
+  const select = pane().querySelector<HTMLSelectElement>('select[name="extra"]')!;
   assert.ok(select, 'network environment is a list, not free text');
   assert.equal(pane().querySelector('input[name="extra"]'), null);
   assert.deepEqual([...select.options].slice(1).map((option) => option.value), ['', 'internal', 'ioa', 'cloudhosted', 'selfhosted']);
   assert.equal(select.selectedIndex, 0);
-  const guideLink = () => pane().querySelector('[data-environment-link]');
+  const guideLink = () => pane().querySelector<HTMLElement>('[data-environment-link]')!;
   const hintLink = () => pane().querySelector('[data-credential-key-link]');
-  const endpoint = pane().querySelector('input[name="baseUrl"]');
+  const endpoint = pane().querySelector<HTMLInputElement>('input[name="baseUrl"]')!;
   assert.equal(guideLink().getAttribute('href'), null);
   assert.equal(guideLink().hidden, true);
   for (const environment of ['cloudhosted', 'selfhosted']) {
@@ -345,16 +345,16 @@ test('CodeBuddy wizard supports a custom Base URL alongside its network environm
   assert.equal(endpoint.required, false);
   assert.equal(endpoint.value, '');
   assert.equal(guideLink().getAttribute('href'), 'https://copilot.tencent.com/profile/');
-  assert.match(guideLink().textContent, /国内站/);
-  assert.equal(hintLink().getAttribute('href'), 'https://copilot.tencent.com/profile/');
+  assert.match(guideLink().textContent || '', /国内站/);
+  assert.equal(hintLink()?.getAttribute('href'), 'https://copilot.tencent.com/profile/');
 
-  const secret = pane().querySelector('input[name="secret"]');
+  const secret = pane().querySelector<HTMLInputElement>('input[name="secret"]')!;
   secret.value = 'sk-third-party';
   secret.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  const hint = pane().querySelector('[data-credential-hint="secret"]');
+  const hint = pane().querySelector('[data-credential-hint="secret"]')!;
   assert.equal(hint.className, 'is-warn');
-  assert.match(hint.textContent, /第三方/);
-  const next = app.document.querySelector('#credentialWizard [data-wizard-next]');
+  assert.match(hint.textContent || '', /第三方/);
+  const next = app.document.querySelector<HTMLButtonElement>('#credentialWizard [data-wizard-next]')!;
   assert.equal(next.disabled, false, 'the warning never blocks saving');
   assert.equal(endpoint.value, '');
   endpoint.value = 'ftp://gateway.example';
@@ -363,11 +363,11 @@ test('CodeBuddy wizard supports a custom Base URL alongside its network environm
   endpoint.value = baseUrl;
   endpoint.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   assert.equal(next.disabled, false);
-  assert.equal(pane().querySelector('[data-credential-hint="secret"]').className, 'is-ok');
+  assert.equal(pane().querySelector('[data-credential-hint="secret"]')?.className, 'is-ok');
   next.click();
   await settle(6);
   assert.equal(app.document.querySelector('#credentialWizard'), null);
-  const saved = app.router.calls.find((call) => call.path === '/api/users/1/credentials');
+  const saved = app.router.calls.find((call) => call.path === '/api/users/1/credentials')!;
   assert.deepEqual(saved.body, { codeBuddyApiKey: 'sk-third-party', codeBuddyInternetEnvironment: 'internal', codeBuddyBaseUrl: baseUrl });
 });
 
@@ -376,33 +376,36 @@ test('new CodeBuddy credential can test the selected site and retry in place', a
   t.after(app.close);
   app.evaluate(`state.data.users[0].id=1;state.currentUser={...state.data.users[0],id:1,isGuest:false};state.data.users[0]=state.currentUser`);
   const endpoint = '/api/users/1/cli-models/probe';
-  app.router.post(endpoint, ({ body }) => body.environment === 'internal'
+  app.router.post(endpoint, ({ body }) => (body as { environment?: string }).environment === 'internal'
     ? { code: 'credential_rejected', error: '国内站拒绝 Key（HTTP 401）' } : { connected: true });
   app.router.put('/api/users/1/credentials', { id: 1, codeBuddyApiKeyConfigured: true, codeBuddyInternetEnvironment: 'ioa' });
   await app.evaluate('renderPersonalSettings();openCredentialWizard("codeBuddyApiKey")');
-  const pane = () => app.document.querySelector('#credentialWizard .credential-pane:not(.is-leaving)');
-  const edit = (selector, value) => {
-    const field = pane().querySelector(selector);
+  const pane = () => app.document.querySelector('#credentialWizard .credential-pane:not(.is-leaving)')!;
+  const edit = (selector: string, value: string) => {
+    const field = pane().querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
     field.value = value;
     field.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   };
-  const testConnection = () => pane().querySelector('[data-wizard-test]');
+  const testConnection = () => pane().querySelector<HTMLButtonElement>('[data-wizard-test]')!;
   edit('input[name="secret"]', 'ck_fixture');
   assert.equal(testConnection().disabled, true);
   edit('select[name="extra"]', 'internal');
   testConnection().click();
   await settle(6);
-  assert.match(pane().querySelector('[data-wizard-test-result]').textContent, /国内站.*401/);
-  assert.match(testConnection().textContent, /重试/);
-  pane().querySelector('[data-wizard-source]').click();
-  assert.equal(app.document.activeElement.name, 'extra');
+  assert.match(pane().querySelector('[data-wizard-test-result]')?.textContent || '', /国内站.*401/);
+  assert.match(testConnection().textContent || '', /重试/);
+  pane().querySelector<HTMLElement>('[data-wizard-source]')?.click();
+  assert.equal((app.document.activeElement as HTMLInputElement | null)?.name, 'extra');
   edit('select[name="extra"]', 'ioa');
   testConnection().click();
   await settle(6);
-  assert.match(pane().querySelector('[data-wizard-test-result]').textContent, /连接成功/);
-  app.document.querySelector('#credentialWizard [data-wizard-next]').click();
+  assert.match(pane().querySelector('[data-wizard-test-result]')?.textContent || '', /连接成功/);
+  app.document.querySelector<HTMLElement>('#credentialWizard [data-wizard-next]')?.click();
   await settle(6);
-  assert.deepEqual(app.router.calls.filter((entry) => entry.path === endpoint).map((entry) => [entry.body.environment, entry.body.connectOnly]), [['internal', true], ['ioa', true]]);
+  assert.deepEqual(app.router.calls.filter((entry) => entry.path === endpoint).map((entry) => {
+    const b = entry.body as { environment?: string; connectOnly?: boolean };
+    return [b.environment, b.connectOnly];
+  }), [['internal', true], ['ioa', true]]);
 });
 
 test('CodeBuddy inline editor changes only the network environment and keeps the key link in step', async (t) => {
@@ -415,20 +418,20 @@ test('CodeBuddy inline editor changes only the network environment and keeps the
   `);
   app.router.put('/api/users/1/credentials', { id: 1, username: 'tester', codeBuddyApiKeyConfigured: true });
   await app.evaluate(`renderPersonalSettings()`);
-  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]');
-  assert.match(row.querySelector('.credential-row-who small').textContent, /网络环境iOA/);
-  row.querySelector('.credential-row-main').click();
-  const select = row.querySelector('select[name="extra"]');
-  const save = row.querySelector('[data-credential-act="save"]');
+  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]')!;
+  assert.match(row.querySelector('.credential-row-who small')?.textContent || '', /网络环境iOA/);
+  row.querySelector<HTMLElement>('.credential-row-main')?.click();
+  const select = row.querySelector<HTMLSelectElement>('select[name="extra"]')!;
+  const save = row.querySelector<HTMLButtonElement>('[data-credential-act="save"]')!;
   assert.equal(select.value, 'ioa');
   assert.equal(save.disabled, true);
   select.value = '';
   select.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   assert.equal(save.disabled, false);
-  assert.equal(row.querySelector('[data-credential-key-link]').getAttribute('href'), 'https://www.codebuddy.ai/profile/keys');
+  assert.equal(row.querySelector('[data-credential-key-link]')?.getAttribute('href'), 'https://www.codebuddy.ai/profile/keys');
   save.click();
   await settle(6);
-  const saved = app.router.calls.find((call) => call.path === '/api/users/1/credentials');
+  const saved = app.router.calls.find((call) => call.path === '/api/users/1/credentials')!;
   assert.deepEqual(saved.body, { codeBuddyApiKey: '', codeBuddyInternetEnvironment: '' });
 });
 
@@ -438,7 +441,7 @@ test('CodeBuddy catalog identifies the enterprise source and switching to an off
   const baseUrl = 'https://enterprise.example.test';
   const credentials = '/api/users/1/credentials';
   const probe = '/api/users/1/cli-models/probe';
-  app.router.post(probe, ({ body }) => body.connectOnly ? { connected: true } : {
+  app.router.post(probe, ({ body }) => (body as { connectOnly?: boolean }).connectOnly ? { connected: true } : {
     models: [{ id: 'tenant-model', name: 'Tenant model' }], source: 'enterprise',
   });
   app.router.put(credentials, { id: 1, codeBuddyApiKeyConfigured: true, codeBuddyInternetEnvironment: 'ioa' });
@@ -447,24 +450,24 @@ test('CodeBuddy catalog identifies the enterprise source and switching to an off
     state.data.users[0]=state.currentUser;
     renderPersonalSettings();
   `);
-  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]');
-  row.querySelector('.credential-row-main').click();
-  const select = row.querySelector('select[name="extra"]');
-  const endpoint = row.querySelector('[name="baseUrl"]');
+  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]')!;
+  row.querySelector<HTMLElement>('.credential-row-main')?.click();
+  const select = row.querySelector<HTMLSelectElement>('select[name="extra"]')!;
+  const endpoint = row.querySelector<HTMLInputElement>('[name="baseUrl"]')!;
   assert.equal(endpoint.value, baseUrl);
-  assert.match(row.querySelector('[data-catalog-empty-detail]').textContent, /企业服务发布的模型/);
-  row.querySelector('[data-catalog-act="probe"]').click();
+  assert.match(row.querySelector('[data-catalog-empty-detail]')?.textContent || '', /企业服务发布的模型/);
+  row.querySelector<HTMLElement>('[data-catalog-act="probe"]')?.click();
   await settle(6);
-  assert.match(row.querySelector('[data-catalog-probe]').textContent, /来自企业服务/);
+  assert.match(row.querySelector('[data-catalog-probe]')?.textContent || '', /来自企业服务/);
   select.value = 'ioa';
   select.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   assert.equal(endpoint.value, '');
-  row.querySelector('[data-catalog-act="connection"]').click();
+  row.querySelector<HTMLElement>('[data-catalog-act="connection"]')?.click();
   await settle(6);
-  assert.deepEqual(app.router.calls.findLast((call) => call.path === probe)?.body, {
+  assert.deepEqual(app.router.calls.filter((call) => call.path === probe).at(-1)?.body, {
     engine: 'codebuddy', apiKey: '', environment: 'ioa', baseUrl: '', connectOnly: true,
   });
-  row.querySelector('[data-credential-act="save"]').click();
+  row.querySelector<HTMLElement>('[data-credential-act="save"]')?.click();
   await settle(6);
   assert.deepEqual(app.router.calls.find((call) => call.path === credentials)?.body, {
     codeBuddyApiKey: '', codeBuddyInternetEnvironment: 'ioa', codeBuddyBaseUrl: '',
@@ -483,51 +486,51 @@ test('CodeBuddy enterprise catalog outage points to manual model entry', async (
     state.data.users[0]=state.currentUser;
     renderPersonalSettings();
   `);
-  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]');
-  row.querySelector('.credential-row-main').click();
-  assert.match(row.querySelector('[data-credential-env-hint]').textContent, /platform server runs the connection test/);
-  row.querySelector('[data-catalog-act="probe"]').click();
+  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]')!;
+  row.querySelector<HTMLElement>('.credential-row-main')?.click();
+  assert.match(row.querySelector('[data-credential-env-hint]')?.textContent || '', /platform server runs the connection test/);
+  row.querySelector<HTMLElement>('[data-catalog-act="probe"]')?.click();
   await settle(6);
-  assert.match(row.querySelector('[data-catalog-probe]').textContent, /Use Add model to enter a model ID/);
-  row.querySelector('[data-catalog-act="add"]').click();
-  assert.equal(app.document.activeElement.dataset.catalogField, 'id');
+  assert.match(row.querySelector('[data-catalog-probe]')?.textContent || '', /Use Add model to enter a model ID/);
+  row.querySelector<HTMLElement>('[data-catalog-act="add"]')?.click();
+  assert.equal((app.document.activeElement as HTMLElement | null)?.dataset.catalogField, 'id');
 });
 
 test('English CodeBuddy setup translates server-side credential errors', async (t) => {
   const app = await loadApp({ lang: 'en' });
   t.after(app.close);
   const translate = await readFile(path.join(WEB_ROOT, 'i18n.js'), 'utf8');
-  let response;
+  let response: unknown;
   app.router.post('/api/users/1/cli-models/probe', () => response);
   app.evaluate(`
     state.currentUser={...state.data.users[0],id:1,isGuest:false,codeBuddyApiKeyConfigured:true,codeBuddyInternetEnvironment:'selfhosted',codeBuddyBaseUrl:'https://enterprise.example.test'};
     state.data.users[0]=state.currentUser;
     renderPersonalSettings();
   `);
-  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]');
-  row.querySelector('.credential-row-main').click();
+  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]')!;
+  row.querySelector<HTMLElement>('.credential-row-main')?.click();
 
-  const expectProbeError = async (action, code, error, expected) => {
+  const expectProbeError = async (action: string, code: string, error: string, expected: string) => {
     response = { code, error };
-    row.querySelector(`[data-catalog-act="${action}"]`).click();
+    row.querySelector<HTMLElement>(`[data-catalog-act="${action}"]`)?.click();
     await settle(6);
     app.evaluate(translate);
-    const panel = row.querySelector('[data-catalog-probe]');
-    const message = panel.querySelector('[role="status"], [role="alert"]').textContent;
+    const panel = row.querySelector('[data-catalog-probe]')!;
+    const message = panel.querySelector('[role="status"], [role="alert"]')?.textContent || '';
     assert.ok(message.includes(expected), message);
-    assert.doesNotMatch(panel.textContent, /\p{Script=Han}/u);
+    assert.doesNotMatch(panel.textContent || '', /\p{Script=Han}/u);
   };
-  const cases = [
+  const cases: Array<[string, string, string, string]> = [
     ['connection', 'credential_rejected', 'CodeBuddy 企业服务拒绝了 API Key（HTTP 401）。请核对企业版本、服务地址、密钥和模型权限，再测试连接。', 'rejected the API key (HTTP 401). Check the edition, service URL, API key, and model permissions'],
     ['probe', 'credential_rejected', 'CodeBuddy 企业服务拒绝了 API Key（HTTP 403）。请核对企业版本、服务地址、密钥和模型权限，再测试连接。', 'rejected the API key (HTTP 403). Check the edition, service URL, API key, and model permissions'],
     ['connection', '', 'CodeBuddy 连接测试超时，请检查网络后重试', 'connection test timed out'],
     ['probe', 'enterprise_catalog_unavailable', '无法读取 CodeBuddy 企业模型目录', 'Unable to read the CodeBuddy enterprise model catalog'],
     ['connection', '', '请先填写 CodeBuddy API Key', 'Enter a CodeBuddy API key first'],
   ];
-  for (const testCase of cases) await expectProbeError(...testCase);
+  for (const [action, code, error, expected] of cases) await expectProbeError(action, code, error, expected);
 
-  const setInput = (name, value) => {
-    const field = row.querySelector(`[name="${name}"]`);
+  const setInput = (name: string, value: string) => {
+    const field = row.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!;
     field.value = value;
     field.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   };
@@ -557,7 +560,7 @@ test('English CodeBuddy setup translates server-side credential errors', async (
 
       // Shared-key failures occur in chat and runs, outside personal settings.
       const source = `${site}拒绝平台共享 CodeBuddy API Key（HTTP ${status}）。请联系管理员检查签发站点与模型权限。`;
-      const shared = app.evaluate(`lfTranslate(${JSON.stringify(source)})`);
+      const shared = String(app.evaluate(`lfTranslate(${JSON.stringify(source)})`));
       assert.ok(shared.includes(`The ${label} site rejected the shared CodeBuddy API key (HTTP ${status})`), shared);
       assert.doesNotMatch(shared, /\p{Script=Han}/u);
     }
@@ -584,18 +587,18 @@ test('switching CodeBuddy from iOA to enterprise requires re-entering the servic
     state.data.users[0]=state.currentUser;
     renderPersonalSettings();
   `);
-  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]');
-  row.querySelector('.credential-row-main').click();
-  const select = row.querySelector('select[name="extra"]');
-  const endpoint = row.querySelector('[name="baseUrl"]');
-  const connection = row.querySelector('[data-catalog-act="connection"]');
-  const save = row.querySelector('[data-credential-act="save"]');
+  const row = app.document.querySelector('[data-credential-row="codeBuddyApiKey"]')!;
+  row.querySelector<HTMLElement>('.credential-row-main')?.click();
+  const select = row.querySelector<HTMLSelectElement>('select[name="extra"]')!;
+  const endpoint = row.querySelector<HTMLInputElement>('[name="baseUrl"]')!;
+  const connection = row.querySelector<HTMLElement>('[data-catalog-act="connection"]')!;
+  const save = row.querySelector<HTMLElement>('[data-credential-act="save"]')!;
   assert.equal(endpoint.value, baseUrl);
   select.value = 'selfhosted';
   select.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   assert.equal(endpoint.value, '');
   assert.equal(endpoint.required, true);
-  assert.match(row.querySelector('[data-credential-hint="baseUrl"]').textContent, /请填写 CodeBuddy 企业服务地址/);
+  assert.match(row.querySelector('[data-credential-hint="baseUrl"]')?.textContent || '', /请填写 CodeBuddy 企业服务地址/);
   connection.click();
   save.click();
   await settle(6);
@@ -625,19 +628,19 @@ test('CodeBuddy inline editor rewrites an old china value to internal without re
   `);
   app.router.put('/api/users/1/credentials', { id: 1, username: 'tester', codeBuddyApiKeyConfigured: true, codeBuddyInternetEnvironment: 'internal' });
   await app.evaluate(`renderPersonalSettings()`);
-  const row = () => app.document.querySelector('[data-credential-row="codeBuddyApiKey"]');
-  assert.match(row().querySelector('.credential-row-who small').textContent, /「china」无法识别/);
-  row().querySelector('.credential-row-main').click();
-  const select = row().querySelector('select[name="extra"]');
-  const save = row().querySelector('[data-credential-act="save"]');
+  const row = () => app.document.querySelector('[data-credential-row="codeBuddyApiKey"]')!;
+  assert.match(row().querySelector('.credential-row-who small')?.textContent || '', /「china」无法识别/);
+  row().querySelector<HTMLElement>('.credential-row-main')?.click();
+  const select = row().querySelector<HTMLSelectElement>('select[name="extra"]')!;
+  const save = row().querySelector<HTMLButtonElement>('[data-credential-act="save"]')!;
   assert.equal(select.value, 'internal', 'the old value preselects what it meant');
   assert.equal(save.disabled, false, 'the stored text still needs rewriting, so saving is allowed as shown');
-  assert.match(row().querySelector('[data-credential-env-hint]').textContent, /「china」无法识别/);
+  assert.match(row().querySelector('[data-credential-env-hint]')?.textContent || '', /「china」无法识别/);
   save.click();
   await settle(6);
-  const saved = app.router.calls.find((call) => call.path === '/api/users/1/credentials');
+  const saved = app.router.calls.find((call) => call.path === '/api/users/1/credentials')!;
   assert.deepEqual(saved.body, { codeBuddyApiKey: '', codeBuddyInternetEnvironment: 'internal' });
-  assert.match(row().querySelector('.credential-row-who small').textContent, /网络环境国内站/);
+  assert.match(row().querySelector('.credential-row-who small')?.textContent || '', /网络环境国内站/);
 });
 
 test('credential panel filters, expands, validates, reveals secrets, and confirms deletion', async (t) => {
@@ -654,20 +657,20 @@ test('credential panel filters, expands, validates, reveals secrets, and confirm
     id: 1, name: 'Test User', username: 'tester', gitHubCredentialConfigured: false, codeBuddyApiKeyConfigured: true,
   });
   await app.evaluate(`renderPersonalSettings()`);
-  const panel = app.document.querySelector('#credentialPanel');
-  panel.querySelector('[data-credential-filter="configured"]')?.click();
-  panel.querySelector('[data-credential-filter="missing"]')?.click();
-  panel.querySelector('[data-credential-filter="all"]')?.click();
-  panel.querySelector('.credential-group-head')?.click();
-  panel.querySelector('.credential-group-head')?.click();
-  const row = panel.querySelector('[data-credential-row="gitToken"]');
-  row.querySelector('.credential-row-main')?.click();
-  row.querySelector('[data-credential-eye]')?.click();
-  row.querySelector('[data-credential-act="delete"]')?.click();
-  row.querySelector('[data-credential-act="undelete"]')?.click();
+  const panel = app.document.querySelector('#credentialPanel')!;
+  panel.querySelector<HTMLElement>('[data-credential-filter="configured"]')?.click();
+  panel.querySelector<HTMLElement>('[data-credential-filter="missing"]')?.click();
+  panel.querySelector<HTMLElement>('[data-credential-filter="all"]')?.click();
+  panel.querySelector<HTMLElement>('.credential-group-head')?.click();
+  panel.querySelector<HTMLElement>('.credential-group-head')?.click();
+  const row = panel.querySelector('[data-credential-row="gitToken"]')!;
+  row.querySelector<HTMLElement>('.credential-row-main')?.click();
+  row.querySelector<HTMLElement>('[data-credential-eye]')?.click();
+  row.querySelector<HTMLElement>('[data-credential-act="delete"]')?.click();
+  row.querySelector<HTMLElement>('[data-credential-act="undelete"]')?.click();
   await app.evaluate(`refreshGitTokenStatus({announce:true})`);
   app.evaluate(`revealCredentialRow('gitToken');repaintCredentialRow('gitToken');flashCredentialRow('gitToken')`);
-  assert.match(panel.textContent, /工蜂|校验/);
+  assert.match(panel.textContent || '', /工蜂|校验/);
 });
 
 test('Git token verification rejects invalid tokens before save and accepts valid ones', async (t) => {
@@ -675,13 +678,13 @@ test('Git token verification rejects invalid tokens before save and accepts vali
   t.after(app.close);
   app.evaluate(`state.data.users[0].id=1;state.currentUser={...state.data.users[0],id:1,isGuest:false};state.data.users[0]=state.currentUser`);
   app.router.post('/api/users/1/git-token/verify', (call) =>
-    call.body.token === 'valid-token'
+    (call.body as { token?: string }).token === 'valid-token'
       ? { valid: true, username: 'tester', scopes: ['repo'] }
       : { valid: false, error: 'invalid token' });
   app.router.get('/api/users/1/git-http-credentials', []);
   app.router.put('/api/users/1/git-http-credentials', [{id:'github',host:'github.com'}]);
-  const invalid = await app.evaluate(`verifyAndSaveGitToken('bad')`);
-  const valid = await app.evaluate(`verifyAndSaveGitToken('valid-token')`);
+  const invalid = await app.evaluate(`verifyAndSaveGitToken('bad')`) as { saved: boolean };
+  const valid = await app.evaluate(`verifyAndSaveGitToken('valid-token')`) as { saved: boolean };
   assert.equal(invalid.saved, false);
   assert.equal(valid.saved, true);
 });

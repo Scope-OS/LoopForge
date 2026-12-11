@@ -1,14 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
-function installPromptEditor(app) {
-  let options;
-  app.window.LoopForgePromptEditor = {
-    mount(_host, input) {
+interface PromptReference {
+  type: string;
+  id: string;
+  name?: string;
+  projectId?: string;
+  missing?: boolean;
+}
+
+interface PromptEditorValue {
+  text: string;
+  references?: PromptReference[];
+  readOnly?: boolean;
+}
+
+interface PromptEditorOptions {
+  value: PromptEditorValue;
+  onChange: (next: PromptEditorValue) => void;
+}
+
+function installPromptEditor(app: LoadedApp) {
+  let options!: PromptEditorOptions;
+  (app.window as unknown as Record<string, unknown>).LoopForgePromptEditor = {
+    mount(_host: Element, input: PromptEditorOptions) {
       options = input;
       return {
-        setValue(next) { options.value = next; },
+        setValue(next: PromptEditorValue) { options.value = next; },
         destroy() {},
       };
     },
@@ -20,27 +39,28 @@ test('asset references use the shared prompt editor and save with session settin
   const app = await loadApp();
   t.after(app.close);
   const getEditor = installPromptEditor(app);
-  app.router.put('/api/schedule-jobs', call => ({ ...call.body }));
+  app.router.put('/api/schedule-jobs', call => ({ ...(call.body as Record<string, unknown>) }));
   const reference = { type: 'skill', id: 'skill-1', name: 'Current title', projectId: 'project-1' };
   const job = { id: 'referenced-job', projectId: 'project-1', name: 'Inspect', skipDispatch: true,
     assistantPrompt: 'Inspect the asset', enabled: false, intervalSec: 3600,
     sessionMode: 'fixed', sessionKeep: -1, references: [reference] };
   app.router.get('/api/schedule-jobs', () => [job]);
   await app.evaluate(`openScheduleJobModal('assistant',${JSON.stringify(job)})`);
-  const form = app.document.querySelector('#scheduleJobForm');
-  assert.equal(form.querySelector('[data-schedule-reference-editor]').hidden, false);
-  assert.equal(form.querySelector('[data-schedule-prompt]').hidden, true);
+  const form = app.document.querySelector('#scheduleJobForm')!;
+  assert.equal(form.querySelector<HTMLElement>('[data-schedule-reference-editor]')?.hidden, false);
+  assert.equal(form.querySelector<HTMLElement>('[data-schedule-prompt]')?.hidden, true);
   assert.equal(getEditor().value.text, 'Inspect the asset');
   assert.deepEqual(getEditor().value.references, [reference]);
   getEditor().onChange({ text: 'Inspect @Current title ', references: [reference] });
   form.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(4);
-  const save = app.router.calls.filter(call => call.method === 'PUT' && call.path === '/api/schedule-jobs').at(-1);
-  assert.equal(save.body.assistantPrompt, 'Inspect @Current title');
-  assert.deepEqual(save.body.references, [{ type: 'skill', id: 'skill-1' }]);
-  assert.equal(save.body.sessionMode, 'fixed');
-  assert.equal(save.body.sessionKeep, -1);
-  assert.equal(save.body.enabled, false);
+  const save = app.router.calls.filter(call => call.method === 'PUT' && call.path === '/api/schedule-jobs').at(-1)!;
+  const saveBody = save.body as { assistantPrompt: string; references: PromptReference[]; sessionMode: string; sessionKeep: number; enabled: boolean };
+  assert.equal(saveBody.assistantPrompt, 'Inspect @Current title');
+  assert.deepEqual(saveBody.references, [{ type: 'skill', id: 'skill-1' }]);
+  assert.equal(saveBody.sessionMode, 'fixed');
+  assert.equal(saveBody.sessionKeep, -1);
+  assert.equal(saveBody.enabled, false);
 });
 
 test('reopening an AI task resets the shared prompt editor draft', async (t) => {
@@ -76,7 +96,7 @@ test('subscription references follow the pinned version and cannot retain a loca
   await app.evaluate("openSharedScheduleVersions('shared-ref',true)");
   assert.equal(getEditor().value.text, v2.prompt);
   assert.deepEqual(getEditor().value.references, [second]);
-  const selector = app.document.querySelector('#sharedScheduleVersionEditor select');
+  const selector = app.document.querySelector<HTMLSelectElement>('#sharedScheduleVersionEditor select')!;
   selector.value = '1';
   selector.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   assert.deepEqual(getEditor().value.references, [first]);
@@ -103,15 +123,15 @@ test('missing references show list badge, keep sibling names intact, and allow o
   app.evaluate(`state.data.scheduleJobs=[${JSON.stringify(job)}];renderScheduleJobs()`);
   const badge = app.document.querySelector('#aiScheduleJobList .schedule-ref-warning-badge');
   assert.ok(badge, 'list row should show missing reference warning badge');
-  assert.match(badge.textContent, /引用失效 \(1\)/);
+  assert.match(badge.textContent || '', /引用失效 \(1\)/);
 
   await app.evaluate(`openScheduleJobModal('assistant',${JSON.stringify(job)})`);
-  assert.deepEqual(getEditor().value.references.map(r => r.name || r.id), ['保留角色', 'sk-gone', '保留流程']);
-  const warning = app.document.querySelector('#scheduleReferenceWarning');
+  assert.deepEqual((getEditor().value.references || []).map(r => r.name || r.id), ['保留角色', 'sk-gone', '保留流程']);
+  const warning = app.document.querySelector<HTMLElement>('#scheduleReferenceWarning')!;
   assert.equal(warning.hidden, false);
-  assert.match(warning.textContent, /sk-gone/);
-  warning.querySelector('[data-remove-missing-schedule-refs]').click();
-  assert.deepEqual(getEditor().value.references.map(r => r.id), ['ag-1', 'wf-1']);
+  assert.match(warning.textContent || '', /sk-gone/);
+  warning.querySelector<HTMLElement>('[data-remove-missing-schedule-refs]')?.click();
+  assert.deepEqual((getEditor().value.references || []).map(r => r.id), ['ag-1', 'wf-1']);
   assert.equal(warning.hidden, true);
 });
 
@@ -134,10 +154,11 @@ test('subscribed job editor prefers live-resolved reference names over stale cac
   };
   app.evaluate(`rememberSharedScheduleVersions([${JSON.stringify(staleV1)}])`);
   await app.evaluate(`openScheduleJobModal('assistant',${JSON.stringify(job)})`);
-  assert.equal(getEditor().value.references[0].name, '新技能名');
-  assert.equal(getEditor().value.references[1].missing, true);
-  const warning = app.document.querySelector('#scheduleReferenceWarning');
+  const refs = getEditor().value.references || [];
+  assert.equal(refs[0].name, '新技能名');
+  assert.equal(refs[1].missing, true);
+  const warning = app.document.querySelector<HTMLElement>('#scheduleReferenceWarning')!;
   assert.equal(warning.hidden, false);
-  assert.match(warning.textContent, /旧角色/);
+  assert.match(warning.textContent || '', /旧角色/);
   assert.equal(warning.querySelector('[data-remove-missing-schedule-refs]'), null, 'subscribed job warning is read-only');
 });

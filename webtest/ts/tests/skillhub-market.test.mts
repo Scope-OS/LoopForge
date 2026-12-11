@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle, chooseOption } from '../lib/load-app.mjs';
+import { loadApp, settle, chooseOption, type RecordedCall } from '../lib/load-app.mjs';
 
 const sampleCategories = {
   items: [
@@ -129,7 +129,7 @@ test('SkillHub market helpers, list, drawer, and install/update modal workflows'
       { path: /^\/api\/skillhub\/skills\/code-review\/files/, body: sampleFiles },
       {
         path: /^\/api\/skillhub\/skills\/code-review\/file\?/,
-        body: (call) => {
+        body: (call: RecordedCall) => {
           if (call.search.includes('helper.py')) {
             return { path: 'src/helper.py', previewable: true, content: 'def run():\n  return 1\n' };
           }
@@ -147,6 +147,24 @@ test('SkillHub market helpers, list, drawer, and install/update modal workflows'
   t.after(app.close);
 
   // Pure helper coverage
+  interface SkillhubHelpers {
+    nullScore: number | null;
+    numScore: number | null;
+    dimEmpty: number | null;
+    traceEmpty: number | null;
+    traceVal: number | null;
+    dateZero: string;
+    dateSec: string;
+    dateMs: string;
+    badUrl: string;
+    goodUrl: string;
+    idEmpty: string;
+    idBad: string;
+    idDup: string;
+    idOk: string;
+    pages: Array<number | string>;
+    warnings: string[];
+  }
   const helpers = app.evaluate(`({
     nullScore: skillhubScoreValue(null),
     numScore: skillhubScoreValue('4.2'),
@@ -168,7 +186,7 @@ test('SkillHub market helpers, list, drawer, and install/update modal workflows'
       { path: 'huge.bin', size: 10 * 1024 * 1024 + 1 },
       ...Array.from({ length: 501 }, (_, i) => ({ path: 'f' + i, size: 200000 })),
     ]),
-  })`);
+  })`) as SkillhubHelpers;
   assert.equal(helpers.nullScore, null);
   assert.equal(helpers.numScore, 4.2);
   assert.equal(helpers.dimEmpty, null);
@@ -200,30 +218,30 @@ test('SkillHub market helpers, list, drawer, and install/update modal workflows'
   `);
   await settle(10);
 
-  const grid = app.document.querySelector('#skillhubGrid');
-  assert.match(grid.textContent, /Code Review Pro/);
-  assert.match(grid.textContent, /有新版本 v2.0.0/);
-  assert.match(grid.textContent, /已安装 v1.0.0/);
+  const grid = app.document.querySelector('#skillhubGrid')!;
+  assert.match(grid.textContent || '', /Code Review Pro/);
+  assert.match(grid.textContent || '', /有新版本 v2.0.0/);
+  assert.match(grid.textContent || '', /已安装 v1.0.0/);
 
   // Pager click
-  const page2 = app.document.querySelector('[data-skillhub-page="2"]');
+  const page2 = app.document.querySelector<HTMLElement>('[data-skillhub-page="2"]');
   page2?.click();
   await settle(6);
   assert.equal(app.evaluate(`skillhubState().page`), 2);
 
   // Filter & keyword search
-  const kw = app.document.querySelector('#skillhubKeyword');
+  const kw = app.document.querySelector<HTMLInputElement>('#skillhubKeyword')!;
   kw.value = 'review';
   kw.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await settle(6);
   assert.equal(app.evaluate(`skillhubState().keyword`), 'review');
 
-  const sortSel = app.document.querySelector('#skillhubSort');
+  const sortSel = app.document.querySelector<HTMLSelectElement>('#skillhubSort')!;
   chooseOption(sortSel, 'score');
   await settle(6);
   assert.equal(app.evaluate(`skillhubState().sortBy`), 'score');
 
-  const catSel = app.document.querySelector('#skillhubCategory');
+  const catSel = app.document.querySelector<HTMLSelectElement>('#skillhubCategory')!;
   if (catSel.options.length > 1) {
     chooseOption(catSel, 'dev');
     await settle(6);
@@ -231,72 +249,78 @@ test('SkillHub market helpers, list, drawer, and install/update modal workflows'
   }
 
   // Open detail drawer via card click
-  const firstCard = grid.querySelector('[data-skillhub-open="0"]');
+  const firstCard = grid.querySelector<HTMLElement>('[data-skillhub-open="0"]')!;
   firstCard.click();
   await settle(12);
 
-  const drawer = app.document.querySelector('#skillhubDrawer');
+  const drawer = app.document.querySelector('#skillhubDrawer')!;
   assert.ok(drawer.classList.contains('is-open'));
-  assert.match(drawer.textContent, /Detailed summary of Code Review Pro/);
+  assert.match(drawer.textContent || '', /Detailed summary of Code Review Pro/);
 
   // Switch drawer tabs: files -> preview / source / big file -> quality -> versions
-  drawer.querySelector('[data-skillhub-tab="files"]').click();
+  drawer.querySelector<HTMLElement>('[data-skillhub-tab="files"]')?.click();
   await settle(6);
-  assert.match(drawer.textContent, /helper\.py/);
+  assert.match(drawer.textContent || '', /helper\.py/);
 
-  drawer.querySelector('[data-skillhub-mode="source"]')?.click();
+  drawer.querySelector<HTMLElement>('[data-skillhub-mode="source"]')?.click();
   await settle(4);
-  drawer.querySelector('[data-skillhub-file="src/helper.py"]')?.click();
+  drawer.querySelector<HTMLElement>('[data-skillhub-file="src/helper.py"]')?.click();
   await settle(8);
-  assert.match(drawer.textContent, /def run/);
+  assert.match(drawer.textContent || '', /def run/);
 
-  drawer.querySelector('[data-skillhub-file="big.bin"]')?.click();
+  drawer.querySelector<HTMLElement>('[data-skillhub-file="big.bin"]')?.click();
   await settle(4);
-  assert.match(drawer.textContent, /超过 1MB/);
-  assert.doesNotMatch(drawer.textContent, /安装会失败/);
+  assert.match(drawer.textContent || '', /超过 1MB/);
+  assert.doesNotMatch(drawer.textContent || '', /安装会失败/);
 
-  drawer.querySelector('[data-skillhub-tab="quality"]').click();
+  drawer.querySelector<HTMLElement>('[data-skillhub-tab="quality"]')?.click();
   await settle(4);
-  assert.match(drawer.textContent, /TRACE 质量评测/);
-  drawer.querySelector('.skillhub-tl-toggle')?.click();
+  assert.match(drawer.textContent || '', /TRACE 质量评测/);
+  drawer.querySelector<HTMLElement>('.skillhub-tl-toggle')?.click();
 
-  drawer.querySelector('[data-skillhub-tab="versions"]').click();
+  drawer.querySelector<HTMLElement>('[data-skillhub-tab="versions"]')?.click();
   await settle(4);
-  assert.match(drawer.textContent, /1\.1\.0/);
-  drawer.querySelector('[data-skillhub-version="1.1.0"]')?.click();
+  assert.match(drawer.textContent || '', /1\.1\.0/);
+  drawer.querySelector<HTMLElement>('[data-skillhub-version="1.1.0"]')?.click();
   await settle(8);
 
   // Trigger install modal from drawer
-  app.router.post('/api/skillhub/install', (call) => ({
-    id: call.body.id,
-    name: call.body.name,
-    projectId: call.body.projectId,
-    source: { provider: 'skillhub', namespace: call.body.namespace, slug: call.body.slug, version: call.body.version },
-  }));
-  drawer.querySelector('[data-skillhub-drawer-install]')?.click();
+  app.router.post('/api/skillhub/install', (call) => {
+    const b = call.body as { id: string; name: string; projectId: string; namespace: string; slug: string; version: string };
+    return {
+      id: b.id,
+      name: b.name,
+      projectId: b.projectId,
+      source: { provider: 'skillhub', namespace: b.namespace, slug: b.slug, version: b.version },
+    };
+  });
+  drawer.querySelector<HTMLElement>('[data-skillhub-drawer-install]')?.click();
   await settle(6);
 
-  const modal = app.document.querySelector('#skillhubModal');
+  const modal = app.document.querySelector<HTMLElement>('#skillhubModal')!;
   assert.equal(modal.hidden, false);
-  const idInput = app.document.querySelector('#skillhubModalId');
+  const idInput = app.document.querySelector<HTMLInputElement>('#skillhubModalId')!;
   idInput.value = 'code-review-installed';
   idInput.dispatchEvent(new app.window.Event('input', { bubbles: true }));
-  modal.querySelector('form').dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
+  modal.querySelector('form')?.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(10);
   assert.equal(modal.hidden, true);
 
   // Trigger update modal from market card and submit update
-  app.router.post('/api/skillhub/update', (call) => ({
-    id: call.body.skillId,
-    name: 'Git Helper',
-    projectId: 'project-1',
-    source: { provider: 'skillhub', namespace: 'tencent', slug: 'git-helper', version: call.body.version },
-  }));
-  const updateBtn = grid.querySelector('[data-skillhub-update="1"]');
+  app.router.post('/api/skillhub/update', (call) => {
+    const b = call.body as { skillId: string; version: string };
+    return {
+      id: b.skillId,
+      name: 'Git Helper',
+      projectId: 'project-1',
+      source: { provider: 'skillhub', namespace: 'tencent', slug: 'git-helper', version: b.version },
+    };
+  });
+  const updateBtn = grid.querySelector<HTMLElement>('[data-skillhub-update="1"]');
   updateBtn?.click();
   await settle(8);
   assert.equal(modal.hidden, false);
-  modal.querySelector('form').dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
+  modal.querySelector('form')?.dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
   await settle(10);
   assert.equal(modal.hidden, true);
 

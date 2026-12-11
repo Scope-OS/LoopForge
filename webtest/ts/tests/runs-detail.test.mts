@@ -1,6 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
+
+interface RunWorkflowNode {
+  id: string;
+  name?: string;
+  type?: string;
+}
+
+interface RunWorkflow {
+  id: string;
+  name?: string;
+  projectId?: string;
+  nodes: RunWorkflowNode[];
+  edges?: Array<{ source: string; target: string; when?: string }>;
+}
+
+interface TestRunStream {
+  emit(payload: unknown, event?: string): void;
+}
+
+interface ConvWorkspaceSummary {
+  ids: string[];
+  total: string;
+  overview: string;
+  searched: number;
+  live: string[];
+  latest: string | null;
+  sop: string;
+  row: string[];
+  palette: number;
+}
+
+interface TopologyReport {
+  diamondHits: number;
+  diamondGap: number;
+  fanout3Hits: number;
+  randomHits: number;
+  cyclicHits: number;
+  outOfBounds: number;
+}
 
 test('a workflow card opens only its waiting runs and keeps delivered artifacts separate from retrospectives', async t => {
   const app = await loadApp();
@@ -17,25 +56,25 @@ test('a workflow card opens only its waiting runs and keeps delivered artifacts 
     ];
     switchView('sops');
   `);
-  const waiting = app.document.querySelector('#sopCatalog [data-sop="flow-1"] [data-sop-waiting]');
-  assert.match(waiting.textContent, /1待确认/);
-  assert.match(waiting.closest('article').textContent, /1执行中/);
+  const waiting = app.document.querySelector<HTMLElement>('#sopCatalog [data-sop="flow-1"] [data-sop-waiting]')!;
+  assert.match(waiting.textContent || '', /1待确认/);
+  assert.match(waiting.closest('article')?.textContent || '', /1执行中/);
   waiting.click();
-  assert.equal(app.document.querySelector('#runWorkflowFilter').value, 'flow-1');
-  assert.equal(app.document.querySelector('[data-run-filter="waiting"]').getAttribute('aria-selected'), 'true');
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id), ['scope-waiting']);
-  const html = app.evaluate(`nodeArtifactsHTML([
+  assert.equal(app.document.querySelector<HTMLSelectElement>('#runWorkflowFilter')?.value, 'flow-1');
+  assert.equal(app.document.querySelector('[data-run-filter="waiting"]')?.getAttribute('aria-selected'), 'true');
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('#runList .run-card')].map(node=>node.dataset.id), ['scope-waiting']);
+  const html = String(app.evaluate(`nodeArtifactsHTML([
     {id:'final',name:'Report',path:'report.md',attempt:2},
     {id:'old',name:'Report',path:'report.md',attempt:1,stale:true},
     {id:'retro',name:'loop-retro',path:'.agentflow/loop-retro-build.md',attempt:2},
-  ],{attempt:2,status:'succeeded'})`);
+  ],{attempt:2,status:'succeeded'})`));
   const artifacts=app.document.createElement('div');
   artifacts.innerHTML=html;
-  assert.match(artifacts.querySelector('[data-artifact="final"]').textContent,/最终版/);
-  assert.equal(artifacts.querySelector('[data-artifact="old"]').closest('details').dataset.artifactGroup,'history');
-  assert.equal(artifacts.querySelector('[data-artifact="retro"]').closest('details').dataset.artifactGroup,'retrospectives');
-  assert.match(app.evaluate(`traceArtifactPreviewHTML({runId:'scope-waiting',category:'artifact',
-      name:'artifact.published',attributes:{artifactId:'final'}})`),/data-review-artifact="final"/);
+  assert.match(artifacts.querySelector('[data-artifact="final"]')?.textContent || '',/最终版/);
+  assert.equal(artifacts.querySelector('[data-artifact="old"]')?.closest('details')?.dataset.artifactGroup,'history');
+  assert.equal(artifacts.querySelector('[data-artifact="retro"]')?.closest('details')?.dataset.artifactGroup,'retrospectives');
+  assert.match(String(app.evaluate(`traceArtifactPreviewHTML({runId:'scope-waiting',category:'artifact',
+      name:'artifact.published',attributes:{artifactId:'final'}})`)),/data-review-artifact="final"/);
 });
 
 test('a failed step beside a gate stays visible after a sibling step finishes', async t => {
@@ -50,22 +89,22 @@ test('a failed step beside a gate stays visible after a sibling step finishes', 
     state.data.runs=[run];
     switchView('runs');
   `);
-  const card = () => app.document.querySelector('#runList .run-card[data-id="settled-beside-gate"] .hui-badge');
+  const card = () => app.document.querySelector<HTMLElement>('#runList .run-card[data-id="settled-beside-gate"] .hui-badge')!;
   assert.equal(card().dataset.status, 'failed');
-  assert.match(card().textContent, /有节点失败/);
+  assert.match(card().textContent || '', /有节点失败/);
   // The gate now stops the run (status waiting) and the long branch finishes.
   app.evaluate(`
     const cached=state.data.runs[0];
     patchCachedRun(cached.id,{...cached,status:'waiting',nodes:{build:{status:'failed'},gate:{status:'waiting_approval'},long:{status:'succeeded'}}});
     renderRuns();
   `);
-  const badge = app.document.querySelector('#runList .run-card[data-id="settled-beside-gate"] .hui-badge');
+  const badge = app.document.querySelector<HTMLElement>('#runList .run-card[data-id="settled-beside-gate"] .hui-badge')!;
   assert.equal(badge.dataset.status, 'failed', 'a failed step is not demoted to plain waiting after the parallel branch settles');
   assert.equal(badge.textContent, '待确认 · 有节点失败');
-  app.document.querySelector('[data-run-filter="failedstep"]').click();
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(n=>n.dataset.id), ['settled-beside-gate']);
-  app.document.querySelector('[data-run-filter="waiting"]').click();
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(n=>n.dataset.id), []);
+  app.document.querySelector<HTMLElement>('[data-run-filter="failedstep"]')?.click();
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('#runList .run-card')].map(n=>n.dataset.id), ['settled-beside-gate']);
+  app.document.querySelector<HTMLElement>('[data-run-filter="waiting"]')?.click();
+  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(n=>(n as HTMLElement).dataset.id), []);
 });
 
 test('a running LOOP stopped at a gate or with a failed step is not counted as running', async t => {
@@ -86,45 +125,45 @@ test('a running LOOP stopped at a gate or with a failed step is not counted as r
     ];
     switchView('sops');
   `);
-  const card = app.document.querySelector('#sopCatalog [data-sop="flow-1"]');
+  const card = app.document.querySelector('#sopCatalog [data-sop="flow-1"]')!;
   // A run with a failed step is reported as such, not hidden behind a sibling gate.
-  assert.match(card.querySelector('.sop-badge-label').textContent, /有节点失败/);
-  assert.doesNotMatch(card.querySelector('.sop-badge-label').textContent, /待确认/);
-  assert.match(card.querySelector('.sop-run-kpis').textContent, /1执行中/);
-  assert.match(card.querySelector('[data-sop-waiting]').textContent, /1待确认/);
-  assert.match(card.querySelector('[data-sop-failing]').textContent, /3有节点失败/);
-  const overview = app.document.querySelector('#sopOverview').textContent;
+  assert.match(card.querySelector('.sop-badge-label')?.textContent || '', /有节点失败/);
+  assert.doesNotMatch(card.querySelector('.sop-badge-label')?.textContent || '', /待确认/);
+  assert.match(card.querySelector('.sop-run-kpis')?.textContent || '', /1执行中/);
+  assert.match(card.querySelector('[data-sop-waiting]')?.textContent || '', /1待确认/);
+  assert.match(card.querySelector('[data-sop-failing]')?.textContent || '', /3有节点失败/);
+  const overview = app.document.querySelector('#sopOverview')?.textContent || '';
   assert.match(overview, /执行中1/);
   assert.match(overview, /待确认1/);
   assert.match(overview, /另有 4 个未结束的运行有节点失败/);
 
-  card.querySelector('[data-sop-failing]').click();
-  assert.equal(app.document.querySelector('#runWorkflowFilter').value, 'flow-1');
-  assert.equal(app.document.querySelector('[data-run-filter="failedstep"]').getAttribute('aria-selected'), 'true');
+  card.querySelector<HTMLElement>('[data-sop-failing]')?.click();
+  assert.equal(app.document.querySelector<HTMLSelectElement>('#runWorkflowFilter')?.value, 'flow-1');
+  assert.equal(app.document.querySelector('[data-run-filter="failedstep"]')?.getAttribute('aria-selected'), 'true');
   const failedIds = ['failed-at-gate','failed-beside-gate','step-failed'];
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id).sort(), failedIds);
-  assert.match(app.document.querySelector('#runList [data-id="failed-at-gate"] .hui-badge').textContent, /待确认 · 有节点失败/);
-  app.document.querySelector('[data-run-filter="waiting"]').click();
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id), ['gate-running']);
-  assert.match(app.document.querySelector('#runList [data-id="gate-running"] .hui-badge').textContent, /待确认/);
-  app.document.querySelector('[data-run-filter="active"]').click();
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id), ['still-running']);
-  app.document.querySelector('[data-run-filter="paused"]').click();
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id), ['user-paused']);
-  assert.equal(app.document.querySelector('[data-run-filter="failedstep"] .sliding-tab-count').textContent, '3');
-  app.document.querySelector('[data-run-filter="failedstep"]').click();
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id).sort(), failedIds);
-  assert.match(app.document.querySelector('#runList [data-id="failed-beside-gate"] .hui-badge').textContent, /待确认 · 有节点失败/);
-  assert.equal(app.document.querySelector('#runList [data-id="failed-beside-gate"] .hui-badge').dataset.status, 'failed');
-  app.document.querySelector('[data-run-filter="waiting"]').click();
-  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id), ['gate-running'], 'a run with a failed step is not filed as merely awaiting confirmation');
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('#runList .run-card')].map(node=>node.dataset.id).sort(), failedIds);
+  assert.match(app.document.querySelector('#runList [data-id="failed-at-gate"] .hui-badge')?.textContent || '', /待确认 · 有节点失败/);
+  app.document.querySelector<HTMLElement>('[data-run-filter="waiting"]')?.click();
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('#runList .run-card')].map(node=>node.dataset.id), ['gate-running']);
+  assert.match(app.document.querySelector('#runList [data-id="gate-running"] .hui-badge')?.textContent || '', /待确认/);
+  app.document.querySelector<HTMLElement>('[data-run-filter="active"]')?.click();
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('#runList .run-card')].map(node=>node.dataset.id), ['still-running']);
+  app.document.querySelector<HTMLElement>('[data-run-filter="paused"]')?.click();
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('#runList .run-card')].map(node=>node.dataset.id), ['user-paused']);
+  assert.equal(app.document.querySelector('[data-run-filter="failedstep"] .sliding-tab-count')?.textContent, '3');
+  app.document.querySelector<HTMLElement>('[data-run-filter="failedstep"]')?.click();
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('#runList .run-card')].map(node=>node.dataset.id).sort(), failedIds);
+  assert.match(app.document.querySelector('#runList [data-id="failed-beside-gate"] .hui-badge')?.textContent || '', /待确认 · 有节点失败/);
+  assert.equal(app.document.querySelector<HTMLElement>('#runList [data-id="failed-beside-gate"] .hui-badge')?.dataset.status, 'failed');
+  app.document.querySelector<HTMLElement>('[data-run-filter="waiting"]')?.click();
+  assert.deepEqual([...app.document.querySelectorAll<HTMLElement>('#runList .run-card')].map(node=>node.dataset.id), ['gate-running'], 'a run with a failed step is not filed as merely awaiting confirmation');
 });
 
 test('run detail loads logs, telemetry, preview, workspace, evaluation, and child runs', async (t) => {
   const app = await loadApp();
   t.after(app.close);
   const run = {
-    ...app.evaluate('structuredClone(state.data.runs[0])'), status: 'succeeded',
+    ...(app.evaluate('structuredClone(state.data.runs[0])') as Record<string, unknown>), status: 'succeeded',
     finishedAt: '2026-10-21T10:05:00Z', artifactCount: 1,
     usage: { totalTokens: 2400, inputTokens: 1600, outputTokens: 800, costUsd: 0.24 },
     executionContext: {projectId:'project-1',clarificationInput:{status:'included',revision:'clarification-0123'}},
@@ -174,20 +213,20 @@ test('run detail loads logs, telemetry, preview, workspace, evaluation, and chil
   await app.evaluate(`loadRunWorkspace('run-1',{refresh:true})`);
   await app.evaluate(`loadRunEval('run-1',false)`);
   app.evaluate(`renderRunDetail(state.activeRun);renderRunOverview();refreshChildRuns(state.activeRun)`);
-  for (const tab of app.document.querySelectorAll('#runsView [role="tab"], #runsView .run-tab')) {
+  for (const tab of app.document.querySelectorAll<HTMLElement>('#runsView [role="tab"], #runsView .run-tab')) {
     tab.click();
     await settle(2);
   }
-  assert.match(app.document.querySelector('#runsView').textContent, /Implemented|Strong result|Report|2400|2\.4k/i);
-  assert.match(app.document.querySelector('.run-clarification-evidence').textContent,/本次运行已携带澄清结论.*clarification-0123/s);
-  assert.match(app.evaluate(`clarificationEvidenceHTML({executionContext:{clarificationInput:{status:'included',source:'conversation',revision:'r1'}}},'run')`),/本次运行已携带对话中确认的澄清结论与答复.*r1/s);
+  assert.match(app.document.querySelector('#runsView')?.textContent || '', /Implemented|Strong result|Report|2400|2\.4k/i);
+  assert.match(app.document.querySelector('.run-clarification-evidence')?.textContent || '',/本次运行已携带澄清结论.*clarification-0123/s);
+  assert.match(String(app.evaluate(`clarificationEvidenceHTML({executionContext:{clarificationInput:{status:'included',source:'conversation',revision:'r1'}}},'run')`)),/本次运行已携带对话中确认的澄清结论与答复.*r1/s);
 });
 
 for (const entry of ['showRunDetail', 'applyRunPayload']) {
   test(`${entry} shows the failure reason for an unbound auto-assigned run`, async (t) => {
     const app = await loadApp();
     t.after(app.close);
-    const workflow = app.evaluate('structuredClone(state.data.workflows[0])');
+    const workflow = app.evaluate('structuredClone(state.data.workflows[0])') as RunWorkflow;
     const reason = '兼容的项目执行机器已离线超过 2 分钟，请启动执行机器后重试';
     const run = {
       id: 'run-1', workflowId: workflow.id, workflowSnapshot: workflow,
@@ -206,13 +245,13 @@ for (const entry of ['showRunDetail', 'applyRunPayload']) {
     await settle(8);
 
     if (live) {
-      const stream = app.evaluate('state.runStream');
+      const stream = app.evaluate('state.runStream') as TestRunStream;
       const update = { ...run, executionContext: { ...run.executionContext, executionMode: '' } };
       stream.emit({ run: update, telemetryDelta: [], logDelta: [] }, 'run');
     }
-    const callout = app.document.querySelector('#runDetail .run-detail-header + .approval-callout');
+    const callout = app.document.querySelector('#runDetail .run-detail-header + .approval-callout')!;
     assert.equal(callout?.querySelector('b')?.textContent, '自动分配失败');
-    assert.equal(callout.querySelector('p').textContent, reason);
+    assert.equal(callout.querySelector('p')?.textContent, reason);
     assert.equal(callout.closest('[hidden]'), null);
   });
 }
@@ -221,10 +260,10 @@ test('live run redraws keep the current IDE document until the workspace is recy
   const app = await loadApp();
   t.after(app.close);
   const run = {
-    ...app.evaluate('structuredClone(state.data.runs[0])'),
+    ...(app.evaluate('structuredClone(state.data.runs[0])') as Record<string, unknown>),
     status: 'running',
     workflowSnapshot: {
-      ...app.evaluate('structuredClone(state.data.workflows[0])'),
+      ...(app.evaluate('structuredClone(state.data.workflows[0])') as Record<string, unknown>),
       autoSelectSandbox: true, sandboxProfileId: 'project-toolchain',
     },
     nodes: {
@@ -237,17 +276,17 @@ test('live run redraws keep the current IDE document until the workspace is recy
   app.router.get(workspacePath, { available: true, readOnly: false });
   app.evaluate('state.data.runs=[' + JSON.stringify(run) + "];switchView('runs');showRunDetail('run-1')");
   await settle(8);
-  const detail = app.document.querySelector('#runDetail');
-  detail.querySelector('[data-run-node="node-1"]').click();
-  detail.querySelector('[data-run-tab="workspace"]').click();
+  const detail = app.document.querySelector('#runDetail')!;
+  detail.querySelector<HTMLElement>('[data-run-node="node-1"]')?.click();
+  detail.querySelector<HTMLElement>('[data-run-tab="workspace"]')?.click();
   await settle(8);
 
-  const header = detail.querySelector('.run-detail-header');
-  const frame = detail.querySelector('[data-vscode-frame]');
+  const header = detail.querySelector('.run-detail-header')!;
+  const frame = detail.querySelector<HTMLIFrameElement>('[data-vscode-frame]')!;
   const frameWindow = frame.contentWindow;
   assert.ok(frameWindow);
-  const stream = app.evaluate('state.runStream');
-  const sandbox = header.querySelector('[data-run-sandbox]');
+  const stream = app.evaluate('state.runStream') as TestRunStream;
+  const sandbox = header.querySelector<HTMLElement>('[data-run-sandbox]')!;
   assert.equal(sandbox.title, 'project-toolchain');
   const events = [{ type: 'sandbox.selected', message: 'Agent 选择沙箱 project-toolchain' }];
   stream.emit({ run: { ...run, revision: 2, events } }, 'run');
@@ -264,7 +303,7 @@ test('live run redraws keep the current IDE document until the workspace is recy
   };
   stream.emit({ run: withOutput }, 'run');
   assert.notEqual(detail.querySelector('.run-detail-header'), header, 'new output redraws details');
-  assert.equal(detail.querySelector('.node-output pre').textContent, 'New result');
+  assert.equal(detail.querySelector('.node-output pre')?.textContent, 'New result');
   assert.equal(detail.querySelector('[data-vscode-frame]'), frame);
   assert.ok(frame.contentWindow === frameWindow, 'detail redraw keeps the IDE browsing context');
 
@@ -275,54 +314,54 @@ test('live run redraws keep the current IDE document until the workspace is recy
   stream.emit({ run: { ...withOutput, revision: 4, workspaceCleanedAt: '2026-11-23T08:00:00Z' } }, 'run');
   await settle(8);
   assert.equal(detail.querySelector('[data-vscode-frame]'), null);
-  assert.match(detail.querySelector('[data-run-pane="workspace"]').textContent, /工作区已回收/);
+  assert.match(detail.querySelector('[data-run-pane="workspace"]')?.textContent || '', /工作区已回收/);
 });
 
 test('reopening a completed child workspace checks the owner and keeps a healthy IDE', async (t) => {
   const app = await loadApp();
   t.after(app.close);
   const run = {
-    ...app.evaluate('structuredClone(state.data.runs[0])'),
+    ...(app.evaluate('structuredClone(state.data.runs[0])') as Record<string, unknown>),
     status: 'succeeded',
     executionContext: { projectId: 'p-1', parentRunId: 'parent', workspaceRunId: 'parent' },
   };
   const workspacePath = '/api/runs/run-1/workspace';
   const restorePath = workspacePath + '/restore';
   const active = { available: true, readOnly: true };
-  let info = active;
+  let info: unknown = active;
   app.router.get('/api/runs/run-1', run);
   app.router.get(workspacePath, () => info);
   app.evaluate('state.data.runs=[' + JSON.stringify(run) + "];switchView('runs');showRunDetail('run-1')");
   await settle(8);
-  const detail = app.document.querySelector('#runDetail');
-  const overview = detail.querySelector('[data-run-tab="overview"]');
-  const workspace = detail.querySelector('[data-run-tab="workspace"]');
-  const frame = () => detail.querySelector('[data-vscode-frame]');
+  const detail = app.document.querySelector('#runDetail')!;
+  const overview = detail.querySelector<HTMLElement>('[data-run-tab="overview"]')!;
+  const workspace = detail.querySelector<HTMLElement>('[data-run-tab="workspace"]')!;
+  const frame = () => detail.querySelector<HTMLIFrameElement>('[data-vscode-frame]');
   workspace.click();
   await settle();
-  const initialFrame = frame();
+  const initialFrame = frame()!;
   assert.ok(initialFrame);
   const initialWindow = initialFrame.contentWindow;
 
   overview.click();
-  let finishRefresh;
+  let finishRefresh!: (value: unknown) => void;
   info = new Promise((resolve) => { finishRefresh = resolve; });
   workspace.click();
   assert.equal(app.router.calls.filter((call) => call.path === workspacePath).length, 2);
-  assert.equal(frame().contentWindow, initialWindow);
+  assert.equal(frame()?.contentWindow, initialWindow);
   finishRefresh(active);
   await settle();
   assert.equal(frame(), initialFrame);
-  assert.equal(frame().contentWindow, initialWindow);
+  assert.equal(frame()?.contentWindow, initialWindow);
 
   overview.click();
   info = { available: false, restorable: true, reason: '工作区已回收' };
-  let finishRestore;
+  let finishRestore!: (value: unknown) => void;
   app.router.post(restorePath, () => new Promise((resolve) => { finishRestore = resolve; }));
   workspace.click();
   await settle();
   assert.equal(frame(), null);
-  assert.match(detail.querySelector('[data-run-pane="workspace"]').textContent, /正在恢复工作区/);
+  assert.match(detail.querySelector('[data-run-pane="workspace"]')?.textContent || '', /正在恢复工作区/);
   assert.equal(app.router.calls.filter((call) => call.path === restorePath).length, 1);
   info = active;
   finishRestore({ restored: true });
@@ -334,33 +373,33 @@ test('reopening a completed child workspace checks the owner and keeps a healthy
   workspace.click();
   await settle();
   assert.equal(frame(), null);
-  assert.match(detail.querySelector('[data-run-pane="workspace"]').textContent, /远程执行机器当前离线/);
-  assert.equal(detail.querySelector('[data-workspace-restore]').hidden, true);
+  assert.match(detail.querySelector('[data-run-pane="workspace"]')?.textContent || '', /远程执行机器当前离线/);
+  assert.equal(detail.querySelector<HTMLElement>('[data-workspace-restore]')?.hidden, true);
   assert.equal(app.router.calls.filter((call) => call.path === restorePath).length, 1);
 });
 
 test('run detail node topology renders an icon glyph instead of undefined', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const workflow = app.evaluate('structuredClone(state.data.workflows[0])');
+  const workflow = app.evaluate('structuredClone(state.data.workflows[0])') as RunWorkflow;
   const nodes = Object.fromEntries((workflow.nodes || []).map((node) => [node.id, { status: 'succeeded', attempt: 1 }]));
   const run = {
-    ...app.evaluate('structuredClone(state.data.runs[0])'), status: 'succeeded', finishedAt: '2026-10-21T10:05:00Z',
+    ...(app.evaluate('structuredClone(state.data.runs[0])') as Record<string, unknown>), status: 'succeeded', finishedAt: '2026-10-21T10:05:00Z',
     workflowSnapshot: workflow, nodes,
   };
   app.router.get('/api/runs/run-1', run);
   app.evaluate(`state.data.runs=[${JSON.stringify(run)}];state.selectedRun='run-1';state.activeRun=state.data.runs[0]`);
   app.evaluate(`switchView('runs');showRunDetail('run-1')`);
   await settle(6);
-  const graph = app.document.querySelector('#runsView .run-graph');
+  const graph = app.document.querySelector('#runsView .run-graph')!;
   assert.ok(graph, 'run detail should render the node topology');
   const icons = [...graph.querySelectorAll('.graph-node .node-icon')];
   assert.equal(icons.length, (workflow.nodes || []).length, 'each topology node should have one icon slot');
   for (const icon of icons) {
-    assert.equal(icon.textContent.trim(), '', 'node icon must not render stray text');
+    assert.equal(icon.textContent?.trim(), '', 'node icon must not render stray text');
     assert.ok(icon.querySelector('svg'), 'node icon should render an svg glyph');
   }
-  assert.doesNotMatch(graph.textContent, /undefined/);
+  assert.doesNotMatch(graph.textContent || '', /undefined/);
 });
 
 test('run filtering, paging, status actions, and list/detail transitions remain interactive', async (t) => {
@@ -371,10 +410,10 @@ test('run filtering, paging, status actions, and list/detail transitions remain 
       status:['running','failed','succeeded','queued'][i%4],createdAt:new Date(Date.now()-i*60000).toISOString()}));
     state.runFilter='all';state.runQuery='';renderRuns();
   `);
-  app.document.querySelector('[data-page-key="runs"][data-page="2"]')?.click();
-  for (const button of app.document.querySelectorAll('#runsView [data-run-filter], #runsView .run-filter')) button.click();
+  app.document.querySelector<HTMLElement>('[data-page-key="runs"][data-page="2"]')?.click();
+  for (const button of app.document.querySelectorAll<HTMLElement>('#runsView [data-run-filter], #runsView .run-filter')) button.click();
   app.evaluate(`showRunList();showRunDetail('run-2');showRunList();renderRunFilterCounts(state.data.runs)`);
-  assert.match(app.document.querySelector('#runsView').textContent, /共 28 条|运行记录/);
+  assert.match(app.document.querySelector('#runsView')?.textContent || '', /共 28 条|运行记录/);
 });
 
 test('run search counts respect the keyword while project totals stay cumulative', async (t) => {
@@ -394,22 +433,22 @@ test('run search counts respect the keyword while project totals stay cumulative
     document.querySelector('#runSearch').value='发布';
     renderRuns();
   `);
-  const total = app.document.querySelector('#runOverview').textContent;
+  const total = app.document.querySelector('#runOverview')?.textContent || '';
   assert.match(total, /本项目累计.*Token42/);
-  assert.match(app.document.querySelector('#runFilterScope').textContent, /当前搜索结果/);
-  assert.equal(app.document.querySelector('[data-run-filter="waiting"] .sliding-tab-count').textContent, '0');
-  app.document.querySelector('#clearRunSearch').click();
-  assert.equal(app.document.querySelector('#runSearch').value, '');
+  assert.match(app.document.querySelector('#runFilterScope')?.textContent || '', /当前搜索结果/);
+  assert.equal(app.document.querySelector('[data-run-filter="waiting"] .sliding-tab-count')?.textContent, '0');
+  app.document.querySelector<HTMLElement>('#clearRunSearch')?.click();
+  assert.equal(app.document.querySelector<HTMLInputElement>('#runSearch')?.value, '');
   assert.equal(app.evaluate('state.runFilter'), 'waiting');
   assert.equal(app.evaluate('state.runWorkflowFilter === state.data.workflows[0].id'), true);
-  assert.equal(app.document.querySelector('[data-run-filter="waiting"] .sliding-tab-count').textContent, '1');
-  assert.equal(app.document.querySelector('#runOverview').textContent, total);
+  assert.equal(app.document.querySelector('[data-run-filter="waiting"] .sliding-tab-count')?.textContent, '1');
+  assert.equal(app.document.querySelector('#runOverview')?.textContent, total);
 });
 
 test('conversation workspaces stay out of LOOP run lists and counts but keep their requirement', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const out = JSON.parse(app.evaluate(`
+  const out = JSON.parse(String(app.evaluate(`
     const pid=state.projectFilter||state.data.projects[0].id;
     state.data.issues=[...(state.data.issues||[]),{id:'iss-conv',projectId:pid,number:42,title:'修复登录页文案',workflowId:state.data.workflows[0].id}];
     state.data.runs=[
@@ -428,7 +467,7 @@ test('conversation workspaces stay out of LOOP run lists and counts but keep the
     const box=document.createElement('div');box.innerHTML=issueRow(issue);
     const row=[...box.querySelectorAll('.issue-table-row > *')].map(c=>c.textContent.trim());
     JSON.stringify({ids,total,overview,searched,live:liveRuns().map(r=>r.id),latest:latestIssueRun(issue,null)?.id||null,sop:issueSOPLabel(issue),row,palette:commandCatalog().filter(x=>x.kind==='运行').length})
-  `));
+  `))) as ConvWorkspaceSummary;
   assert.deepEqual(out.ids, ['sop-1']);
   assert.match(out.total, /共 1 条/);
   assert.doesNotMatch(out.overview, /999/);
@@ -443,31 +482,31 @@ test('conversation workspaces stay out of LOOP run lists and counts but keep the
   app.router.get('/api/runs/ws-review', app.evaluate("structuredClone(state.data.runs.find(r=>r.id==='ws-review'))"));
   app.evaluate(`showRunDetail('ws-review')`);
   await settle(8);
-  assert.match(app.document.querySelector('#runDetail').textContent, /对话工作区/);
+  assert.match(app.document.querySelector('#runDetail')?.textContent || '', /对话工作区/);
 });
 
 test('run detail waits for an authoritative response and reacts to a failure while sibling work changes', async t => {
   const app = await loadApp();
   t.after(app.close);
-  const workflow = app.evaluate('structuredClone(state.data.workflows[0])');
+  const workflow = app.evaluate('structuredClone(state.data.workflows[0])') as RunWorkflow;
   const run = {id:'run-loading',workflowId:workflow.id,workflowSnapshot:workflow,
     revision:3,status:'running',createdAt:new Date().toISOString(),executionContext:{projectId:'project-1'},
     nodes:{'node-1':{status:'failed',error:'exit 1'},'node-2':{status:'succeeded',attempt:1}}};
-  let release;
+  let release!: (value: unknown) => void;
   app.router.get('/api/runs/run-loading',()=>new Promise(resolve=>{release=resolve}));
   app.evaluate(`state.data.runs=[${JSON.stringify({...run,revision:2,nodes:{},workflowSnapshot:{id:workflow.id,name:workflow.name}})}];
     switchView('runs');showRunDetail('run-loading');`);
-  const host = app.document.querySelector('#runDetail');
-  assert.match(host.querySelector('[role="status"]').textContent,/正在读取运行详情/);
+  const host = app.document.querySelector('#runDetail')!;
+  assert.match(host.querySelector('[role="status"]')?.textContent || '',/正在读取运行详情/);
   assert.equal(host.querySelector('.run-detail-header'),null);
   release(run);
   await settle(8);
-  assert.match(host.querySelector('.run-header-main .status').textContent,/节点失败，正在收尾/);
+  assert.match(host.querySelector('.run-header-main .status')?.textContent || '',/节点失败，正在收尾/);
   assert.equal(host.querySelector('[data-pause-run],[data-cancel-run]'),null);
-  assert.match(host.querySelector('[data-run-node="node-2"]').textContent,/执行完成/);
+  assert.match(host.querySelector('[data-run-node="node-2"]')?.textContent || '',/执行完成/);
   assert.ok(host.querySelector('[data-run-node="node-2"] .run-step-done'));
   app.evaluate(`applyRunPayload(${JSON.stringify({...run,revision:4,nodes:{...run.nodes,'node-2':{status:'running',attempt:2}}})})`);
-  assert.match(host.querySelector('.run-header-main .status').textContent,/运行中 · 有节点失败/);
+  assert.match(host.querySelector('.run-header-main .status')?.textContent || '',/运行中 · 有节点失败/);
   assert.ok(host.querySelector('[data-pause-run]'));
   assert.ok(host.querySelector('[data-cancel-run]'));
 });
@@ -475,7 +514,7 @@ test('run detail waits for an authoritative response and reacts to a failure whi
 test('a failed script override requires opening advanced recovery and confirming the exact attempt', async t => {
   const app = await loadApp();
   t.after(app.close);
-  const workflow=app.evaluate('structuredClone(state.data.workflows[0])');
+  const workflow=app.evaluate('structuredClone(state.data.workflows[0])') as RunWorkflow;
   workflow.nodes[0].type='script';
   const run={id:'run-script-recovery',workflowId:workflow.id,workflowSnapshot:workflow,status:'failed',createdAt:new Date().toISOString(),
     nodes:{'node-1':{status:'failed',error:'exit status 1',attempt:3,reworkCount:1}}};
@@ -485,26 +524,27 @@ test('a failed script override requires opening advanced recovery and confirming
     var overrideConfirmed=false,overrideDialog=null;
     afConfirm=async options=>{overrideDialog=options;return overrideConfirmed}`);
   await settle(8);
-  const host=app.document.querySelector('#runDetail');
+  const host=app.document.querySelector('#runDetail')!;
   assert.equal(host.querySelector('.run-detail-header [data-pass-node], [data-approve]'),null);
-  const advance=host.querySelector('.run-advanced-recovery');
+  const advance=host.querySelector<HTMLDetailsElement>('.run-advanced-recovery')!;
   assert.equal(advance.open,false);
   advance.open=true;
-  const pass=advance.querySelector('[data-pass-node]');
-  await pass.onclick();
+  const pass=advance.querySelector<HTMLElement>('[data-pass-node]')!;
+  await (pass.onclick as (() => Promise<void>) | null)?.();
   assert.equal(app.router.calls.some(c=>c.path==='/api/runs/run-script-recovery/pass'),false);
   assert.equal(app.evaluate('overrideDialog.isDanger'),true);
   app.evaluate('overrideConfirmed=true');
-  await pass.onclick();
-  const call=app.router.calls.find(c=>c.path==='/api/runs/run-script-recovery/pass');
-  assert.equal(call.body.nodeId,'node-1');
-  assert.deepEqual(call.body.expected,{status:'failed',attempt:3,reworkCount:1});
+  await (pass.onclick as (() => Promise<void>) | null)?.();
+  const call=app.router.calls.find(c=>c.path==='/api/runs/run-script-recovery/pass')!;
+  const callBody = call.body as { nodeId: string; expected: unknown };
+  assert.equal(callBody.nodeId,'node-1');
+  assert.deepEqual(callBody.expected,{status:'failed',attempt:3,reworkCount:1});
 });
 
 test('run topology keeps independent branches on their own dependency paths', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const workflow = app.evaluate('structuredClone(state.data.workflows[0])');
+  const workflow = app.evaluate('structuredClone(state.data.workflows[0])') as RunWorkflow;
   workflow.nodes = ['design', 'api-dev', 'api-review', 'api-test', 'web-dev', 'web-review', 'web-test', 'integrate']
     .map(id => ({ id, name: id, type: 'agent' }));
   const edges = [
@@ -519,25 +559,25 @@ test('run topology keeps independent branches on their own dependency paths', as
     finishedAt: new Date(Date.UTC(2026, 9, 21, 10, i + 5)).toISOString(),
   }]));
   const run = {
-    ...app.evaluate('structuredClone(state.data.runs[0])'), status: 'succeeded',
+    ...(app.evaluate('structuredClone(state.data.runs[0])') as Record<string, unknown>), status: 'succeeded',
     workflowSnapshot: workflow, nodes,
   };
   app.router.get('/api/runs/run-1', run);
   app.evaluate(`switchView('runs');showRunDetail('run-1')`);
   await settle(6);
 
-  const graph = app.document.querySelector('#runDetail .run-graph');
-  assert.deepEqual([...graph.querySelectorAll('[data-run-edge-source]')].map(path =>
+  const graph = app.document.querySelector('#runDetail .run-graph')!;
+  assert.deepEqual([...graph.querySelectorAll<HTMLElement>('[data-run-edge-source]')].map(path =>
     [path.dataset.runEdgeSource, path.dataset.runEdgeTarget]), edges);
-  const card = id => graph.querySelector('[data-run-node="' + id + '"]');
-  const lane = id => Number.parseFloat(card(id).style.top);
+  const card = (id: string) => graph.querySelector<HTMLElement>('[data-run-node="' + id + '"]')!;
+  const lane = (id: string) => Number.parseFloat(card(id).style.top);
   assert.equal(lane('api-dev'), lane('api-review'));
   assert.equal(lane('api-review'), lane('api-test'));
   assert.equal(lane('web-dev'), lane('web-review'));
   assert.equal(lane('web-review'), lane('web-test'));
   assert.ok(lane('api-dev') < lane('design') && lane('design') < lane('web-dev'));
   assert.equal(lane('design'), lane('integrate'));
-  const shortcut=graph.querySelector('[data-run-edge-source="design"][data-run-edge-target="integrate"]').getAttribute('d');
+  const shortcut=graph.querySelector('[data-run-edge-source="design"][data-run-edge-target="integrate"]')?.getAttribute('d') || '';
   assert.doesNotMatch(shortcut,/ C | Q /,'the unobstructed straight shortcut uses a straight horizontal rail');
   const [,startX,startY,,endX,endY]=shortcut.split(' ').map(Number);
   assert.equal(startY,endY,'the shortcut stays horizontal through the corridor');
@@ -545,33 +585,33 @@ test('run topology keeps independent branches on their own dependency paths', as
   assert.ok(startY>lane('api-review')+Number.parseFloat(card('api-review').style.height)&&startY<lane('web-review'),
     'the shortcut uses the gap between the branches');
   assert.ok(endX<Number.parseFloat(card('integrate').style.left),'the arrow stops just shy of the target border');
-  const webLong=graph.querySelector('[data-run-edge-source="web-test"][data-run-edge-target="integrate"]').getAttribute('d');
+  const webLong=graph.querySelector('[data-run-edge-source="web-test"][data-run-edge-target="integrate"]')?.getAttribute('d') || '';
   assert.match(webLong,/ Q /,'branch merges use rounded orthogonal turns');
   const mergeArrows=[...graph.querySelectorAll('[data-run-edge-target="integrate"]')].filter(p=>p.getAttribute('marker-end'));
   assert.equal(mergeArrows.length,1,'merged target edges share one idle terminal arrow');
   assert.equal(graph.querySelectorAll('.run-graph-junction').length,2,'fan-out and fan-in rails render branch and merge junctions');
   const webNode=card('web-test');
   webNode.dispatchEvent(new app.window.MouseEvent('mouseover',{bubbles:true}));
-  assert.ok(graph.querySelector('[data-run-edge-source="web-test"]').classList.contains('is-highlighted'));
-  assert.ok(graph.querySelector('[data-run-edge-source="design"][data-run-edge-target="integrate"]').classList.contains('is-dimmed'));
+  assert.ok(graph.querySelector('[data-run-edge-source="web-test"]')?.classList.contains('is-highlighted'));
+  assert.ok(graph.querySelector('[data-run-edge-source="design"][data-run-edge-target="integrate"]')?.classList.contains('is-dimmed'));
   webNode.dispatchEvent(new app.window.MouseEvent('mouseout',{bubbles:true}));
-  assert.deepEqual([...graph.querySelectorAll('[data-run-edge-source]')].map(path =>
+  assert.deepEqual([...graph.querySelectorAll<HTMLElement>('[data-run-edge-source]')].map(path =>
     [path.dataset.runEdgeSource, path.dataset.runEdgeTarget]), edges,'hover cleanup preserves edge order');
-  assert.doesNotMatch(graph.textContent, /阶段|并行 2/);
+  assert.doesNotMatch(graph.textContent || '', /阶段|并行 2/);
   const clock=new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
   const start=clock.format(new Date(nodes['api-review'].startedAt));
   const end=clock.format(new Date(nodes['api-review'].finishedAt));
-  assert.equal(card('api-review').querySelector('.graph-node-time').textContent, start + ' → ' + end);
+  assert.equal(card('api-review').querySelector('.graph-node-time')?.textContent, start + ' → ' + end);
   card('web-review').click();
-  assert.equal(app.document.querySelector('#runDetail .node-inspector h3').textContent, 'web-review');
-  const patchHTML=app.evaluate(`nodeArtifactCardHTML({id:'art-patch',name:'repository-patch.patch',path:'repository-patch.patch',attempt:1,size:512},true)`);
+  assert.equal(app.document.querySelector('#runDetail .node-inspector h3')?.textContent, 'web-review');
+  const patchHTML=String(app.evaluate(`nodeArtifactCardHTML({id:'art-patch',name:'repository-patch.patch',path:'repository-patch.patch',attempt:1,size:512},true)`));
   assert.match(patchHTML,/<span class="artifact-file-icon"[^>]*>PATCH<\/span>/);
 });
 
 test('cross-column connectors use clear horizontal tracks and detour without crossing', async (t) => {
   const app=await loadApp();
   t.after(app.close);
-  const result=JSON.parse(app.evaluate(`JSON.stringify((() => {
+  const result=JSON.parse(String(app.evaluate(`JSON.stringify((() => {
     const positions=new Map([
       ['design',{column:0,left:0,top:46}],
       ['backend',{column:1,left:238,top:0}],
@@ -586,7 +626,7 @@ test('cross-column connectors use clear horizontal tracks and detour without cro
       {index:2,source:'backend',target:'integrate'},
     ];
     return Object.fromEntries(runGraphLongEdges(edges,positions,192,76));
-  })())`));
+  })())`))) as Record<number, { lane: number; direct: boolean }>;
   assert.deepEqual(result[0],{lane:130,direct:true},'the unobstructed lower branch stays level until the merge');
   assert.deepEqual(result[1],{lane:84,direct:true},'the shortcut keeps the clear center corridor');
   assert.equal(result[2].direct,false);
@@ -596,7 +636,7 @@ test('cross-column connectors use clear horizontal tracks and detour without cro
 test('column-gap vertical rails keep >=10px clearance across diamonds, dense fan-outs, and cycles', async (t) => {
   const app=await loadApp();
   t.after(app.close);
-  const report=JSON.parse(app.evaluate(`JSON.stringify((() => {
+  const report=JSON.parse(String(app.evaluate(`JSON.stringify((() => {
     function renderProbe(nodeIds, edgePairs) {
       const wf={id:'w',name:'w',nodes:nodeIds.map(id=>({id,name:id,type:'agent'})),
         edges:edgePairs.map(([source,target])=>({source,target,when:'success'}))};
@@ -667,7 +707,7 @@ test('column-gap vertical rails keep >=10px clearance across diamonds, dense fan
       cyclicHits:cyclic.hits.length,
       outOfBounds,
     };
-  })())`));
+  })())`))) as TopologyReport;
   assert.equal(report.diamondHits,0);
   assert.ok(report.diamondGap>=12,'2x2 diamond crossing vertical rails keep generous clearance');
   assert.equal(report.fanout3Hits,0,'3 branching sources in one column separate cleanly');
@@ -679,14 +719,14 @@ test('column-gap vertical rails keep >=10px clearance across diamonds, dense fan
 test('a graph node that has not started or finished hides the zero default time', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  const workflow = app.evaluate('structuredClone(state.data.workflows[0])');
+  const workflow = app.evaluate('structuredClone(state.data.workflows[0])') as RunWorkflow;
   const [first, second] = workflow.nodes;
   const nodes = {
     [first.id]: { status: 'pending', startedAt: '0001-01-01T00:00:00Z', finishedAt: '0001-01-01T00:00:00Z' },
     [second.id]: { status: 'running', startedAt: '2026-10-21T10:04:00Z', finishedAt: '0001-01-01T00:00:00Z' },
   };
   const run = {
-    ...app.evaluate('structuredClone(state.data.runs[0])'), status: 'running',
+    ...(app.evaluate('structuredClone(state.data.runs[0])') as Record<string, unknown>), status: 'running',
     workflowSnapshot: workflow, nodes,
   };
   app.router.get('/api/runs/run-1', run);
@@ -694,14 +734,14 @@ test('a graph node that has not started or finished hides the zero default time'
   app.evaluate(`switchView('runs');showRunDetail('run-1')`);
   await settle(6);
   const cards = [...app.document.querySelectorAll('#runDetail .graph-node')];
-  const times = cards.map(card => card.querySelector('.graph-node-time').textContent);
+  const times = cards.map(card => card.querySelector('.graph-node-time')?.textContent || '');
   assert.ok(times.some(text => text === ''), 'an unstarted node has no time window');
   assert.ok(times.some(text => text.includes('现在') && !text.includes('0001')));
   assert.ok(times.every(text => !text.includes('0001')), times.join(' | '));
 });
 
 /** 渲染正在执行的节点，保留真实详情页与实时更新入口。 */
-function renderActivityFixture(app) {
+function renderActivityFixture(app: LoadedApp) {
   app.evaluate(`
     state.activeRun={...state.data.runs[0],status:'running',pauseRequested:false,cancelRequested:false,
       workflowSnapshot:structuredClone(state.data.workflows[0]),artifacts:[],
@@ -712,7 +752,7 @@ function renderActivityFixture(app) {
 }
 
 /** 同时检查活动文字、节点状态与拓扑卡片的动态呼吸反馈。 */
-function assertInspectorMotion(app, active, message) {
+function assertInspectorMotion(app: LoadedApp, active: boolean, message: string) {
   for (const selector of ['.node-activity-inline', '.node-inspector-status', '[data-run-node="node-1"]']) {
     const element = app.document.querySelector(`#runDetail ${selector}`);
     assert.ok(element, selector);
@@ -725,12 +765,12 @@ test('running node activity keeps its DOM and motion across streamed text update
   t.after(app.close);
   renderActivityFixture(app);
   assertInspectorMotion(app, true, 'initial running node');
-  const activity = app.document.querySelector('#runDetail .node-activity-inline');
-  const text = activity.querySelector('b');
+  const activity = app.document.querySelector<HTMLElement>('#runDetail .node-activity-inline')!;
+  const text = activity.querySelector('b')!;
   const status = app.document.querySelector('#runDetail .node-inspector-status');
   assert.equal(activity.hidden, false);
   app.evaluate(`startLiveRun(state.activeRun.id)`);
-  const stream = app.evaluate('state.runStream');
+  const stream = app.evaluate('state.runStream') as TestRunStream;
   const next = '正在读取 <component> & 接口规范';
   stream.emit({ run: { id: 'run-1', status: 'running', nodes: { 'node-1': { activity: next } } } }, 'run');
   assert.equal(app.document.querySelector('#runDetail .node-activity-inline'), activity);
@@ -743,14 +783,14 @@ test('running node activity keeps its DOM and motion across streamed text update
     'node-1': { status: 'succeeded' }, 'node-2': { status: 'running' },
   } } }, 'run');
   assertInspectorMotion(app, false, 'selected completed node while another node runs');
-  assert.equal(app.document.querySelector('#runDetail [data-run-node="node-2"]').classList.contains('is-running'), true, 'non-selected running node keeps breathing across patchRunLive');
-  assert.equal(activity.querySelector('b').textContent, next, 'completed activity remains readable');
+  assert.equal(app.document.querySelector('#runDetail [data-run-node="node-2"]')?.classList.contains('is-running'), true, 'non-selected running node keeps breathing across patchRunLive');
+  assert.equal(activity.querySelector('b')?.textContent, next, 'completed activity remains readable');
 });
 
 test('terminal, human-waiting, paused and cancelling runs stop inspector motion', async (t) => {
   const app = await loadApp();
   t.after(app.close);
-  for (const [label, runPatch, nodeStatus] of [
+  const cases: Array<[string, Record<string, unknown>, string]> = [
     ['completed', { status: 'succeeded' }, 'succeeded'],
     ['failed', { status: 'failed' }, 'failed'],
     ['cancelled', { status: 'cancelled' }, 'cancelled'],
@@ -758,12 +798,13 @@ test('terminal, human-waiting, paused and cancelling runs stop inspector motion'
     ['paused', { status: 'paused' }, 'running'],
     ['pause requested', { pauseRequested: true }, 'running'],
     ['cancel requested', { cancelRequested: true }, 'running'],
-  ]) {
+  ];
+  for (const [label, runPatch, nodeStatus] of cases) {
     renderActivityFixture(app);
     app.evaluate(`Object.assign(state.activeRun,${JSON.stringify(runPatch)});
       state.activeRun.nodes['node-1'].status=${JSON.stringify(nodeStatus)};patchRunLive(state.activeRun)`);
     assertInspectorMotion(app, false, label);
-    assert.equal(app.document.querySelector('#runDetail .node-activity-inline b').textContent, '正在分析需求', label);
+    assert.equal(app.document.querySelector('#runDetail .node-activity-inline b')?.textContent, '正在分析需求', label);
   }
 });
 
@@ -778,10 +819,10 @@ test('cancelled runs show a previously waiting approval as cancelled without cha
     state.activeRun.nodes['node-2']={status:'running',attempt:1};
     renderRunDetail(state.activeRun);
   `);
-  const host = app.document.querySelector('#runDetail');
-  const gateCard = () => host.querySelector('[data-run-node="node-1"]');
-  const nodeStatus = () => host.querySelector('.node-inspector-status');
-  assert.match(gateCard().textContent, /待确认/);
+  const host = app.document.querySelector('#runDetail')!;
+  const gateCard = () => host.querySelector('[data-run-node="node-1"]')!;
+  const nodeStatus = () => host.querySelector('.node-inspector-status')!;
+  assert.match(gateCard().textContent || '', /待确认/);
   assert.equal(nodeStatus().textContent, '待确认');
 
   for (const status of ['cancelled', 'canceled']) {
@@ -791,19 +832,19 @@ test('cancelled runs show a previously waiting approval as cancelled without cha
           'node-2':{status:'cancelled',attempt:1}}},{list:false});
       `);
       assert.ok(gateCard().classList.contains('cancelled'));
-      assert.match(gateCard().textContent, /已取消/);
+      assert.match(gateCard().textContent || '', /已取消/);
       assert.equal(nodeStatus().textContent, '已取消');
       assert.ok(nodeStatus().classList.contains('cancelled'));
-      assert.equal(host.querySelector('.node-activity-inline').hidden, true);
+      assert.equal(host.querySelector<HTMLElement>('.node-activity-inline')?.hidden, true);
       assert.equal(host.querySelector('[data-approve],[data-reject]'), null);
-      assert.match(host.querySelector('.run-progress-cell').textContent, /2 \/ 2 节点已结束/);
+      assert.match(host.querySelector('.run-progress-cell')?.textContent || '', /2 \/ 2 节点已结束/);
       assert.equal(app.evaluate("runMatchesFilter(state.activeRun,'cancelled')"), true);
       assert.equal(app.evaluate('runDisplayStatus(state.activeRun)'), '已取消');
       assert.equal(app.evaluate("state.activeRun.nodes['node-1'].status"), 'waiting_approval');
 
       app.evaluate(`applyRunPayload({...state.activeRun,status:'waiting'},{list:false})`);
       assert.equal(nodeStatus().textContent, '待确认');
-      assert.match(gateCard().textContent, /待确认/);
+      assert.match(gateCard().textContent || '', /待确认/);
     });
   }
 });
@@ -826,7 +867,7 @@ test('a parent node only animates while its child LOOP is executing', async (t) 
   assertInspectorMotion(app, false, 'child approval node overrides its stale running status');
 
   app.evaluate(`state.childRuns['child-activity'].run.status='cancelled';renderRunDetail(state.activeRun)`);
-  assert.equal(app.document.querySelector('.child-sop-row .status').textContent, '已取消');
+  assert.equal(app.document.querySelector('.child-sop-row .status')?.textContent, '已取消');
   assert.equal(app.document.querySelector('.child-sop-callout.waiting_approval'), null);
 });
 
@@ -855,7 +896,7 @@ test('run detail and artifact preview display strict two-layer knowledge citatio
   t.after(app.close);
 
   const workflow = {
-    ...app.evaluate('structuredClone(state.data.workflows[0])'),
+    ...(app.evaluate('structuredClone(state.data.workflows[0])') as Record<string, unknown>),
     nodes: [{ id: 'node-1', name: '方案设计', type: 'agent' }],
   };
   const knowledgeReads = [
@@ -918,7 +959,7 @@ test('run detail and artifact preview display strict two-layer knowledge citatio
     },
   ];
   const run = {
-    ...app.evaluate('structuredClone(state.data.runs[0])'),
+    ...(app.evaluate('structuredClone(state.data.runs[0])') as Record<string, unknown>),
     id: 'run-kb-1',
     status: 'succeeded',
     finishedAt: '2026-10-21T10:05:00Z',
@@ -952,40 +993,40 @@ test('run detail and artifact preview display strict two-layer knowledge citatio
   app.evaluate(`switchView('runs');showRunDetail('run-kb-1')`);
   await settle(6);
 
-  const kbCard = app.document.querySelector('#runDetail .run-kb-card');
+  const kbCard = app.document.querySelector('#runDetail .run-kb-card')!;
   assert.ok(kbCard, 'node inspector should render .run-kb-card');
-  assert.match(kbCard.textContent, /实际使用 1 篇 · 检索读取 3 篇/);
-  assert.match(kbCard.textContent, /部署规范\.md/);
-  assert.match(kbCard.textContent, /发布流程\.md/);
-  assert.match(kbCard.textContent, /排障手册\.md/);
-  assert.match(kbCard.textContent, /\[1\] 已用于回答/);
-  assert.match(kbCard.textContent, /已读正文 · 未引用/);
-  assert.match(kbCard.textContent, /仅检索未采用/);
-  assert.doesNotMatch(kbCard.textContent, /目录文档不应混入\.md/);
-  assert.match(kbCard.querySelector('.run-kb-trace').textContent, /list_documents/);
+  assert.match(kbCard.textContent || '', /实际使用 1 篇 · 检索读取 3 篇/);
+  assert.match(kbCard.textContent || '', /部署规范\.md/);
+  assert.match(kbCard.textContent || '', /发布流程\.md/);
+  assert.match(kbCard.textContent || '', /排障手册\.md/);
+  assert.match(kbCard.textContent || '', /\[1\] 已用于回答/);
+  assert.match(kbCard.textContent || '', /已读正文 · 未引用/);
+  assert.match(kbCard.textContent || '', /仅检索未采用/);
+  assert.doesNotMatch(kbCard.textContent || '', /目录文档不应混入\.md/);
+  assert.match(kbCard.querySelector('.run-kb-trace')?.textContent || '', /list_documents/);
 
-  const outputPre = app.document.querySelector('#runDetail .node-output pre');
+  const outputPre = app.document.querySelector('#runDetail .node-output pre')!;
   assert.ok(outputPre, 'node output should render');
-  assert.doesNotMatch(outputPre.textContent, /\[\[knowledge:/);
-  const outCite = outputPre.querySelector('[data-kb-cite="1"]');
+  assert.doesNotMatch(outputPre.textContent || '', /\[\[knowledge:/);
+  const outCite = outputPre.querySelector<HTMLElement>('[data-kb-cite="1"]')!;
   assert.ok(outCite, 'node output should render numbered superscript [1]');
   assert.equal(outCite.textContent, '1');
   assert.equal(app.evaluate(`inspectorNeedsRefresh(document.querySelector('#runDetail'), state.activeRun)`), false);
 
   outCite.click();
-  assert.ok(kbCard.querySelector('[data-kb-doc-index="1"]').classList.contains('is-highlighted'));
+  assert.ok(kbCard.querySelector('[data-kb-doc-index="1"]')?.classList.contains('is-highlighted'));
 
   await app.evaluate(`previewArtifact(state.activeRun, 'art-kb-1')`);
   await settle(3);
-  const modal = app.document.querySelector('#artifactPreview');
-  const mdBody = modal.querySelector('.markdown-body');
-  assert.equal(mdBody.querySelector('code').textContent, '[[knowledge:ev_aaa_1]]');
-  assert.doesNotMatch(mdBody.querySelector('p').textContent.replace(mdBody.querySelector('code').textContent, ''), /\[\[knowledge:/);
+  const modal = app.document.querySelector('#artifactPreview')!;
+  const mdBody = modal.querySelector('.markdown-body')!;
+  assert.equal(mdBody.querySelector('code')?.textContent, '[[knowledge:ev_aaa_1]]');
+  assert.doesNotMatch((mdBody.querySelector('p')?.textContent || '').replace(mdBody.querySelector('code')?.textContent || '', ''), /\[\[knowledge:/);
   assert.ok(mdBody.querySelector('[data-kb-cite="1"]'), 'artifact preview should render numbered superscript [1]');
-  const artFooter = modal.querySelector('.run-kb-artifact-cites');
+  const artFooter = modal.querySelector('.run-kb-artifact-cites')!;
   assert.ok(artFooter, 'artifact preview should render citation footer');
-  assert.match(artFooter.textContent, /实际使用 1 篇 · 检索读取 3 篇/);
-  assert.match(artFooter.textContent, /部署规范\.md/);
+  assert.match(artFooter.textContent || '', /实际使用 1 篇 · 检索读取 3 篇/);
+  assert.match(artFooter.textContent || '', /部署规范\.md/);
 });
 
 test('run detail knowledge citations handle stripped artifacts, attempt isolation, copy cleanup, links, and English i18n', async (t) => {
@@ -996,10 +1037,10 @@ test('run detail knowledge citations handle stripped artifacts, attempt isolatio
   const vm = await import('node:vm');
   const { WEB_ROOT } = await import('../lib/load-app.mjs');
 
-  const workflow = app.evaluate('structuredClone(state.data.workflows[0])');
+  const workflow = app.evaluate('structuredClone(state.data.workflows[0])') as RunWorkflow;
   const firstNodeId = workflow.nodes[0].id;
   const run = {
-    ...app.evaluate('structuredClone(state.data.runs[0])'),
+    ...(app.evaluate('structuredClone(state.data.runs[0])') as Record<string, unknown>),
     id: 'run-kb-edges',
     status: 'succeeded',
     workflowSnapshot: workflow,
@@ -1054,11 +1095,11 @@ test('run detail knowledge citations handle stripped artifacts, attempt isolatio
     ],
   };
 
-  let copied = [];
+  const copied: string[] = [];
   Object.defineProperty(app.window.navigator, 'clipboard', {
     configurable: true,
     value: {
-      writeText: async (txt) => {
+      writeText: async (txt: string) => {
         copied.push(txt);
       },
     },
@@ -1074,13 +1115,13 @@ test('run detail knowledge citations handle stripped artifacts, attempt isolatio
   app.evaluate(`switchView('runs');showRunDetail('run-kb-edges')`);
   await settle(6);
 
-  const kbCard = app.document.querySelector('#runDetail .run-kb-card');
+  const kbCard = app.document.querySelector('#runDetail .run-kb-card')!;
   assert.ok(kbCard, 'node 1 should render .run-kb-card');
-  assert.match(kbCard.textContent, /引用位置：/);
-  assert.match(kbCard.textContent, /artifacts\/report\.md/);
+  assert.match(kbCard.textContent || '', /引用位置：/);
+  assert.match(kbCard.textContent || '', /artifacts\/report\.md/);
 
   // Clicking [data-copy-output] copies formatted citation [1] + References block cleanly.
-  app.document.querySelector('#runDetail [data-copy-output]')?.click();
+  app.document.querySelector<HTMLElement>('#runDetail [data-copy-output]')?.click();
   await settle(2);
   assert.ok(copied.at(-1)?.includes('见规范 [1]'), 'copied node output should convert citation marker to [1]');
   assert.ok(copied.at(-1)?.includes('参考来源:'), 'copied node output should include References');
@@ -1089,14 +1130,14 @@ test('run detail knowledge citations handle stripped artifacts, attempt isolatio
   // Previewing artifact: no button inside <a>, preview copy converts [1], source copy keeps raw marker.
   await app.evaluate(`previewArtifact(state.activeRun, 'art-stripped')`);
   await settle(3);
-  const modal = app.document.querySelector('#artifactPreview');
+  const modal = app.document.querySelector('#artifactPreview')!;
   assert.equal(modal.querySelectorAll('.markdown-body a button').length, 0, 'must not nest <button> inside <a>');
-  modal.querySelector('[data-copy-artifact]')?.click();
+  modal.querySelector<HTMLElement>('[data-copy-artifact]')?.click();
   await settle(2);
   assert.ok(copied.at(-1)?.includes('与正文 [1]。'));
-  modal.querySelector('[data-mode="source"]')?.click();
+  modal.querySelector<HTMLElement>('[data-mode="source"]')?.click();
   await settle(2);
-  modal.querySelector('[data-copy-artifact]')?.click();
+  modal.querySelector<HTMLElement>('[data-copy-artifact]')?.click();
   await settle(2);
   assert.ok(copied.at(-1)?.includes('与正文 [[knowledge:ev_aaa_1]]。'));
 
@@ -1116,9 +1157,9 @@ test('run detail knowledge citations handle stripped artifacts, attempt isolatio
       app.dom.getInternalVMContext(),
     );
   }
-  const enCard = app.document.querySelector('#runDetail .run-kb-card');
-  assert.match(enCard.textContent, /Knowledge base sources/);
-  assert.match(enCard.textContent, /1 doc/);
-  assert.match(enCard.textContent, /部署规范\.md/, 'document title in data-i18n-data must stay intact');
-  assert.match(enCard.textContent, /Used in answer/);
+  const enCard = app.document.querySelector('#runDetail .run-kb-card')!;
+  assert.match(enCard.textContent || '', /Knowledge base sources/);
+  assert.match(enCard.textContent || '', /1 doc/);
+  assert.match(enCard.textContent || '', /部署规范\.md/, 'document title in data-i18n-data must stay intact');
+  assert.match(enCard.textContent || '', /Used in answer/);
 });

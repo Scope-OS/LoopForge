@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadApp, settle } from '../lib/load-app.mjs';
+import { loadApp, settle, type LoadedApp } from '../lib/load-app.mjs';
 
-const pickRunner = (app, selector, id) => app.evaluate(`(()=>{const s=document.querySelector(${JSON.stringify(selector)});s.value=${JSON.stringify(id)};s.dispatchEvent(new Event('change',{bubbles:true}));s.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+const pickRunner = (app: LoadedApp, selector: string, id: string) => app.evaluate(`(()=>{const s=document.querySelector(${JSON.stringify(selector)});s.value=${JSON.stringify(id)};s.dispatchEvent(new Event('change',{bubbles:true}));s.dispatchEvent(new Event('input',{bubbles:true}))})()`);
 
 test('role and LOOP step machine pickers load the machines shared with their project', async (t) => {
   const app = await loadApp();
@@ -22,12 +22,12 @@ test('role and LOOP step machine pickers load the machines shared with their pro
     openAgentWizard({id:'role',name:'Role',projectId:'one',prompt:'Write',executionRunnerId:'shared'});
   `);
   await settle(5);
-  const role = app.document.querySelector('#agentForm [name="executionRunnerId"]');
-  assert.equal(role.closest('label').hidden, false);
+  const role = app.document.querySelector<HTMLSelectElement>('#agentForm [name="executionRunnerId"]')!;
+  assert.equal(role.closest('label')!.hidden, false);
   assert.equal(role.value, 'shared');
   assert.deepEqual([...role.options].map(option => option.value), ['', 'shared', 'idle']);
   assert.match(role.options[2].textContent, /离线/);
-  const node = app.document.querySelector('#flowExecutionRunner');
+  const node = app.document.querySelector<HTMLSelectElement>('#flowExecutionRunner')!;
   node.value = 'shared';
   node.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   assert.equal(app.evaluate('state.workflow.nodes[0].executionRunnerId'), 'shared');
@@ -49,7 +49,7 @@ test('a generic template role does not offer an execution machine', async (t) =>
   `);
   await settle(3);
   assert.equal(app.document.querySelector('#flowExecutionRunner'), null);
-  assert.equal(app.document.querySelector('#agentForm [name="executionRunnerId"]').closest('label').hidden, true);
+  assert.equal(app.document.querySelector('#agentForm [name="executionRunnerId"]')!.closest('label')!.hidden, true);
 });
 
 test('changing only the role machine checks whether that machine enables the CLI', async (t) => {
@@ -79,8 +79,8 @@ test('changing only the role machine checks whether that machine enables the CLI
   assert.ok(app.router.calls.some((call) => call.path.startsWith('/api/executor-models') && new URLSearchParams(call.url.search).get('runnerId') === 'm-codex'));
   await app.evaluate(`persistAgent($('#agentForm'))`);
   assert.equal(puts().length, 1);
-  assert.equal(puts()[0].body.executionRunnerId, 'm-codex');
-  assert.equal(puts()[0].body.executorId, 'codex');
+  assert.equal((puts()[0].body as { executionRunnerId: string; executorId: string }).executionRunnerId, 'm-codex');
+  assert.equal((puts()[0].body as { executionRunnerId: string; executorId: string }).executorId, 'codex');
 
   await open();
   pickRunner(app, '#agentForm [name="executionRunnerId"]', 'm-claude');
@@ -97,7 +97,7 @@ test('the role CLI picker waits for the new machine and keeps the current choice
     { id: 'm-codex', name: 'Codex box', status: 'online', canUseInProject: true, runtimes: [{ provider: 'codex', status: 'online' }] },
   ]);
   const catalog = { codebuddy: { models: [] }, claude: { models: [] }, codex: { configured: true, models: [{ id: 'gpt-5' }] } };
-  let complete;
+  let complete!: () => void;
   app.router.get(/^\/api\/executor-models/, (call) => new URLSearchParams(call.url.search).get('runnerId')
     ? new Promise((resolve) => { complete = () => resolve(catalog); })
     : catalog);
@@ -108,7 +108,7 @@ test('the role CLI picker waits for the new machine and keeps the current choice
     openAgentWizard(state.data.agents[0],1,{loaded:true});
   `);
   await settle();
-  const executor = () => app.document.querySelector('#agentForm [name="executorId"]');
+  const executor = () => app.document.querySelector<HTMLSelectElement>('#agentForm [name="executorId"]')!;
   assert.equal(executor().value, 'codex');
   pickRunner(app, '#agentForm [name="executionRunnerId"]', 'm-codex');
   await settle();
@@ -138,7 +138,7 @@ test('a LOOP step warns when its machine does not enable the role CLI', async (t
     renderProperties();
   `);
   await settle(5);
-  const warning = () => app.document.querySelector('#flowExecutionRunnerWarning');
+  const warning = () => app.document.querySelector<HTMLElement>('#flowExecutionRunnerWarning')!;
   assert.equal(warning().hidden, true);
   pickRunner(app, '#flowExecutionRunner', 'claude-box');
   await settle(3);
@@ -158,7 +158,7 @@ test('a requirement can pick a project machine, keep it, and clear it', async (t
   app.router.get('/api/runners?projectId=two', [
     { id: 'other', name: 'Other machine', status: 'online', canUseInProject: true },
   ]);
-  app.router.put('/api/issues', (call) => ({ ...issue, ...call.body }));
+  app.router.put('/api/issues', (call) => ({ ...issue, ...(call.body as Record<string, unknown>) }));
   app.evaluate(`
     state.currentUser={id:1};
     state.projectFilter='one';
@@ -167,34 +167,34 @@ test('a requirement can pick a project machine, keep it, and clear it', async (t
     openIssue(state.data.issues[0]);
   `);
   await settle(4);
-  const select = app.document.querySelector('#issueForm [name="executionRunnerId"]');
+  const select = app.document.querySelector<HTMLSelectElement>('#issueForm [name="executionRunnerId"]')!;
   assert.equal(select.value, 'shared');
   assert.deepEqual([...select.options].map((option) => option.value), ['', 'shared', 'gpu']);
   assert.match(select.options[0].textContent, /跟随 LOOP/);
   const puts = () => app.router.calls.filter((call) => call.path === '/api/issues' && call.method === 'PUT');
 
-  app.document.querySelector('#issueForm button[type="submit"]').click();
+  app.document.querySelector<HTMLElement>('#issueForm button[type="submit"]')!.click();
   await settle(3);
-  assert.equal(puts().at(-1).body.executionRunnerId, 'shared');
+  assert.equal((puts().at(-1)!.body as { executionRunnerId: string }).executionRunnerId, 'shared');
 
   app.evaluate(`openIssue(state.data.issues[0])`);
   await settle(4);
   pickRunner(app, '#issueForm [name="executionRunnerId"]', 'gpu');
-  app.document.querySelector('#issueForm button[type="submit"]').click();
+  app.document.querySelector<HTMLElement>('#issueForm button[type="submit"]')!.click();
   await settle(3);
-  assert.equal(puts().at(-1).body.executionRunnerId, 'gpu');
+  assert.equal((puts().at(-1)!.body as { executionRunnerId: string }).executionRunnerId, 'gpu');
 
   app.evaluate(`openIssue(state.data.issues[0])`);
   await settle(4);
   pickRunner(app, '#issueForm [name="executionRunnerId"]', '');
-  app.document.querySelector('#issueForm button[type="submit"]').click();
+  app.document.querySelector<HTMLElement>('#issueForm button[type="submit"]')!.click();
   await settle(3);
-  assert.equal(puts().at(-1).body.executionRunnerId, '');
+  assert.equal((puts().at(-1)!.body as { executionRunnerId: string }).executionRunnerId, '');
 
   // Moving the requirement to another project offers that project's machines only.
   app.evaluate(`openIssue(state.data.issues[0])`);
   await settle(4);
-  const project = app.document.querySelector('#issueForm [name="projectId"]');
+  const project = app.document.querySelector<HTMLSelectElement>('#issueForm [name="projectId"]')!;
   project.value = 'two';
   project.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
