@@ -52,7 +52,7 @@ export function useExecutionMachines(
   readOnly: boolean,
   onError: (message: string) => void,
   bindMachine: (runnerId: string) => Promise<DefaultRunnerResponse>,
-  draftTarget: ExecutionTargetDraftLike | null | undefined,
+  draftTarget: ExecutionTargetDraftLike | null | undefined = null,
   projectId = "",
 ): UseExecutionMachinesResult {
   const [loaded, setLoaded] = useState<LoadedMachinesState | null>(null);

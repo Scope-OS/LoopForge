@@ -2,7 +2,16 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const chat = {
+import type { ChatSession } from "../src/useChat.js";
+
+const chat: Record<string, unknown> & {
+  sessions: ChatSession[];
+  session: ChatSession | null;
+  activeId: string | null;
+  open: ReturnType<typeof vi.fn>;
+  refresh: ReturnType<typeof vi.fn>;
+  setError: ReturnType<typeof vi.fn>;
+} = {
   user: { id: 1, loginName: "tester", chineseName: "测试用户" },
   users: [{ id: 1, loginName: "tester", chineseName: "测试用户" }],
   projects: [{ id: "p1", name: "核心平台", ownerId: 1, members: [] }],
@@ -47,10 +56,10 @@ const chat = {
 
 vi.mock("../src/useChat.js", () => ({ useChat: () => chat }));
 vi.mock("../src/useLocalConversations.js", () => ({
-  useLocalConversations: (value) => value,
+  useLocalConversations: (value: unknown) => value,
 }));
 vi.mock("../src/runs.js", async (original) => ({
-  ...(await original()),
+  ...(await original<typeof import("../src/runs.js")>()),
   useConversationRuns: () => [],
 }));
 vi.mock("mermaid", () => ({
@@ -72,6 +81,7 @@ describe("App 2-tab sidebar actions (personal / scheduled & scheduled rerun)", (
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     globalThis.fetch = originalFetch;
   });
 
@@ -93,7 +103,7 @@ describe("App 2-tab sidebar actions (personal / scheduled & scheduled rerun)", (
         updatedAt: "2026-11-26T09:00:00Z",
       },
     ];
-    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => [] }));
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => [] })));
 
     render(<App />);
     const toggle = screen.queryByRole("button", { name: "显示会话侧边栏" });
@@ -124,8 +134,8 @@ describe("App 2-tab sidebar actions (personal / scheduled & scheduled rerun)", (
     chat.activeId = "sched-s1";
     chat.session = schedSession;
 
-    const calls = [];
-    globalThis.fetch = vi.fn(async (url, init = {}) => {
+    const calls: Array<{ url: string; method: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL | Request, init: RequestInit = {}) => {
       calls.push({ url: String(url), method: init.method || "GET" });
       if (String(url) === "/api/schedule-jobs") {
         return {
@@ -142,7 +152,7 @@ describe("App 2-tab sidebar actions (personal / scheduled & scheduled rerun)", (
         };
       }
       return { ok: true, status: 200, json: async () => [] };
-    });
+    }));
 
     render(<App />);
 

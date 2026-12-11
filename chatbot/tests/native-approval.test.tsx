@@ -7,10 +7,11 @@ import NativeApprovalPanel, {
   hasHiddenFields,
   localizedSummary,
 } from "../src/NativeApprovalPanel";
+import type { NativeApprovalItem, UseNativeApprovalsResult } from "../src/useNativeApprovals.js";
 
 const decide = vi.fn();
-const waited = (seconds) => new Date(Date.now() - (seconds * 1000 + 500)).toISOString();
-const approvals = (items, extra = {}) => ({
+const waited = (seconds: number) => new Date(Date.now() - (seconds * 1000 + 500)).toISOString();
+const approvals = (items: NativeApprovalItem[], extra: Partial<UseNativeApprovalsResult> = {}) => ({
   items,
   count: items.length,
   saving: "",
@@ -42,7 +43,7 @@ test("the card states the tool, the redacted command and the risk of a push", ()
   // 时效说明不写分钟数，避免与后端的审批超时漂移。
   expect(screen.getByText(/本次审批会失效/)).toBeInTheDocument();
   expect(screen.queryByText(/\d+\s*分钟/)).toBeNull();
-  const card = container.querySelector(".native-approval");
+  const card = container.querySelector(".native-approval")!;
   expect(card.getAttribute("data-approval-id")).toBe("a1");
   expect(card.getAttribute("data-tool")).toBe("Bash");
   // 主操作在最右，DOM 顺序即焦点顺序。
@@ -74,7 +75,7 @@ test("English approval describes the remote write and preserves the command exac
     const { container } = render(<NativeApprovalPanel approvals={approvals([item])} />);
     expect(screen.getByRole("button", { name: "Approve this action" })).toBeEnabled();
     expect(container.querySelector(".native-approval-summary")).toHaveTextContent("GitHub CLI write");
-    expect(container.querySelector("pre").textContent).toBe(command);
+    expect(container.querySelector("pre")?.textContent).toBe(command);
   } finally {
     delete document.documentElement.dataset.lang;
   }
@@ -156,7 +157,7 @@ test("an external MCP write keeps the arguments and flags hidden fields", () => 
   );
   expect(screen.getByText("外部 MCP 写入")).toBeInTheDocument();
   expect(screen.getByText("stories_update")).toBeInTheDocument();
-  expect(container.querySelector("pre").textContent).toContain('"token": "[redacted]"');
+  expect(container.querySelector("pre")?.textContent).toContain('"token": "[redacted]"');
   expect(screen.getByText("包含已隐藏的敏感字段")).toBeInTheDocument();
   expect(
     screen.getByText("会通过平台网关写入第三方系统，影响该 MCP 服务中的数据。"),

@@ -3,7 +3,7 @@ import { api, sessionPath, write } from "./api";
 
 export interface NativeApprovalItem {
   id: string;
-  actorId?: string;
+  actorId?: string | number;
   tool?: string;
   summary?: string;
   decision?: string;
@@ -13,7 +13,7 @@ export interface NativeApprovalItem {
 
 export interface NativeApprovalChatLike {
   session?: { id?: string } | null;
-  user?: { id?: string } | null;
+  user?: { id?: string | number } | null;
   generation?: { id?: string } | null;
   local?: boolean;
   readOnly?: boolean;

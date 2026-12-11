@@ -4,11 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import ActivityTrace, { ReplyTimeline } from "../src/ActivityTrace.jsx";
 import { SubagentSession } from "../src/SubagentSession.jsx";
-import { collectSubagents, mergeActivity } from "../src/activity.js";
+import { collectSubagents, mergeActivity, type ActivityStep } from "../src/activity.js";
 
 const start = "2026-01-01T00:00:00Z";
 const finish = "2026-01-01T00:01:05Z";
-const tool = (id, detail, extra = {}) => ({
+const tool = (id: string, detail: string, extra: Partial<ActivityStep> = {}): ActivityStep => ({
   id,
   kind: "tool",
   tool: "Bash",
@@ -25,9 +25,9 @@ describe("Codex-style activity trace", () => {
     const user = userEvent.setup();
     const observe = vi.fn();
     const disconnect = vi.fn();
-    let nextPage;
+    let nextPage: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     vi.stubGlobal("IntersectionObserver", class {
-      constructor(callback) { nextPage = callback; }
+      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { nextPage = callback; }
       observe = observe;
       disconnect = disconnect;
     });
@@ -41,19 +41,19 @@ describe("Codex-style activity trace", () => {
     const view = render(<ReplyTimeline steps={steps} startedAt={start} finishedAt={finish}
       deferredActivity={{ sessionId: "s1", index: 42, activityRef: "saved", loadActivity }} />);
     expect(loadActivity).not.toHaveBeenCalled();
-    await user.click(view.container.querySelector("summary"));
+    await user.click(view.container.querySelector("summary")!);
     expect(await screen.findByRole("alert")).toHaveTextContent("读取失败");
     await user.click(screen.getByRole("button", { name: "重试" }));
     expect(loadActivity).toHaveBeenCalledTimes(2);
     expect(loadActivity).toHaveBeenLastCalledWith("s1", 42, "saved", 0, undefined);
     expect(await screen.findByText("first command")).toBeInTheDocument();
     expect(observe).toHaveBeenCalledTimes(1);
-    act(() => nextPage([{ isIntersecting: false }]));
+    act(() => nextPage?.([{ isIntersecting: false }]));
     expect(loadActivity).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("second command")).toBeNull();
     expect(screen.getByText("已完成", { exact: true })).toBeInTheDocument();
     expect(screen.queryByText("已中断", { exact: true })).toBeNull();
-    act(() => nextPage([{ isIntersecting: true }]));
+    act(() => nextPage?.([{ isIntersecting: true }]));
     expect(loadActivity).toHaveBeenLastCalledWith("s1", 42, "saved", 1, undefined);
     expect(await screen.findByText("second command")).toBeInTheDocument();
     expect(screen.getByText("first command")).toBeInTheDocument();
@@ -61,9 +61,9 @@ describe("Codex-style activity trace", () => {
   });
 
   test("a subagent loads only its dispatch pages and shows the archived report", async () => {
-    let nextPage;
+    let nextPage: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     vi.stubGlobal("IntersectionObserver", class {
-      constructor(callback) { nextPage = callback; }
+      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { nextPage = callback; }
       observe() {}
       disconnect() {}
     });
@@ -76,7 +76,7 @@ describe("Codex-style activity trace", () => {
     render(<SubagentSession agent={agent} sessionId="s" loadActivity={loadActivity} />);
     expect(await screen.findByText("Assignment")).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: "子 Agent 汇报" })).toBeNull();
-    act(() => nextPage([{ isIntersecting: true }]));
+    act(() => nextPage?.([{ isIntersecting: true }]));
     expect(await screen.findByText("Full archived report")).toBeInTheDocument();
     expect(loadActivity.mock.calls).toEqual([["s", 0, "r", 0, "agent"], ["s", 0, "r", 5, "agent"]]);
   });
@@ -179,7 +179,7 @@ describe("Codex-style activity trace", () => {
       { id: "t1", kind: "text", text: "第一步" },
       tool("a", "pwd", { finishedAt: null }),
     ];
-    const order = (container) =>
+    const order = (container: HTMLElement) =>
       [...container.querySelectorAll(".execution-summary-row, .reply-divider, .execution-body")]
         .map((el) => el.className.split(" ")[0]);
     const view = render(<ReplyTimeline steps={steps} startedAt={start} live />);
@@ -198,7 +198,7 @@ describe("Codex-style activity trace", () => {
     // The line stays visible under the folded elapsed time.
     const divider = view.container.querySelector("summary .reply-divider");
     expect(divider).not.toBeNull();
-    expect(divider.previousElementSibling.className).toBe("execution-summary-row");
+    expect(divider?.previousElementSibling?.className).toBe("execution-summary-row");
   });
 
   test("history without progress notes opens as one round", async () => {

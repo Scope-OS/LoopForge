@@ -37,17 +37,19 @@ test("CodeBuddy key links follow the selected network environment", () => {
   );
   assert.match(
     credentialGuide("codeBuddyApiKey", { codeBuddyInternetEnvironment: "china" })
-      .link,
+      ?.link ?? "",
     /国内站/,
   );
 
   const intl = credentialGuide("codeBuddyApiKey", {});
+  assert.ok(intl);
   assert.equal(intl.url, "https://www.codebuddy.ai/profile/keys");
   const china = credentialGuide("codeBuddyApiKey", {
     codeBuddyInternetEnvironment: "internal",
   });
+  assert.ok(china);
   assert.equal(china.url, "https://copilot.tencent.com/profile/");
-  assert.match(china.link, /国内站/);
+  assert.match(china.link ?? "", /国内站/);
   assert.deepEqual(china.steps, CREDENTIAL_GUIDES.codeBuddyApiKey.steps);
   assert.equal(credentialGuide("gitToken", {}), CREDENTIAL_GUIDES.gitToken);
   assert.equal(credentialGuide("unknown", {}), null);
@@ -61,7 +63,7 @@ test("third-party model keys are flagged before CodeBuddy rejects them", () => {
 });
 
 test("credential errors from the platform link to the right setting", () => {
-  const cases = [
+  const cases: Array<[string, string, boolean]> = [
     ["平台共享 CodeBuddy 支持以下模型（flash）。使用其他模型时，请选择已配置个人凭据的执行器", "executors", false],
     ["请先在个人配置中配置自己的 CodeBuddy API Key", "codeBuddyApiKey", false],
     ["请先配置个人 CodeBuddy API Key", "codeBuddyApiKey", false],
@@ -114,7 +116,7 @@ test("credential errors from the platform link to the right setting", () => {
   for (const [message, field, owner] of cases) {
     const hint = credentialHint(message);
     assert.equal(hint?.field, field, message);
-    assert.equal(hint.owner, owner, message);
+    assert.equal(hint?.owner, owner, message);
   }
 });
 
@@ -128,6 +130,7 @@ test("MCP calls missing a GitHub token point at the Git token", () => {
 
 test("the Git token guide opens the GitHub connection settings", () => {
   const hint = credentialHint("git clone: exit status 128: Authentication failed");
+  assert.ok(hint);
   assert.equal(hint.label, "GitHub Git Token");
   assert.equal(CREDENTIAL_GUIDES.gitToken.url, "/#/settings");
 });
@@ -150,8 +153,9 @@ test("unrelated errors do not suggest personal credentials", () => {
 test("each agent CLI rejection links to its own credential and retry guide", () => {
   for (const [id, label] of Object.entries({cursor: "Cursor CLI", opencode: "OpenCode", agy: "Antigravity", kimi: "Kimi Code", pi: "Pi", dsh: "DeepSeek Harness", zcode: "ZCode"})) {
     const hint = credentialHint(`${label} 拒绝了你的 API Key（401/403）`);
-    assert.equal(hint?.field, `agentCli.${id}`);
-    assert.ok(credentialGuide(hint.field).steps[0].includes(label));
+    assert.ok(hint);
+    assert.equal(hint.field, `agentCli.${id}`);
+    assert.ok(credentialGuide(hint.field)?.steps[0].includes(label));
     assert.ok(credentialFieldConfigured({agentCliCredentials: {[id]: {apiKeyConfigured: true}}}, hint.field));
   }
   assert.equal(credentialHint("拒绝了你的 API Key"), null);

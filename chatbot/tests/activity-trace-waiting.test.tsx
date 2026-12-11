@@ -3,10 +3,16 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { ReplyTimeline } from "../src/ActivityTrace.jsx";
+import type { ActivityStep } from "../src/activity.js";
 
 const start = "2026-01-01T00:00:00Z";
 const finish = "2026-01-01T00:00:05Z";
-const tool = (id, detail, name = "Bash", extra = {}) => ({
+const tool = (
+  id: string,
+  detail: string,
+  name = "Bash",
+  extra: Partial<ActivityStep> = {},
+): ActivityStep => ({
   id,
   kind: "tool",
   tool: name,
@@ -14,7 +20,7 @@ const tool = (id, detail, name = "Bash", extra = {}) => ({
   startedAt: start,
   ...extra,
 });
-const approval = (id, name, summary, input = {}) => ({
+const approval = (id: string, name: string, summary: string, input: Record<string, unknown> = {}) => ({
   id,
   actorId: 1,
   tool: name,
@@ -39,11 +45,11 @@ test("a pending write pauses the reply: waiting title, badge on the row, no spin
   expect(screen.getByText(/待审批 · 已用/)).toBeInTheDocument();
   expect(screen.queryByText(/正在处理/)).toBeNull();
   const row = container.querySelector(".execution-step");
-  expect(row.getAttribute("data-status")).toBe("waiting_approval");
-  expect(row.textContent).toContain("待审批");
+  expect(row?.getAttribute("data-status")).toBe("waiting_approval");
+  expect(row?.textContent).toContain("待审批");
   // 目标仍然可见：等待的是哪条命令一目了然。
-  expect(row.textContent).toContain("git push origin fix");
-  expect(row.querySelector('[data-icon-motion="busy"]')).toBeNull();
+  expect(row?.textContent).toContain("git push origin fix");
+  expect(row?.querySelector('[data-icon-motion="busy"]')).toBeNull();
 });
 
 test("an MCP tool whose name carries a CLI prefix still finds its row", () => {
@@ -60,8 +66,8 @@ test("an MCP tool whose name carries a CLI prefix still finds its row", () => {
     />,
   );
   const row = container.querySelector(".execution-step");
-  expect(row.getAttribute("data-status")).toBe("waiting_approval");
-  expect(row.querySelector(".execution-step-badge")).toHaveTextContent("待审批");
+  expect(row?.getAttribute("data-status")).toBe("waiting_approval");
+  expect(row?.querySelector(".execution-step-badge")).toHaveTextContent("待审批");
 });
 
 test("a tool the CLI named differently still gets a line of its own", () => {
@@ -79,7 +85,7 @@ test("a tool the CLI named differently still gets a line of its own", () => {
   );
   const fallback = container.querySelector('.execution-waiting[data-approval="waiting"]');
   expect(fallback).not.toBeNull();
-  expect(fallback.textContent).toContain("待审批：GitHub CLI 写操作");
+  expect(fallback?.textContent).toContain("待审批：GitHub CLI 写操作");
 });
 
 test("a reply with no tool steps yet still says what it waits for", () => {
@@ -93,7 +99,7 @@ test("a reply with no tool steps yet still says what it waits for", () => {
   );
   const current = container.querySelector('.execution-current[data-approval="waiting"]');
   expect(current).not.toBeNull();
-  expect(current.textContent).toContain("待审批：git push");
+  expect(current?.textContent).toContain("待审批：git push");
   expect(container.textContent).not.toContain("正在处理");
 });
 
@@ -144,7 +150,7 @@ test("a reply ending without a subagent outcome leaves its dispatch interrupted"
   );
   expect(container.querySelector('.execution-step[data-status="running"]')).toHaveTextContent("评审");
   rerender(<ReplyTimeline steps={steps} startedAt={start} finishedAt={finish} />);
-  await user.click(container.querySelector(".execution-trace > summary"));
+  await user.click(container.querySelector(".execution-trace > summary")!);
   expect(await screen.findByText("已中断")).toBeVisible();
   const row = container.querySelector(".execution-step");
   expect(row).toHaveAttribute("data-status", "interrupted");
@@ -168,6 +174,6 @@ test("a folded dispatch round follows each subagent's own outcome", async () => 
   rerender(<ReplyTimeline steps={[{ ...failedAlpha, outcome: "cancelled" }, bravo, progress]} startedAt={start} live />);
   expect(screen.getByText("「Alpha」已取消、「Bravo」已完成")).toBeVisible();
   rerender(<ReplyTimeline steps={[alpha, bravo, progress]} startedAt={start} finishedAt={finish} />);
-  await user.click(container.querySelector(".execution-trace > summary"));
+  await user.click(container.querySelector(".execution-trace > summary")!);
   expect(screen.getByText("「Alpha」已中断、「Bravo」已完成")).toBeVisible();
 });

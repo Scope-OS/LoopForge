@@ -11,8 +11,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function jsonResponse(body, status = 200) {
-  return { ok: status < 400, status, json: async () => body };
+function jsonResponse(body: unknown, status = 200): Response {
+  return { ok: status < 400, status, json: async () => body } as Response;
 }
 
 test("offers install only for a missing CLI failure", () => {
@@ -56,10 +56,10 @@ test("shows English installation progress, retry, and completion notices", async
 });
 
 test("acknowledges the click, follows the install and asks to send again", async () => {
-  let acknowledge;
-  const submission = new Promise((resolve) => { acknowledge = resolve; });
+  let acknowledge: ((value: Response) => void) | undefined;
+  const submission = new Promise<Response>((resolve) => { acknowledge = resolve; });
   let started = false;
-  const fetchMock = vi.fn(async (_url, options) => {
+  const fetchMock = vi.fn(async (_url: string | URL | Request, options?: RequestInit) => {
     if (options?.method === "POST") {
       started = true;
       return submission;
@@ -85,10 +85,10 @@ test("acknowledges the click, follows the install and asks to send again", async
       headers: expect.objectContaining({ Prefer: "respond-async" }),
     }),
   );
-  expect(JSON.parse(fetchMock.mock.calls.find((call) => call[1]?.method === "POST")[1].body)).toEqual({
+  expect(JSON.parse(String(fetchMock.mock.calls.find((call) => call[1]?.method === "POST")?.[1]?.body))).toEqual({
     engine: "opencode",
   });
-  acknowledge(jsonResponse({
+  acknowledge?.(jsonResponse({
     engine: "opencode", status: "installing", phase: "installing",
     startedAt: new Date(Date.now() - 8000).toISOString(),
   }, 202));
@@ -104,7 +104,7 @@ test("acknowledges the click, follows the install and asks to send again", async
 
 test("restores a measured download from the server and follows the change to verification", async () => {
   let checks = 0;
-  const fetchMock = vi.fn(async () => jsonResponse(++checks === 1
+  const fetchMock = vi.fn(async (_url?: string | URL | Request, _options?: RequestInit) => jsonResponse(++checks === 1
     ? { engine: "cursor", status: "installing", phase: "downloading", downloadedBytes: 512, totalBytes: 1024 }
     : { engine: "cursor", status: "installing", phase: "verifying" }));
   vi.stubGlobal("fetch", fetchMock);
@@ -227,10 +227,10 @@ test("the install action and its notice are English in English mode", async () =
   document.documentElement.dataset.lang = "en";
   window.eval(readFileSync(path.resolve(process.cwd(), "../web/i18n-en.js"), "utf8"));
   window.eval(readFileSync(path.resolve(process.cwd(), "../web/i18n.js"), "utf8"));
-  let acknowledge;
-  const submission = new Promise((resolve) => { acknowledge = resolve; });
+  let acknowledge: ((value: Response) => void) | undefined;
+  const submission = new Promise<Response>((resolve) => { acknowledge = resolve; });
   let started = false;
-  vi.stubGlobal("fetch", vi.fn(async (_url, options) => {
+  vi.stubGlobal("fetch", vi.fn(async (_url: string | URL | Request, options?: RequestInit) => {
     if (options?.method === "POST") {
       started = true;
       return submission;
@@ -247,7 +247,7 @@ test("the install action and its notice are English in English mode", async () =
   try {
     const install = await screen.findByRole("button", { name: "Install OpenCode" });
     await userEvent.click(install);
-    acknowledge(jsonResponse({
+    acknowledge?.(jsonResponse({
       engine: "opencode", status: "installing", phase: "installing",
       startedAt: new Date(Date.now() - 8000).toISOString(),
     }, 202));

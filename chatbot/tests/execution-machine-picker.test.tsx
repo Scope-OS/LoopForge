@@ -25,12 +25,15 @@ function fixture(overrides = {}) {
 async function openPicker() {
   const trigger = screen.getByRole("button", { name: /^执行机器：/ });
   trigger.getBoundingClientRect = () => ({
+    x: 200,
+    y: 500,
     top: 500,
     bottom: 528,
     left: 200,
     right: 420,
     width: 220,
     height: 28,
+    toJSON: () => ({}),
   });
   const user = userEvent.setup();
   await user.click(trigger);
@@ -135,7 +138,7 @@ describe("execution machine picker", () => {
       workspaceSandbox: { id: "mac-tools", driver: "seatbelt" },
     });
     const { container, rerender } = render(<ExecutionMachinePicker chat={chat} />);
-    const native = container.querySelector(".machine-sandbox");
+    const native = container.querySelector(".machine-sandbox")!;
     expect(native).toBeTruthy();
     expect(native.tagName).toBe("SPAN");
     expect(native).toHaveTextContent("mac-tools");
@@ -147,7 +150,7 @@ describe("execution machine picker", () => {
     expect(screen.queryByRole("dialog", { name: "工作区沙箱" })).not.toBeInTheDocument();
 
     rerender(<ExecutionMachinePicker chat={{ ...chat, workspaceSandbox: { id: "generic-docker", driver: "docker" } }} />);
-    const docker = container.querySelector(".machine-sandbox");
+    const docker = container.querySelector(".machine-sandbox")!;
     expect(docker).toHaveTextContent("generic-docker");
     expect(docker.querySelector("svg")).toHaveAttribute("data-icon", "sandbox-container");
     expect(docker).toHaveAttribute("title", "Docker-generic-docker");

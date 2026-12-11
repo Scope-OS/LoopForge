@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("../src/api.js", async (original) => ({
-  ...(await original()),
+  ...(await original<typeof import("../src/api.js")>()),
   api: read,
 }));
 import GenerationDiagnostics from "../src/GenerationDiagnostics.jsx";
@@ -66,7 +66,7 @@ describe("generation diagnostics", () => {
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
     expect(await screen.findByText("request-example")).toBeInTheDocument();
-    const details = screen.getByText("最近一次模型服务错误").closest(".diagnostic-details");
+    const details = screen.getByText("最近一次模型服务错误").closest(".diagnostic-details")!;
     expect(details.firstElementChild).toHaveTextContent("HTTP 429");
     expect(details.firstElementChild).toHaveTextContent("rate limit reached");
     expect(screen.getByText("trace-example")).toBeInTheDocument();
@@ -92,7 +92,7 @@ describe("generation diagnostics", () => {
     expect(screen.queryByRole("button", {name: "查看详情"})).not.toBeInTheDocument();
   });
   test("copies the report belonging to this failure even after a retry", async () => {
-    const writeText = vi.fn(async () => {});
+    const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
@@ -131,9 +131,9 @@ describe("generation diagnostics", () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   });
   test("shows retrieval errors and ignores a late response from another turn", async () => {
-    let resolve;
+    let resolve: ((value: typeof report) => void) | undefined;
     read.mockReturnValueOnce(
-      new Promise((done) => {
+      new Promise<typeof report>((done) => {
         resolve = done;
       }),
     );
@@ -152,7 +152,7 @@ describe("generation diagnostics", () => {
         failure={failure}
       />,
     );
-    resolve(report);
+    resolve?.(report);
     await waitFor(() =>
       expect(screen.queryByText("request-example")).not.toBeInTheDocument(),
     );

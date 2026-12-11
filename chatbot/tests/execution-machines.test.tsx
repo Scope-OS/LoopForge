@@ -6,13 +6,14 @@ const { apiMock, writeMock } = vi.hoisted(() => ({
   writeMock: vi.fn(),
 }));
 vi.mock("../src/api.js", () => ({ api: apiMock, write: writeMock }));
-import { useExecutionMachines } from "../src/useExecutionMachines";
+import { useExecutionMachines, type ExecutionTargetDraftLike } from "../src/useExecutionMachines";
 
 const bindMock = vi.fn();
 const machines = [{ id: "mac", name: "Mac", status: "online" }];
-function pending() {
-  let resolve, reject;
-  const promise = new Promise((yes, no) => {
+function pending<T = unknown>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
     resolve = yes;
     reject = no;
   });
@@ -54,7 +55,7 @@ describe("personal execution machine selection", () => {
     );
     await waitFor(() => expect(result.current.machinesReady).toBe(true));
     bindMock.mockReturnValueOnce(save.promise);
-    let saving;
+    let saving: Promise<boolean> | undefined;
     act(() => {
       saving = result.current.selectMachine("");
     });
@@ -83,7 +84,7 @@ describe("personal execution machine selection", () => {
     apiMock.mockImplementation(async (path) =>
       path.includes("?mine=1") ? machines : stale.promise,
     );
-    let refreshing;
+    let refreshing: Promise<void> | undefined;
     act(() => {
       refreshing = result.current.refreshMachines();
     });
@@ -153,9 +154,9 @@ describe("personal execution machine selection", () => {
     apiMock.mockImplementation(async (path) =>
       path === "/api/runners?projectId=one" ? listed : { runnerId: owned.id },
     );
-    const { result, rerender } = renderHook(({ target }) =>
+    const { result, rerender } = renderHook(({ target }: { target: ExecutionTargetDraftLike | null }) =>
       useExecutionMachines(1, false, false, vi.fn(), bindMock, target, "one"),
-      { initialProps: { target: null } },
+      { initialProps: { target: null as ExecutionTargetDraftLike | null } },
     );
     await waitFor(() => expect(result.current.defaultRunnerId).toBe(owned.id));
     rerender({ target: { pool: "runner", runnerId: shared.id } });

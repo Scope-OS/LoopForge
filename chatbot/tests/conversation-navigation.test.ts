@@ -21,7 +21,7 @@ test("saved clone opens the new workflow, while unconfirmed drafts never link to
     },
   };
   assert.equal(
-    definitionTarget(artifact).href,
+    definitionTarget(artifact)?.href,
     "/?projectId=%E9%A1%B9%E7%9B%AE#/flow/copy",
   );
   assert.equal(
@@ -33,7 +33,7 @@ test("saved clone opens the new workflow, while unconfirmed drafts never link to
   );
   assert.equal(
     definitionTarget({ kind: "role", asset: { id: "role / one" } }, "project")
-      .href,
+      ?.href,
     "/?projectId=project#/agents/role%20%2F%20one",
   );
 });
@@ -66,7 +66,7 @@ test("only the matching approved node resolves a historical approval draft", () 
   const resolved = reconcileOperation(artifact, [
     { id: "run-1", nodes: { review: { status: "succeeded" } } },
   ]);
-  assert.equal(resolved.draft.resolved, true);
+  assert.equal((resolved.draft as { resolved?: boolean } | undefined)?.resolved, true);
   assert.equal(visibleSidebarArtifact(resolved), false);
   assert.equal(
     visibleSidebarArtifact({
@@ -75,7 +75,7 @@ test("only the matching approved node resolves a historical approval draft", () 
     }),
     false,
   );
-  assert.equal(artifact.draft.resolved, undefined);
+  assert.equal((artifact.draft as { resolved?: boolean }).resolved, undefined);
   assert.equal(actionName("runs_approve"), "批准节点");
 });
 test("files stay at their own publication position and same-named node outputs never cross", () => {
@@ -99,6 +99,7 @@ test("files stay at their own publication position and same-named node outputs n
     items.map((x) => x.type),
     ["reply", "artifact", "activity"],
   );
+  if (items[1].type !== "artifact") assert.fail("expected artifact item");
   assert.equal(items[1].artifact.id, "one");
   assert.equal(items.filter((x) => x.type === "reply").length, 1);
   assert.equal(
@@ -141,6 +142,7 @@ test("tool start/finish coalesce, mirrored hooks disappear and legacy files rema
     items.map((x) => x.type),
     ["activity", "reply", "artifact"],
   );
+  if (items[0].type !== "activity") assert.fail("expected activity item");
   assert.equal(items[0].event.phase, "finish");
   assert.equal(items[0].event.request, "Read /tmp/report.md");
   assert.equal(items[0].event.message, "Read 完成");
@@ -185,7 +187,7 @@ test("internal resume prompts render as acknowledgements only with a matching sa
 });
 test("answered LOOP proposals render as short acknowledgements", async () => {
   const { confirmationCaption, isProposalTimeout } = await import("../src/api.js");
-  const reply = (draft) => ({
+  const reply = (draft: Record<string, unknown>) => ({
     role: "assistant",
     content: JSON.stringify({ message: "", drafts: [draft] }),
   });
@@ -213,7 +215,7 @@ test("answered LOOP proposals render as short acknowledgements", async () => {
 });
 test("proposal receipts saved before the LOOP rename keep their short form", async () => {
   const { confirmationCaption, isProposalTimeout } = await import("../src/api.js");
-  const reply = (draft) => ({
+  const reply = (draft: Record<string, unknown>) => ({
     role: "assistant",
     content: JSON.stringify({ message: "", drafts: [draft] }),
   });
@@ -261,7 +263,7 @@ test("a project created from another project's chat links to the new project", (
     null,
   );
   assert.equal(
-    projectEntryTarget({ tool: "projects_save", body: { id: "a b" }, saved: true, savedResult: { data: { id: "a b" } } }).href,
+    projectEntryTarget({ tool: "projects_save", body: { id: "a b" }, saved: true, savedResult: { data: { id: "a b" } } })?.href,
     "/?projectId=a%20b#/collaboration",
   );
 });

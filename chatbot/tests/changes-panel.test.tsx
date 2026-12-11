@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import ChangesPanel from "../src/ChangesPanel.jsx";
+import ChangesPanel, { type ChangesPanelData } from "../src/ChangesPanel.jsx";
 import { diffTotals, mergeChanges, parseUnifiedDiff } from "../src/changes.js";
 
 const PATCH = [
@@ -16,7 +16,7 @@ const PATCH = [
   " return state;",
 ].join("\n");
 
-function readyChanges(overrides = {}) {
+function readyChanges(overrides: Partial<ChangesPanelData> = {}): ChangesPanelData {
   const files = mergeChanges(
     [
       { path: "web/app/approvals.js", index: " ", worktree: "M" },
@@ -34,7 +34,7 @@ function readyChanges(overrides = {}) {
     warning: "",
     reason: "",
     refresh: vi.fn(),
-    loadFile: vi.fn(async () => ({ binary: false, hunks: [], additions: 0, deletions: 0 })),
+    loadFile: vi.fn(async () => ({ path: "", oldPath: "", status: "M", binary: false, hunks: [], additions: 0, deletions: 0 })),
     ...overrides,
   };
 }
@@ -65,6 +65,9 @@ test("opens a file diff and returns to the list", () => {
 test("loads untracked file content on demand", async () => {
   const changes = readyChanges({
     loadFile: vi.fn(async () => ({
+      path: "web/app/new.js",
+      oldPath: "web/app/new.js",
+      status: "A",
       binary: false,
       additions: 1,
       deletions: 0,
@@ -72,7 +75,7 @@ test("loads untracked file content on demand", async () => {
         {
           header: "@@ -0,0 +1,1 @@",
           section: "",
-          lines: [{ kind: "add", text: "export const ready = true;", oldNo: 0, newNo: 1 }],
+          lines: [{ kind: "add" as const, text: "export const ready = true;", oldNo: 0, newNo: 1 }],
         },
       ],
     })),
@@ -84,8 +87,8 @@ test("loads untracked file content on demand", async () => {
 });
 
 test("prepares a workflow draft from the selected workspace text preview", async () => {
-  const loadFile = vi.fn(async () => ({ binary: false, additions: 1, deletions: 0, hunks: [
-    { header: "@@ -0,0 +1 @@", lines: [{ kind: "add", text: "# 发布计划", newNo: 1 }] },
+  const loadFile = vi.fn(async () => ({ path: "docs/launch.md", oldPath: "docs/launch.md", status: "A", binary: false, additions: 1, deletions: 0, hunks: [
+    { header: "@@ -0,0 +1 @@", section: "", lines: [{ kind: "add" as const, text: "# 发布计划", oldNo: 0, newNo: 1 }] },
   ] }));
   const prepare = vi.fn();
   const files = mergeChanges([
@@ -135,20 +138,19 @@ test("shows the empty state and the workspace reason", () => {
 // Committed work never reaches the panel, so the empty state names the branch
 // and links to the code host instead of leaving 「改动 0」looking like a broken panel.
 test("empty state points at the work branch on the code host", () => {
+  const repo = {
+    name: "agent-flow",
+    cloneUrl: "git@github.com:example/agent-flow.git",
+    baseBranch: "main",
+    workBranch: "feature/fix-20261102-1912",
+  };
   render(
     <ChangesPanel
       changes={readyChanges({
         files: [],
         additions: 0,
         deletions: 0,
-        repositories: [
-          {
-            name: "agent-flow",
-            cloneUrl: "git@github.com:example/agent-flow.git",
-            baseBranch: "main",
-            workBranch: "feature/fix-20261102-1912",
-          },
-        ],
+        repositories: [repo],
       })}
     />,
   );
@@ -178,20 +180,19 @@ test("git failures surface above the empty state", () => {
 // A reclaimed workspace is the usual state once the work is pushed, so the
 // branch entry stays available there too.
 test("a reclaimed workspace still points at the work branch on the code host", () => {
+  const repo = {
+    name: "agent-flow",
+    cloneUrl: "https://github.com/example/agent-flow.git",
+    baseBranch: "main",
+    workBranch: "feature/fix-1",
+  };
   render(
     <ChangesPanel
       changes={readyChanges({
         status: "unavailable",
         files: [],
         reason: "工作区已回收；有保存的快照时可按需恢复",
-        repositories: [
-          {
-            name: "agent-flow",
-            cloneUrl: "https://github.com/example/agent-flow.git",
-            baseBranch: "main",
-            workBranch: "feature/fix-1",
-          },
-        ],
+        repositories: [repo],
       })}
     />,
   );

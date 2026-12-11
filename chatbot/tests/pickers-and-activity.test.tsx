@@ -13,12 +13,12 @@ const apiMock = vi.hoisted(() =>
   })),
 );
 vi.mock("../src/api.js", async (original) => ({
-  ...(await original()),
+  ...(await original<typeof import("../src/api.js")>()),
   api: apiMock,
 }));
 
 import ActivityTrace from "../src/ActivityTrace.jsx";
-import MentionPicker from "../src/MentionPicker.jsx";
+import MentionPicker, { type MentionPickerHandle } from "../src/MentionPicker.jsx";
 import ModelPicker from "../src/ModelPicker.jsx";
 import Participants, { Avatar, authorFor, peopleFor } from "../src/Participants.jsx";
 import PermissionPicker, { normalizeApprovalMode } from "../src/PermissionPicker.jsx";
@@ -29,7 +29,7 @@ describe("pickers and activity", () => {
     const user = userEvent.setup();
     const selected = vi.fn();
     const editor = { current: document.createElement("textarea") };
-    const ref = createRef();
+    const ref = createRef<MentionPickerHandle>();
     render(
       <MentionPicker
         ref={ref}
@@ -74,13 +74,14 @@ describe("pickers and activity", () => {
     const user = userEvent.setup();
     const selectModel = vi.fn();
     const selectPermission = vi.fn();
+    const models = [
+      { id: "m1", name: "模型一", provider: "openai", family: "GPT" },
+      { id: "m2", name: "模型二", provider: "anthropic", disabled: true },
+    ];
     render(
       <>
         <ModelPicker
-          models={[
-            { id: "m1", name: "模型一", provider: "openai", family: "GPT" },
-            { id: "m2", name: "模型二", provider: "anthropic", disabled: true },
-          ]}
+          models={models}
           value="m1"
           open
           onOpenChange={vi.fn()}
@@ -147,7 +148,7 @@ describe("pickers and activity", () => {
       </>,
     );
     await user.click(screen.getByText("项目一"));
-    fireEvent.error(document.querySelector('img[src*="tester"]'));
+    fireEvent.error(document.querySelector('img[src*="tester"]')!);
     expect(screen.getByText("会话项")).toBeInTheDocument();
   });
 
@@ -161,6 +162,6 @@ describe("pickers and activity", () => {
     );
     expect(container.querySelectorAll(".human-avatar")).toHaveLength(3);
     expect(container.querySelectorAll(".human-avatar.is-stacked")).toHaveLength(2);
-    expect(container.querySelector(".participant-count").textContent).toBe("+1");
+    expect(container.querySelector(".participant-count")?.textContent).toBe("+1");
   });
 });
