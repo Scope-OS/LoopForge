@@ -1,35 +1,88 @@
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
+import assert = require("node:assert/strict");
+import fs = require("node:fs");
+import path = require("node:path");
+import vm = require("node:vm");
 
-function loadScript(ctx, relPath) {
+function loadScript(ctx: vm.Context, relPath: string): void {
   const code = fs.readFileSync(path.join(__dirname, relPath), "utf8");
   vm.runInContext(code, ctx, { filename: relPath });
 }
 
 class FakeFile {
-  constructor(parts, name, opts = {}) {
-    this._body = parts.map(p => (typeof p === "string" ? p : String(p))).join("");
+  _body: string;
+  name: string;
+  type: string;
+  size: number;
+  constructor(parts: Array<string | number>, name: string, opts: { type?: string; size?: number } = {}) {
+    this._body = parts.map((p) => (typeof p === "string" ? p : String(p))).join("");
     this.name = name;
     this.type = opts.type || "";
     this.size = opts.size !== undefined ? opts.size : Buffer.byteLength(this._body);
   }
-  async text() { return this._body; }
+  async text(): Promise<string> { return this._body; }
 }
 
-const ctx = {
+class FakeBlob {
+  size: number;
+  constructor(parts: string[]) { this.size = Buffer.byteLength(parts.join("")); }
+}
+
+interface AttachmentSpec {
+  name: string;
+  size?: number;
+  type?: string;
+  kind?: string;
+  url?: string;
+}
+
+interface FrameMock {
+  setAttribute: (k: string, v: string) => void;
+  contentWindow?: { postMessage: (msg: { type?: string; source?: string }, target: string) => void };
+  src?: string;
+  onload?: () => void;
+}
+
+interface IssueAttachmentsCtx extends vm.Context {
+  URL: { createObjectURL: (f: { name?: string }) => string; revokeObjectURL: () => void };
+  File: typeof FakeFile;
+  Blob: typeof FakeBlob;
+  URLSearchParams: typeof URLSearchParams;
+  escapeHTML: (s: unknown) => string;
+  toast: () => void;
+  document: { getElementById: () => null; addEventListener: () => void };
+  window: Record<string, unknown>;
+  classifyReqFile: (file: { name: string; type: string }) => string;
+  reqAttachmentBadgeText: (name: string, kind: string) => string;
+  formatAttachmentSize: (bytes: number) => string;
+  validateReqAttachmentAddition: (existing: AttachmentSpec[], added: FakeFile[]) => { accepted: AttachmentSpec[]; error: string };
+  mountSandboxedHtmlFrame: (frame: FrameMock, opts: { source?: string; url?: string }) => void;
+  issueAttachmentURL: (issueId: string, attId: string, query?: Record<string, string>) => string;
+  parseMarkdownHtmlBlockMeta: (info: string) => { lang: string; filename: string } | null;
+  htmlBlockLooksInteractive: (html: string, filename: string) => boolean;
+}
+
+const htmlEscMap: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" };
+
+const ctx: IssueAttachmentsCtx = {
   URL: {
-    createObjectURL: f => `blob:mock/${encodeURIComponent(f.name || "file")}`,
+    createObjectURL: (f: { name?: string }) => `blob:mock/${encodeURIComponent(f.name || "file")}`,
     revokeObjectURL: () => {},
   },
   File: FakeFile,
-  Blob: class { constructor(parts) { this.size = Buffer.byteLength(parts.join("")); } },
+  Blob: FakeBlob,
   URLSearchParams,
-  escapeHTML: s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])),
+  escapeHTML: (s: unknown) => String(s || "").replace(/[&<>"]/g, (c) => htmlEscMap[c] || c),
   toast: () => {},
   document: { getElementById: () => null, addEventListener: () => {} },
   window: {},
+  classifyReqFile: () => "",
+  reqAttachmentBadgeText: () => "",
+  formatAttachmentSize: () => "",
+  validateReqAttachmentAddition: () => ({ accepted: [], error: "" }),
+  mountSandboxedHtmlFrame: () => {},
+  issueAttachmentURL: () => "",
+  parseMarkdownHtmlBlockMeta: () => null,
+  htmlBlockLooksInteractive: () => false,
 };
 vm.createContext(ctx);
 loadScript(ctx, "app/issue-attachments.js");
@@ -82,28 +135,30 @@ assert.equal(ctx.formatAttachmentSize(2 * 1024 * 1024), "2.0 MB");
   ]);
   assert.equal(okRes.error, "");
   assert.equal(okRes.accepted.length, 3);
-  assert.deepEqual(Array.from(okRes.accepted, a => a.kind), ["markdown", "html", "image"]);
+  assert.deepEqual(Array.from(okRes.accepted, (a) => a.kind), ["markdown", "html", "image"]);
   assert.equal(okRes.accepted[2].url, "blob:mock/ui.png");
 }
 
 // 4. Sandboxed HTML frame never sets allow-same-origin.
 {
-  const attrs = {};
-  let posted = null;
-  const frame = {
-    setAttribute(k, v) { attrs[k] = v; },
-    contentWindow: { postMessage(msg, target) { posted = { msg, target }; } },
+  const attrs: Record<string, string> = {};
+  let posted: { msg: { type?: string; source?: string }; target: string } | null = null;
+  const frame: FrameMock = {
+    setAttribute(k: string, v: string) { attrs[k] = v; },
+    contentWindow: { postMessage(msg: { type?: string; source?: string }, target: string) { posted = { msg, target }; } },
   };
   ctx.mountSandboxedHtmlFrame(frame, { source: "<h1>Hello</h1>" });
   assert.equal(attrs.sandbox, "allow-scripts");
   assert.equal(frame.src, "/chatbot/preview.html");
-  frame.onload();
-  assert.equal(posted.target, "*");
-  assert.equal(posted.msg.type, "agentflow-html-preview");
-  assert.equal(posted.msg.source, "<h1>Hello</h1>");
+  frame.onload!();
+  assert.ok(posted !== null);
+  const postedMsg = posted as { msg: { type?: string; source?: string }; target: string };
+  assert.equal(postedMsg.target, "*");
+  assert.equal(postedMsg.msg.type, "agentflow-html-preview");
+  assert.equal(postedMsg.msg.source, "<h1>Hello</h1>");
 
-  const serverAttrs = {};
-  const serverFrame = { setAttribute(k, v) { serverAttrs[k] = v; } };
+  const serverAttrs: Record<string, string> = {};
+  const serverFrame: FrameMock = { setAttribute(k: string, v: string) { serverAttrs[k] = v; } };
   ctx.mountSandboxedHtmlFrame(serverFrame, { url: "/api/issues/i1/attachments/a1?preview=1" });
   assert.equal(serverAttrs.sandbox, "allow-scripts allow-forms");
   assert.equal(serverFrame.src, "/api/issues/i1/attachments/a1?preview=1");

@@ -1,34 +1,45 @@
-const assert = require('assert');
-const path = require('path');
-const { createDOM } = require('./hui_fake_dom');
+import assert = require('assert');
+import path = require('path');
+import { createDOM, type FakeElement, type FakeEventInit, type FakeWindow } from './hui_fake_dom';
+
+interface HuiDateApi {
+  trigger: FakeElement;
+  panel: FakeElement;
+  isOpen: () => boolean;
+}
+interface HuiDateStatic {
+  format: (d: Date) => string;
+  parse: (s: string) => Date | null;
+  enhance: (el: FakeElement) => HuiDateApi | null;
+}
 
 (async () => {
   const dom = createDOM();
   const { document, window } = dom;
-  const form = dom.html(`<form id="report"><label>开始日期<input type="date" name="from" value="2026-03-15" min="2026-03-03" max="2026-04-10"></label></form>`);
+  const form = dom.html(`<form id="report"><label>开始日期<input type="date" name="from" value="2026-03-15" min="2026-03-03" max="2026-04-10"></label></form>`) as FakeElement;
   dom.load(path.join(__dirname, 'app/hui-select.js'));
   dom.load(path.join(__dirname, 'app/hui-date.js'));
-  const HuiDate = window.HuiDate;
+  const HuiDate = (window as FakeWindow & { HuiDate: HuiDateStatic }).HuiDate;
 
   assert.strictEqual(HuiDate.format(new Date(2026, 0, 5)), '2026-01-05');
   assert.strictEqual(HuiDate.parse('2026-02-30'), null, 'impossible dates are rejected');
   assert.strictEqual(HuiDate.parse('2026/02/03'), null);
 
-  const input = form.querySelector('input');
-  const trigger = input.nextSibling || input.parentNode.children[input.parentNode.children.indexOf(input) + 1];
+  const input = form.querySelector('input')!;
+  const trigger = (input.nextSibling || input.parentNode!.children[input.parentNode!.children.indexOf(input) + 1]) as FakeElement;
   assert.ok(trigger && trigger.classList.contains('hui-date-trigger'), 'inputs present at load are enhanced');
-  const api = HuiDate.enhance(input);
+  const api = HuiDate.enhance(input)!;
   assert.strictEqual(api.trigger, trigger, 'enhance is idempotent');
   assert.ok(input.classList.contains('hui-date-native'));
   assert.strictEqual(input.tabIndex, -1);
   assert.strictEqual(trigger.type, 'button');
   assert.strictEqual(trigger.getAttribute('aria-haspopup'), 'dialog');
-  const value = () => trigger.querySelector('.hui-date-value');
+  const value = () => trigger.querySelector('.hui-date-value')!;
   assert.strictEqual(value().textContent, '2026-03-15');
   assert.strictEqual(trigger.getAttribute('aria-label'), '开始日期：2026-03-15', 'trigger is named by the wrapping label');
   assert.strictEqual(api.panel.parentNode, null, 'panel is only in the document while open');
 
-  const events = [];
+  const events: string[] = [];
   input.addEventListener('input', () => events.push('input'));
   input.addEventListener('change', () => events.push('change:' + input.value));
 
@@ -36,11 +47,11 @@ const { createDOM } = require('./hui_fake_dom');
   assert.ok(api.isOpen());
   assert.strictEqual(api.panel.parentNode, document.body);
   assert.strictEqual(trigger.getAttribute('aria-expanded'), 'true');
-  assert.strictEqual(api.panel.querySelector('.hui-date-title').textContent, '2026 年 3 月');
+  assert.strictEqual(api.panel.querySelector('.hui-date-title')!.textContent, '2026 年 3 月');
   const days = () => api.panel.querySelectorAll('.hui-date-day');
-  const day = key => api.panel.querySelector(`[data-date="${key}"]`);
+  const day = (key: string) => api.panel.querySelector(`[data-date="${key}"]`)!;
   assert.strictEqual(days().length, 42, 'six weeks are always rendered');
-  assert.deepStrictEqual(api.panel.querySelectorAll('.hui-date-weekday').map(n => n.textContent), ['一', '二', '三', '四', '五', '六', '日']);
+  assert.deepStrictEqual(api.panel.querySelectorAll('.hui-date-weekday').map((n) => n.textContent), ['一', '二', '三', '四', '五', '六', '日']);
   assert.strictEqual(days()[0].dataset.date, '2026-02-23', 'weeks start on Monday');
   assert.ok(days()[0].classList.contains('is-outside'));
   assert.ok(day('2026-03-15').classList.contains('is-selected'));
@@ -55,7 +66,7 @@ const { createDOM } = require('./hui_fake_dom');
   assert.ok(today.disabled, 'today is outside min/max');
   assert.ok(!clear.disabled);
 
-  const key = (k, extra) => api.panel.dispatchEvent(dom.event('keydown', { key: k, bubbles: true, ...extra }));
+  const key = (k: string, extra?: FakeEventInit) => api.panel.dispatchEvent(dom.event('keydown', { key: k, bubbles: true, ...extra }));
   key('ArrowRight');
   assert.strictEqual(document.activeElement, day('2026-03-16'));
   key('ArrowUp');
@@ -67,7 +78,7 @@ const { createDOM } = require('./hui_fake_dom');
   key('End');
   assert.strictEqual(document.activeElement, day('2026-03-08'), 'End goes to Sunday');
   key('PageDown');
-  assert.strictEqual(api.panel.querySelector('.hui-date-title').textContent, '2026 年 4 月', 'PageDown moves a month');
+  assert.strictEqual(api.panel.querySelector('.hui-date-title')!.textContent, '2026 年 4 月', 'PageDown moves a month');
   assert.strictEqual(document.activeElement, day('2026-04-08'));
   key('ArrowDown');
   assert.strictEqual(document.activeElement, day('2026-04-10'), 'clamped to max');
@@ -81,7 +92,7 @@ const { createDOM } = require('./hui_fake_dom');
   assert.ok(!api.isOpen());
   assert.strictEqual(document.activeElement, trigger, 'choosing returns focus to the trigger');
   assert.strictEqual(value().textContent, '2026-04-10');
-  assert.ok(new FormData_(form).from === '2026-04-10', 'the form still submits the native value');
+  assert.ok(FormData_(form).from === '2026-04-10', 'the form still submits the native value');
 
   dom.advance(300);
   assert.strictEqual(api.panel.parentNode, null, 'closed panel leaves <body> after its exit transition');
@@ -119,19 +130,19 @@ const { createDOM } = require('./hui_fake_dom');
   assert.ok(!trigger.disabled);
 
   document.activeElement = document.body;
-  form.querySelector('label').firstChild.parentNode.dispatchEvent(dom.event('click', { bubbles: true, button: 0 }));
+  (form.querySelector('label')!.firstChild!.parentNode as FakeElement).dispatchEvent(dom.event('click', { bubbles: true, button: 0 }));
   assert.strictEqual(document.activeElement, trigger, 'clicking the label focuses the trigger');
 
-  const late = dom.html(`<div class="metrics-date-filter"><input type="date" id="metricsDateTo"></div>`);
-  const skipped = dom.html(`<div data-native><input type="date" id="keepNative"></div>`);
+  const late = dom.html(`<div class="metrics-date-filter"><input type="date" id="metricsDateTo"></div>`) as FakeElement;
+  const skipped = dom.html(`<div data-native><input type="date" id="keepNative"></div>`) as FakeElement;
   await dom.settle();
-  const lateInput = late.querySelector('input');
+  const lateInput = late.querySelector('input')!;
   assert.ok(late.querySelector('.hui-date-trigger'), 'inputs inserted later are enhanced');
-  assert.strictEqual(late.querySelector('.hui-date-value').textContent, '选择日期');
+  assert.strictEqual(late.querySelector('.hui-date-value')!.textContent, '选择日期');
   assert.ok(!skipped.querySelector('.hui-date-trigger'), '[data-native] keeps the browser date input');
-  assert.strictEqual(HuiDate.enhance(skipped.querySelector('input')), null);
+  assert.strictEqual(HuiDate.enhance(skipped.querySelector('input')!), null);
 
-  const lateApi = HuiDate.enhance(lateInput);
+  const lateApi = HuiDate.enhance(lateInput)!;
   lateApi.trigger.click();
   assert.strictEqual(lateApi.panel.parentNode, document.body);
   trigger.click();
@@ -145,10 +156,10 @@ const { createDOM } = require('./hui_fake_dom');
   assert.ok(!lateInput.classList.contains('hui-date-native'), 'removed inputs are restored (destroyed)');
 
   console.log('hui date ok');
-})().catch(err => { console.error(err); process.exit(1); });
+})().catch((err: unknown) => { console.error(err); process.exit(1); });
 
-function FormData_(form) {
-  const out = {};
-  form.querySelectorAll('input[name]').forEach(i => { out[i.name] = i.value; });
+function FormData_(formEl: FakeElement): Record<string, string> {
+  const out: Record<string, string> = {};
+  formEl.querySelectorAll('input[name]').forEach((i) => { out[String(i.name)] = String(i.value); });
   return out;
 }

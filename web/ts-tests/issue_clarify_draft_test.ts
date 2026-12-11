@@ -1,10 +1,11 @@
 'use strict';
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
+import assert = require('node:assert/strict');
+import fs = require('node:fs');
+import vm = require('node:vm');
+
 const source = fs.readFileSync(process.argv[2], 'utf8');
 
-function extract(name) {
+function extract(name: string): string {
   const start = source.search(new RegExp('^function ' + name + '\\(', 'm'));
   assert.ok(start >= 0, name);
   const rest = source.slice(start);
@@ -19,21 +20,55 @@ assert.ok(redraw>0&&renderBody.indexOf('captureIssueClarifyDraft')<redraw);
 assert.ok(renderBody.includes("host.querySelector?.('.clarify-workspace')"));
 assert.ok(renderBody.includes('restoreIssueClarifyDraft(host, clarifyDraft)'));
 
-function classes(initial) {
+interface ClassSet {
+  contains: (v: string) => boolean;
+  add: (v: string) => void;
+  remove: (v: string) => void;
+  toggle: (v: string, on?: boolean) => boolean;
+}
+function classes(initial?: string[]): ClassSet {
   const values = new Set(initial || []);
   return {
-    contains: v => values.has(v),
-    add: v => values.add(v),
-    remove: v => values.delete(v),
-    toggle(v, on) {
+    contains: (v: string) => values.has(v),
+    add: (v: string) => { values.add(v); },
+    remove: (v: string) => { values.delete(v); },
+    toggle(v: string, on?: boolean): boolean {
       if (on === undefined) on = !values.has(v);
       if (on) values.add(v); else values.delete(v);
       return on;
     }
   };
 }
-function el(spec) {
-  const node = {
+interface FakeElSpec {
+  id?: string;
+  tag?: string;
+  text?: string;
+  value?: string;
+  classes?: string[];
+  selectionStart?: number;
+  selectionEnd?: number;
+  scrollTop?: number;
+  children?: FakeClarifyEl[];
+}
+interface FakeClarifyEl {
+  id: string;
+  tag: string;
+  textContent: string;
+  value: string;
+  classList: ClassSet;
+  selectionStart: number | undefined;
+  selectionEnd: number | undefined;
+  scrollTop: number;
+  children: FakeClarifyEl[];
+  focused: boolean;
+  focus: () => void;
+  setSelectionRange: (start: number, end: number) => void;
+  querySelector: (selector: string) => FakeClarifyEl | null;
+  querySelectorAll: (selector: string) => FakeClarifyEl[];
+  contains: (other: FakeClarifyEl) => boolean;
+}
+function el(spec: FakeElSpec): FakeClarifyEl {
+  const node: FakeClarifyEl = {
     id: spec.id || '',
     tag: spec.tag || '',
     textContent: spec.text || '',
@@ -45,17 +80,17 @@ function el(spec) {
     children: spec.children || [],
     focused: false,
     focus() { this.focused = true; },
-    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
-    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
-    querySelectorAll(selector) {
-      const walk = nodes => nodes.flatMap(child => [child, ...walk(child.children || [])]);
-      return walk(this.children).filter(child => matches(child, selector));
+    setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; },
+    querySelector(selector: string) { return this.querySelectorAll(selector)[0] || null; },
+    querySelectorAll(selector: string) {
+      const walk = (nodes: FakeClarifyEl[]): FakeClarifyEl[] => nodes.flatMap((child) => [child, ...walk(child.children || [])]);
+      return walk(this.children).filter((child) => matches(child, selector));
     },
-    contains(other) { return other === this || this.querySelectorAll('*').includes(other); }
+    contains(other: FakeClarifyEl) { return other === this || this.querySelectorAll('*').includes(other); }
   };
   return node;
 }
-function matches(node, selector) {
+function matches(node: FakeClarifyEl, selector: string): boolean {
   if (selector === '*') return true;
   if (selector === 'b') return node.tag === 'b';
   if (selector.startsWith('#')) return node.id === selector.slice(1);
@@ -63,24 +98,70 @@ function matches(node, selector) {
   return false;
 }
 
-const active = {current: null};
+interface ClarifyQuestion {
+  question: string;
+  options?: string[];
+}
+interface ClarifyIssue {
+  id: string;
+  source: string;
+  updatedAt: string;
+  clarification: {
+    status: string;
+    summary?: string;
+    questions: ClarifyQuestion[];
+    history: Array<{ role: string; content: string }>;
+  };
+}
+interface ClarifyDraft {
+  extra: string;
+  questions: Array<{ text: string; other: string; selected: boolean[] }>;
+  focus: { kind: string };
+}
+interface ClarifyCtx extends vm.Context {
+  document: { readonly activeElement: FakeClarifyEl | null };
+  issueClarifying: () => boolean;
+  clarificationNeedsConfirm: () => boolean;
+  issueExecutionBlocked: () => string;
+  clarifyQuestionOptions: (q: ClarifyQuestion) => string[];
+  escapeHTML: (s: unknown) => string;
+  CLARIFY_AUTO_PROMPTS: Array<[string, string]>;
+  submittedClarifyDraft: { issueId: string; questionKey: string; questions: Array<{ selected: boolean[]; other: string }>; extra: string; reply: string } | null;
+  issueClarifyViewKey: (issue: ClarifyIssue, proj: { id: string }) => string;
+  clarifyQuestionKey: (qs: ClarifyQuestion[]) => string;
+  clarifySubmittedHTML: (s: string) => string;
+  clarifyQuestionCardsHTML: (qs: ClarifyQuestion[], opts: { questions: Array<{ selected: boolean[]; other: string }> }) => string;
+  clarifyAnswerDraft: (issue: ClarifyIssue) => { reply: string } | null;
+  captureIssueClarifyDraft: (host: FakeClarifyEl) => ClarifyDraft;
+  restoreIssueClarifyDraft: (host: FakeClarifyEl, draft: ClarifyDraft) => void;
+}
+
+const active: { current: FakeClarifyEl | null } = {current: null};
 const flags = {analyzing: false};
-const ctx = {
+const escMap: Record<string, string> = {'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'};
+const ctx: ClarifyCtx = {
   document: {get activeElement() { return active.current; }},
   issueClarifying: () => flags.analyzing,
   clarificationNeedsConfirm: () => false,
   issueExecutionBlocked: () => '',
-  clarifyQuestionOptions: q => q.options || [],
-  escapeHTML: s => String(s ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])),
+  clarifyQuestionOptions: (q: ClarifyQuestion) => q.options || [],
+  escapeHTML: (s: unknown) => String(s ?? '').replace(/[&<>'"]/g, (c) => escMap[c] || c),
   CLARIFY_AUTO_PROMPTS: [['auto', 'auto (en)']],
-  submittedClarifyDraft: null
+  submittedClarifyDraft: null,
+  issueClarifyViewKey: () => '',
+  clarifyQuestionKey: () => '',
+  clarifySubmittedHTML: () => '',
+  clarifyQuestionCardsHTML: () => '',
+  clarifyAnswerDraft: () => null,
+  captureIssueClarifyDraft: () => ({ extra: '', questions: [], focus: { kind: '' } }),
+  restoreIssueClarifyDraft: () => {},
 };
 vm.createContext(ctx);
 for (const name of ['issueClarifyViewKey', 'clarifyQuestionKey', 'clarifySubmittedHTML', 'isClarifyAutoPrompt', 'clarifyQuestionCardsHTML', 'clarifyAnswerDraft', 'captureIssueClarifyDraft', 'restoreIssueClarifySelection', 'restoreIssueClarifyDraft']) {
   vm.runInContext(extract(name), ctx);
 }
 
-const issue = {
+const issue: ClarifyIssue = {
   id: 'dns-1', source: 'tapd', updatedAt: '2026-10-14T02:55:07Z',
   clarification: {
     status: 'in_progress',
@@ -89,7 +170,7 @@ const issue = {
   }
 };
 const key = ctx.issueClarifyViewKey(issue, {id: 'p'});
-const refreshed = JSON.parse(JSON.stringify(issue));
+const refreshed = JSON.parse(JSON.stringify(issue)) as ClarifyIssue;
 refreshed.updatedAt = '2026-10-14T03:01:00Z';
 assert.equal(ctx.issueClarifyViewKey(refreshed, {id: 'p'}), key);
 refreshed.clarification.summary = '已有阶段结论';
@@ -133,8 +214,8 @@ const nextQuestion = el({classes: ['issue-clarify-question'], children: [
 ]});
 const nextHost = el({children: [nextQuestion, el({id: 'issueClarifyInput', value: ''})]});
 ctx.restoreIssueClarifyDraft(nextHost, draft);
-assert.equal(nextHost.querySelector('.issue-clarify-other').value, '');
-assert.equal(nextHost.querySelector('#issueClarifyInput').value, '');
+assert.equal(nextHost.querySelector('.issue-clarify-other')!.value, '');
+assert.equal(nextHost.querySelector('#issueClarifyInput')!.value, '');
 
 const cards = ctx.clarifyQuestionCardsHTML(issue.clarification.questions, {questions:[{selected:[true], other:'凌晨'}]});
 assert.ok(cards.includes('issue-clarify-option selected'));
@@ -152,9 +233,9 @@ ctx.submittedClarifyDraft = {
   reply: '50万行，凌晨执行'
 };
 flags.analyzing = true;
-assert.equal(ctx.clarifyAnswerDraft(issue).reply, '50万行，凌晨执行');
+assert.equal(ctx.clarifyAnswerDraft(issue)!.reply, '50万行，凌晨执行');
 issue.clarification.questions = [{question:'新问题', options:['甲','乙']}];
-assert.equal(ctx.clarifyAnswerDraft(issue).reply, '50万行，凌晨执行');
+assert.equal(ctx.clarifyAnswerDraft(issue)!.reply, '50万行，凌晨执行');
 flags.analyzing = false;
 assert.equal(ctx.clarifyAnswerDraft(issue), null);
 assert.equal(ctx.submittedClarifyDraft, null);

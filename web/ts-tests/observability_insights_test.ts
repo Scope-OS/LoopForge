@@ -1,14 +1,107 @@
 'use strict';
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const ctx = {
+import assert = require('node:assert/strict');
+import fs = require('node:fs');
+import path = require('node:path');
+import vm = require('node:vm');
+
+interface ObsAnalytics {
+  userUsage?: Array<{ userId: string; runs: number; tokens: number; costKnown: boolean; costCny: number }>;
+  runTraces?: Array<{
+    origin?: string;
+    status: string;
+    tokens: number;
+    durationMs: number;
+    executionDurationMs?: number;
+    humanInterventions?: number;
+    costKnown?: boolean;
+    finishedAt: string;
+  }>;
+  activity?: Record<string, unknown>;
+  activityTrend?: Array<Record<string, unknown>>;
+  trend?: Array<Record<string, unknown>>;
+  summary?: Record<string, unknown>;
+  delivery?: Record<string, unknown>;
+}
+interface ObsScopedView {
+  total: number;
+  tokens: number;
+  succeeded: number;
+  p95: number;
+  costKnown: boolean;
+  conversationCostKnown: boolean;
+  demo: {
+    coveredRuns: number;
+    coveredSucceededRuns: number;
+    automatedSucceededRuns: number;
+    averageHumanInterventions: number;
+  };
+}
+interface ObsUsageCard {
+  value: string;
+  foot: string;
+}
+interface ObsCtx extends vm.Context {
+  URL: typeof URL;
+  window: { location: { origin: string } };
+  lfT: (zh: string, en?: string) => string;
+  formatTokens: (x: unknown) => string;
+  state: {
+    obsScope: string;
+    obsTrendGrain: string;
+    obsOriginFilter: string;
+    obsPeriodKey?: string;
+    currentUser?: { id: number };
+    analytics?: ObsAnalytics;
+    data: { users?: unknown[]; workflows?: unknown[] };
+  };
+  projectQuery: () => string;
+  currentProject: () => { id: string; ownerId: number; members: Array<{ userId: number; role: string }> };
+  escapeHTML?: (x: unknown) => string;
+  runStatus?: (s: string) => string;
+  analyticsQuery: (opts: { overview?: boolean; crossProject?: boolean }) => string;
+  obsCanManageSources: () => boolean;
+  obsUserTotals: () => Array<{ costKnown: boolean; tokens: number }>;
+  costLabel: (amount: number, known: boolean) => string;
+  obsFormatTrendValue: (val: number, metric: string) => string;
+  obsScopedView: () => ObsScopedView;
+  obsActivityView: () => { sessions: number; sopRuns: number };
+  obsActivityKpis: () => string;
+  obsPeriodKey: () => string;
+  obsPeriodChoices: () => string[];
+  obsActivityUsageCard: (usage: Record<string, unknown> | null, collab: boolean) => ObsUsageCard;
+  obsPeriodRange: (key: string) => { label: string };
+  obsUsageKpis: (opts: { period?: boolean }) => string;
+  obsDeliveryStatusText: (item: { runStatus: string }) => string;
+  obsPlain: (s: string) => string;
+  buildObsReportHTML: () => string;
+  obsMRIsPR: (mr: { project?: string; iid?: number; url: string }) => boolean;
+  obsMRRefText: (mr: { project?: string; iid?: number; url: string }) => string;
+}
+
+const ctx: ObsCtx = {
   URL, window: {location: {origin: 'https://example.com'}},
-  lfT: zh => zh,
-  formatTokens: x => String(x),
+  lfT: (zh: string) => zh,
+  formatTokens: (x: unknown) => String(x),
   state: {obsScope:'project',obsTrendGrain:'all',obsOriginFilter:'external',data:{users:[]}},
   projectQuery:()=>'?projectId=p',currentProject:()=>({id:'p',ownerId:7,members:[{userId:8,role:'maintainer'}]}),
+  analyticsQuery: () => '',
+  obsCanManageSources: () => false,
+  obsUserTotals: () => [],
+  costLabel: () => '',
+  obsFormatTrendValue: () => '',
+  obsScopedView: () => ({ total: 0, tokens: 0, succeeded: 0, p95: 0, costKnown: false, conversationCostKnown: false, demo: { coveredRuns: 0, coveredSucceededRuns: 0, automatedSucceededRuns: 0, averageHumanInterventions: 0 } }),
+  obsActivityView: () => ({ sessions: 0, sopRuns: 0 }),
+  obsActivityKpis: () => '',
+  obsPeriodKey: () => '',
+  obsPeriodChoices: () => [],
+  obsActivityUsageCard: () => ({ value: '', foot: '' }),
+  obsPeriodRange: () => ({ label: '' }),
+  obsUsageKpis: () => '',
+  obsDeliveryStatusText: () => '',
+  obsPlain: () => '',
+  buildObsReportHTML: () => '',
+  obsMRIsPR: () => false,
+  obsMRRefText: () => '',
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('app/obs-charts.js','utf8'),ctx,{filename:path.resolve('app/obs-charts.js')});
@@ -40,12 +133,12 @@ assert.equal(scoped.total,2);assert.equal(scoped.tokens,120);assert.equal(scoped
 assert.equal(scoped.demo.coveredRuns,1);assert.equal(scoped.demo.coveredSucceededRuns,1);
 assert.equal(scoped.demo.automatedSucceededRuns,0);assert.equal(scoped.demo.averageHumanInterventions,1);
 assert.equal(scoped.p95,1000,'unknown external active duration must not become wall-clock duration');
-ctx.state.analytics.runTraces[0].executionDurationMs=2000;
+ctx.state.analytics!.runTraces![0].executionDurationMs=2000;
 assert.equal(ctx.obsScopedView().p95,2000,'reported active duration should participate in period statistics');
 console.log('external usage frontend checks passed');
 // Conversation metrics have their own creation-time buckets, including periods
 // with no Run/token usage, and remain available on the lightweight overview.
-ctx.escapeHTML=x=>String(x);
+ctx.escapeHTML=(x: unknown)=>String(x);
 ctx.state.obsTrendGrain='all';
 ctx.state.analytics={activity:{sessions:3,collaborativeSessions:2,requirements:4,sopRuns:5},activityTrend:[{date:'2026-10-08',sessions:2,collaborativeSessions:1,requirements:1,sopRuns:0}]};
 assert.equal(ctx.obsActivityView().sessions,3);
@@ -75,7 +168,7 @@ assert.equal(ctx.obsActivityUsageCard({sessionUsage:{missingReplies:1}},false).v
 assert.equal(ctx.obsActivityUsageCard({sessionUsage:{}},false).value,'0');
 assert.equal(ctx.obsActivityUsageCard(null,false).value,'—');
 
-ctx.lfT = (_zh, en) => en;
+ctx.lfT = (_zh: string, en?: string) => en ?? _zh;
 assert.match(ctx.obsActivityKpis(), /Counts by creation time, tokens by reply time/);
 assert.equal(ctx.obsActivityUsageCard(usage,false).foot,'2 replies missing usage · reported usage only');
 ctx.state.obsTrendGrain='month';
@@ -86,14 +179,14 @@ ctx.state.analytics={
   activityTrend:[{date:'2026-10',sessionUsage:{},collaborativeUsage:{}}],
 };
 assert.equal(ctx.obsPeriodRange('2026-10').label,'Oct 2026');
-assert.equal(ctx.obsActivityKpis().match(/Input 0 \/ Output 0/g).length,2);
+assert.equal(ctx.obsActivityKpis().match(/Input 0 \/ Output 0/g)!.length,2);
 const monthlyUsage=ctx.obsUsageKpis({period:true});
 assert.match(monthlyUsage,/Oct 2026 runs/);
 assert.match(monthlyUsage,/Oct 2026 requirements/);
 assert.match(monthlyUsage,/Oct 2026 cost/);
 assert.match(monthlyUsage,/Oct 2026 workspaces/);
 assert.match(monthlyUsage,/0 this month/);
-ctx.lfT = zh => zh;
+ctx.lfT = (zh: string) => zh;
 assert.equal(ctx.obsPeriodRange('2026-10').label,'2026年10月');
 assert.match(ctx.obsActivityKpis(),/输入 0 \/ 输出 0/);
 assert.match(ctx.obsUsageKpis({period:true}),/10月运行/);
@@ -112,8 +205,9 @@ assert.equal(ctx.obsScopedView().conversationCostKnown,false);
 // English UI: CSV / report must not mix Chinese status, cost or headers into English copy.
 ctx.state.data={workflows:[]};
 ctx.state.analytics={summary:{},delivery:{}};
-ctx.lfT=(_zh,en)=>en;
-ctx.runStatus=s=>({succeeded:'已完成',failed:'失败'}[s]||s);
+ctx.lfT=(_zh: string, en?: string)=>en ?? _zh;
+const runStatusLabels: Record<string, string> = {succeeded:'已完成',failed:'失败'};
+ctx.runStatus=(s: string)=>runStatusLabels[s]||s;
 assert.equal(ctx.obsDeliveryStatusText({runStatus:'succeeded'}),'Succeeded');
 assert.equal(ctx.obsDeliveryStatusText({runStatus:'failed'}),'Failed');
 assert.equal(ctx.obsPlain(ctx.costLabel(0,false)),'Unknown');
@@ -124,7 +218,7 @@ assert.match(enReport,/<html lang="en">/);
 assert.match(enReport,/Usage report/);
 assert.doesNotMatch(enReport,/成功率|返工率|各模型用量|交付明细|已交付|暂无数据|未识别/);
 assert.doesNotMatch(enReport,/[一-龥]/);
-ctx.lfT=zh=>zh;
+ctx.lfT=(zh: string)=>zh;
 assert.equal(ctx.obsDeliveryStatusText({runStatus:'succeeded'}),'已完成');
 assert.match(ctx.costLabel(0,false),/未识别/);
 const zhReport=ctx.buildObsReportHTML();

@@ -1,9 +1,9 @@
-const assert = require('assert');
-const fs = require('fs');
-const vm = require('vm');
+import assert = require('assert');
+import fs = require('fs');
+import vm = require('vm');
 
 const src = fs.readFileSync(process.argv[2], 'utf8');
-function slice(from, to) {
+function slice(from: string, to: string): string {
   const start = src.indexOf(from);
   assert.ok(start >= 0, `${from} not found`);
   const end = src.indexOf(to, start);
@@ -11,17 +11,67 @@ function slice(from, to) {
   return src.slice(start, end);
 }
 
-const ctx = {
-  escapeHTML: v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c])),
-  issuePriorityLabel: v => ({ urgent: '紧急', high: '高', medium: '中', low: '低' }[v] || v),
-  issueAssigneeName: i => i.name || '',
-  issueKeyLabel: i => i.key,
+interface StageArg {
+  key: string;
+  label: string;
+}
+interface IssueUser {
+  id: number;
+  loginName: string;
+  chineseName?: string;
+}
+interface IssueLike {
+  name?: string;
+  key?: string;
+  assigneeUserId?: number;
+  assigneeId?: string;
+  assigneeType?: string;
+  source?: string;
+  externalRef?: { source?: string };
+}
+interface IssuesListCtx extends vm.Context {
+  escapeHTML: (v: unknown) => string;
+  issuePriorityLabel: (v: string) => string;
+  issueAssigneeName: (i: IssueLike) => string;
+  issueKeyLabel: (i: IssueLike) => string;
+  issueStageTone: (stage: StageArg | undefined) => { tone: string; icon: string };
+  issueStageBadge: (stage: StageArg) => string;
+  huiIcon: (name: string, extraClass?: string) => string;
+  issuePriorityMarkup: (pri: string) => string;
+  userById: (id: unknown) => IssueUser | null;
+  userAvatarHTML: (user: IssueUser | string | null, spec?: number) => string;
+  issueOwnerAvatar: (issue: IssueLike) => string;
+  metricsIssueSource: (issue: IssueLike) => string;
+  issueSourceLabel: (issue: IssueLike) => string;
+  issueSourceMarkup: (issue: IssueLike) => string;
+  issueKeyColumnWidth: (items: Array<{ key: string }>) => string;
+}
+
+const escMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' };
+const priMap: Record<string, string> = { urgent: '紧急', high: '高', medium: '中', low: '低' };
+
+const ctx: IssuesListCtx = {
+  escapeHTML: (v: unknown) => String(v ?? '').replace(/[&<>'"]/g, (c) => escMap[c] || c),
+  issuePriorityLabel: (v: string) => priMap[v] || v,
+  issueAssigneeName: (i: IssueLike) => i.name || '',
+  issueKeyLabel: (i: IssueLike) => i.key || '',
+  issueStageTone: () => ({ tone: '', icon: '' }),
+  issueStageBadge: () => '',
+  huiIcon: () => '',
+  issuePriorityMarkup: () => '',
+  userById: () => null,
+  userAvatarHTML: () => '',
+  issueOwnerAvatar: () => '',
+  metricsIssueSource: () => '',
+  issueSourceLabel: () => '',
+  issueSourceMarkup: () => '',
+  issueKeyColumnWidth: () => '',
 };
 vm.createContext(ctx);
 vm.runInContext(slice('function issueStatusIcon(', 'function issueStatusText('), ctx);
 vm.runInContext(slice('function issueKeyColumnWidth(', 'function issueTagTone('), ctx);
 
-const tones = [
+const tones: Array<[StageArg | undefined, string, string]> = [
   [{ key: 'active', label: '编码实现' }, 'info', 'lamp'],
   [{ key: 'active', label: '排队中' }, 'info', 'clock'],
   [{ key: 'waiting', label: '方案设计' }, 'warn', 'user-hold'],
@@ -55,17 +105,18 @@ assert.ok(ctx.huiIcon('search').startsWith('<svg class="agent-icon harness-icon"
 assert.ok(ctx.huiIcon('edit', 'popover-icon').startsWith('<svg class="agent-icon harness-icon popover-icon" data-icon="edit"'));
 assert.ok(ctx.huiIcon('x"><img>').includes('data-icon="x&quot;&gt;&lt;img&gt;"'));
 
-for (const [pri, icon] of [['urgent', 'priority-bolt'], ['high', 'priority-high'], ['medium', 'priority-medium'], ['low', 'priority-low'], ['', 'priority-medium']]) {
+const priorities: Array<[string, string]> = [['urgent', 'priority-bolt'], ['high', 'priority-high'], ['medium', 'priority-medium'], ['low', 'priority-low'], ['', 'priority-medium']];
+for (const [pri, icon] of priorities) {
   const html = ctx.issuePriorityMarkup(pri);
   assert.ok(html.includes(`class="issue-priority ${pri || 'medium'}"`), html);
   assert.ok(html.includes(`data-icon="${icon}"`), html);
 }
 
 // 责任人头像统一走平台头像组件（真实头像 + 首字回退），不再自绘姓氏。
-ctx.userById = id => (Number(id) === 7 ? { id: 7, loginName: 'example-maintainer', chineseName: '示例用户' } : null);
-ctx.userAvatarHTML = (user, spec = 100) => {
+ctx.userById = (id: unknown) => (Number(id) === 7 ? { id: 7, loginName: 'example-maintainer', chineseName: '示例用户' } : null);
+ctx.userAvatarHTML = (user: IssueUser | string | null, spec = 100) => {
   const loginName = user && typeof user === 'object' ? user.loginName : String(user ?? '');
-  const initial = ((user && user.chineseName) || loginName || '用')[0] || '访';
+  const initial = ((user && typeof user === 'object' && user.chineseName) || loginName || '用')[0] || '访';
   return `<img class="user-avatar-img" src="/api/auth/photo/${Number(spec) || 100}/${encodeURIComponent(loginName)}.png" alt=""><span class="user-avatar-text">${ctx.escapeHTML(initial)}</span>`;
 };
 const ownerAvatar = ctx.issueOwnerAvatar({ assigneeUserId: 7, name: 'example-maintainer(示例用户)' });
@@ -80,14 +131,15 @@ assert.ok(ctx.issueOwnerAvatar({ assigneeId: 'a1', assigneeType: 'agent' }).incl
 assert.strictEqual(ctx.issueOwnerAvatar({}), '');
 
 // 来源标记：区分工蜂 / TAPD / 平台新建，取值与来源筛选器一致。
-ctx.metricsIssueSource = issue => String(issue?.source || issue?.externalRef?.source || '').toLowerCase();
-for (const [issue, label, tone] of [
+ctx.metricsIssueSource = (issue: IssueLike) => String(issue?.source || issue?.externalRef?.source || '').toLowerCase();
+const sources: Array<[IssueLike, string, string]> = [
   [{ source: 'gongfeng' }, '工蜂', 'gongfeng'],
   [{ source: 'tapd' }, 'TAPD', 'tapd'],
   [{ source: 'local' }, '平台新建', 'local'],
   [{}, '平台新建', 'local'],
   [{ externalRef: { source: 'tapd' } }, 'TAPD', 'tapd'],
-]) {
+];
+for (const [issue, label, tone] of sources) {
   assert.strictEqual(ctx.issueSourceLabel(issue), label, JSON.stringify(issue));
   const chip = ctx.issueSourceMarkup(issue);
   assert.ok(chip.includes(`class="issue-source-chip tone-${tone}"`), chip);

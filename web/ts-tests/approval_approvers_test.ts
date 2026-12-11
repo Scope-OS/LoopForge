@@ -1,21 +1,83 @@
-const fs = require('node:fs');
-const vm = require('node:vm');
-const assert = require('node:assert/strict');
+import fs = require('node:fs');
+import vm = require('node:vm');
+import assert = require('node:assert/strict');
 const bundle = fs.readFileSync(process.argv[2], 'utf8');
-function source(name) {
+function source(name: string): string {
   const match = new RegExp('^(?:async )?function ' + name + '\\(', 'm').exec(bundle);
   assert(match, name);
   const tail = bundle.slice(match.index);
   const next = /\n(?:async )?function |\n(?:let|const) [A-Za-z]|\n\/\//.exec(tail);
   return next ? tail.slice(0, next.index) : tail;
 }
-const users = [{id: 1, loginName: 'owner'}, {id: 2, loginName: 'pm', chineseName: '产品'}, {id: 3, loginName: 'dev'}, {id: 4, loginName: 'viewer'}];
-const project = {id: 'p', ownerId: 1, members: [{userId: 2, role: 'member'}, {userId: 3, role: 'maintainer'}, {userId: 4, role: 'viewer'}]};
-function context(currentUser) {
-  const ctx = {
+interface ApproverUser {
+  id: number;
+  loginName?: string;
+  chineseName?: string;
+  isPlatformAdmin?: boolean;
+}
+interface RunApprovers {
+  roles?: string[];
+  userIds?: number[];
+}
+interface RunNode {
+  status: string;
+  approvers?: RunApprovers;
+}
+interface RunObj {
+  id: string;
+  status: string;
+  workflowId: string;
+  executionContext: { projectId: string; responsibleUserId: number };
+  workflowSnapshot?: { nodes: Array<{ id: string; type: string; approvers: RunApprovers }> };
+  nodes: Record<string, RunNode>;
+}
+interface ProjectObj {
+  id: string;
+  ownerId?: number;
+  members?: Array<{ userId: number; role: string }>;
+}
+interface ApproverCtx extends vm.Context {
+  state: {
+    authRequired: boolean;
+    currentUser: ApproverUser;
+    data: { users: ApproverUser[]; projects: ProjectObj[]; runs: RunObj[] };
+    workflow: { projectId: string };
+  };
+  lfT: (zh: string) => string;
+  escapeHTML: (v: unknown) => string;
+  scopedRuns: (r: RunObj[]) => RunObj[];
+  turnsExhausted: () => boolean;
+  clarificationEvidenceHTML: () => string;
+  approverUserIds: (a: unknown) => number[];
+  nodeApprovers: (r: RunObj, nodeId: string) => unknown;
+  nodeDecisionBlock: (r: RunObj, nodeId: string) => string;
+  nodeApproversHTML: (r: RunObj, nodeId: string) => string;
+  approvalQuestionHTML: (node: RunNode, r: RunObj, unused: undefined, nodeId: string) => string;
+  canDecideRun: (r: RunObj) => boolean;
+  runReadOnlyHTML: (r: RunObj, nodeId: string) => string;
+  approversText: (a: RunApprovers) => string;
+  approversDesignated: (a: RunApprovers) => boolean;
+  approvalItems: () => RunObj[];
+  flowApproverCandidates: () => ApproverUser[];
+}
+const users: ApproverUser[] = [{id: 1, loginName: 'owner'}, {id: 2, loginName: 'pm', chineseName: '产品'}, {id: 3, loginName: 'dev'}, {id: 4, loginName: 'viewer'}];
+const project: ProjectObj = {id: 'p', ownerId: 1, members: [{userId: 2, role: 'member'}, {userId: 3, role: 'maintainer'}, {userId: 4, role: 'viewer'}]};
+function context(currentUser: ApproverUser): ApproverCtx {
+  const ctx: ApproverCtx = {
     state: {authRequired: true, currentUser, data: {users, projects: [project], runs: []}, workflow: {projectId: 'p'}},
-    lfT: zh => zh, escapeHTML: v => String(v), scopedRuns: r => r,
+    lfT: (zh: string) => zh, escapeHTML: (v: unknown) => String(v), scopedRuns: (r: RunObj[]) => r,
     turnsExhausted: () => false, clarificationEvidenceHTML: () => '',
+    approverUserIds: () => [],
+    nodeApprovers: () => undefined,
+    nodeDecisionBlock: () => '',
+    nodeApproversHTML: () => '',
+    approvalQuestionHTML: () => '',
+    canDecideRun: () => false,
+    runReadOnlyHTML: () => '',
+    approversText: () => '',
+    approversDesignated: () => false,
+    approvalItems: () => [],
+    flowApproverCandidates: () => [],
   };
   vm.createContext(ctx);
   for (const name of ['userById', 'userDisplay', 'approverRoleOptions', 'approverUserIds', 'approverRoles', 'approversDesignated',
@@ -24,7 +86,7 @@ function context(currentUser) {
     'flowApproverCandidates']) vm.runInContext(source(name), ctx);
   return ctx;
 }
-function run(id, approvers, responsibleUserId = 1) {
+function run(id: string, approvers?: number[] | RunApprovers | null, responsibleUserId = 1): RunObj {
   const designated = Array.isArray(approvers) ? {userIds: approvers} : approvers;
   return {id, status: 'waiting', workflowId: 'wf', executionContext: {projectId: 'p', responsibleUserId},
     nodes: {gate: {status: 'waiting_approval', ...(designated ? {approvers: designated} : {})}}};
@@ -49,20 +111,21 @@ assert.equal(owner.nodeDecisionBlock(run('open'), 'gate'), '', 'gates without ap
 const admin = context({id: 3, isPlatformAdmin: true});
 assert.equal(admin.nodeDecisionBlock(assigned, 'gate'), '', 'platform admins can always decide');
 
-const snapshot = {...run('snapshot'), workflowSnapshot: {nodes: [{id: 'gate', type: 'approval', approvers: {userIds: [3]}}]}};
+const snapshot: RunObj = {...run('snapshot'), workflowSnapshot: {nodes: [{id: 'gate', type: 'approval', approvers: {userIds: [3]}}]}};
 delete snapshot.nodes.gate.approvers;
 assert.deepEqual([...owner.approverUserIds(owner.nodeApprovers(snapshot, 'gate'))], [3], 'full run views read the frozen node');
 
 // Roles resolve against the run's project (owner 1, maintainer 3, member 2,
 // viewer 4) and its responsible user.
-const byRole = (roles, responsible) => run('roles', {roles}, responsible);
-for (const [roles, responsible, allowed] of [
+const byRole = (roles: string[], responsible: number): RunObj => run('roles', {roles}, responsible);
+const roleCases: Array<[string[], number, number[]]> = [
   [['owner'], 0, [1]],
   [['maintainer'], 0, [3]],
   [['member'], 0, [2]],
   [['responsible'], 4, [4]],
   [['maintainer', 'responsible'], 2, [2, 3]],
-]) {
+];
+for (const [roles, responsible, allowed] of roleCases) {
   for (const uid of [1, 2, 3, 4]) {
     const expected = allowed.includes(uid) && uid !== 4 ? '' : 'approver';
     const ctx = context({id: uid});
@@ -75,14 +138,15 @@ assert.match(owner.runReadOnlyHTML(run('mixed', {roles: ['maintainer', 'responsi
 assert.equal(owner.approversText({roles: ['responsible']}), '运行负责人', 'the editor has no run to resolve the run owner');
 assert.equal(owner.approversDesignated({roles: ['viewer']}), false, 'unknown roles designate nobody');
 
-const runs = [assigned, run('mine-open'), run('assigned-to-dev', [3]), run('other-open', null, 3), run('maintainers', {roles: ['maintainer']}),
+const runs: RunObj[] = [assigned, run('mine-open'), run('assigned-to-dev', [3]), run('other-open', null, 3), run('maintainers', {roles: ['maintainer']}),
   run('run-owner', {roles: ['responsible']}, 2)];
-for (const [user, ids] of [[1, ['mine-open']], [2, ['assigned', 'run-owner']], [3, ['assigned-to-dev', 'other-open', 'maintainers']]]) {
+const itemCases: Array<[number, string[]]> = [[1, ['mine-open']], [2, ['assigned', 'run-owner']], [3, ['assigned-to-dev', 'other-open', 'maintainers']]];
+for (const [user, ids] of itemCases) {
   const ctx = context({id: user});
   ctx.state.data.runs = runs;
-  assert.deepEqual(ctx.approvalItems().map(r => r.id), ids, `approval items for user ${user}`);
+  assert.deepEqual(ctx.approvalItems().map((r) => r.id), ids, `approval items for user ${user}`);
 }
 
-assert.deepEqual(owner.flowApproverCandidates().map(u => u.id), [1, 2, 3], 'read-only members are not offered as approvers');
+assert.deepEqual(owner.flowApproverCandidates().map((u) => u.id), [1, 2, 3], 'read-only members are not offered as approvers');
 owner.state.data.projects = [{id: 'p'}];
 assert.equal(owner.flowApproverCandidates().length, users.length, 'open projects offer every user');
