@@ -60,6 +60,50 @@
       "source_blob": "d854abe1cef570a35ec761625d70b3a5b940a551",
       "source_commit": "61900b516d5331e793bbd023eb88133545b3b7df"
     },
+    "docs/conversation-native-cli.md": {
+      "source_blob": "9cb479226b8d3c51d1fbda34816ba0efdb418fe3",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/conversation-workspaces.md": {
+      "source_blob": "0255498ab882efa81d1d58c0d13ac321779b6374",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/external-workflow-usage.md": {
+      "source_blob": "541ecdfdf1493b20088faa5aac8ef20ca030e52c",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/im-channels.md": {
+      "source_blob": "fe66ff723fd29c005bdb75d2ee852713e9ffbe6c",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/local/architecture.md": {
+      "source_blob": "69e7777e1ac6ff2a452cf44a5eec3af8c371adc3",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/local/compatibility.md": {
+      "source_blob": "c3f6fa8d8ac99b4350afe644c770e7879132b120",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/local/editions.md": {
+      "source_blob": "79d34ff73452c063f1243bf0fe5786d3104b439a",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/rsi-workbench.md": {
+      "source_blob": "e41b05b6faafb9956bdaf3a030cae44c57c180c5",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/runner-login-refresh.md": {
+      "source_blob": "4bd7196f4be37a18adb23b51d962f180d76bc4c2",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/token-pricing.md": {
+      "source_blob": "ecd7ac1c793871d2012c44a62d413809f520eed0",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
+    "docs/weknora-knowledge-guide.md": {
+      "source_blob": "4d2e9925dd7b943a7e83a389e6a02869f61070b9",
+      "source_commit": "3d2f90406072faf33469949f29fa32c59a94de99"
+    },
     "e2e/README.md": {
       "source_blob": "cec4972313d55c6b6325853a19dfa33730232dbb",
       "source_commit": "86e537db8ffc778e63e01b655d5e679a63c64cf1"
