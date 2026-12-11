@@ -2,10 +2,11 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
-import { mergeActivity, collectSubagents, activityFace, resumeMissed } from "../src/activity.js";
-import ArtifactPanel from "../src/ArtifactPanel.jsx";
+import { mergeActivity, collectSubagents, activityFace, resumeMissed, type ActivityEventData, type ActivityStep } from "../src/activity.js";
+import ArtifactPanel, { type ArtifactPanelChatLike, type ArtifactPanelSelection } from "../src/ArtifactPanel.jsx";
+import type { CollectedArtifact } from "../src/api.js";
 
-const events = (...items) => items.map((data, sequence) => ({ data, sequence }));
+const events = (...items: ActivityEventData[]) => items.map((data, sequence) => ({ data, sequence }));
 const at = "2026-01-01T00:00:00Z";
 
 describe("dispatched subagents", () => {
@@ -24,13 +25,13 @@ describe("dispatched subagents", () => {
     expect(steps.map((step) => step.kind)).toEqual(["tool", "text"]);
     const dispatch = steps[0];
     expect(dispatch.agentId).toBe("agent-aaa");
-    expect(dispatch.children.map((step) => step.kind)).toEqual(["thinking", "tool", "text"]);
-    expect(dispatch.children[2].text).toBe("已补 3 个用例");
+    expect(dispatch.children!.map((step) => step.kind)).toEqual(["thinking", "tool", "text"]);
+    expect(dispatch.children![2].text).toBe("已补 3 个用例");
     expect(activityFace(dispatch).done).toBe("「测试工程师」已完成");
   });
 
   test("a resumed agent keeps one entry across turns", () => {
-    const turn = (id, detail, agentId) => ({
+    const turn = (id: string, detail: string, agentId: string) => ({
       role: "assistant",
       activity: [
         { kind: "tool", id, tool: "Agent", detail, subagent: "role-qa", role: "测试工程师", at },
@@ -53,13 +54,13 @@ describe("dispatched subagents", () => {
       session: { id: "s1", messages: [{ role: "assistant", activity: [saved] }] },
       live: { activity: mergeActivity([], events(current)) },
     };
-    const panel = (selected = null) => (
+    const panel = (selected: ArtifactPanelSelection | null = null) => (
       <ArtifactPanel artifacts={[]} runs={[]} selected={selected} setSelected={vi.fn()} chat={chat} onClose={vi.fn()} open />
     );
     const view = render(panel());
     expect(screen.getByRole("button", { name: /历史任务.*已中断/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /当前任务.*运行中/ })).toBeTruthy();
-    view.rerender(panel({ kind: "subagent", agentKey: "saved", dispatchId: "saved" }));
+    view.rerender(panel({ kind: "subagent", id: "saved", name: "历史任务", agentKey: "saved", dispatchId: "saved" }));
     expect(screen.getByText("已中断")).toBeTruthy();
   });
 
@@ -79,8 +80,8 @@ describe("dispatched subagents", () => {
     ];
     const report = { id: "a1", name: "测试报告", kind: "attachment", source: "AI 生成" };
     const chat = { session: { id: "s1", projectId: "p1", messages }, projectId: "p1", projects: [] };
-    let selected = null;
-    const setSelected = vi.fn((value) => (selected = value));
+    let selected: ArtifactPanelSelection | null = null;
+    const setSelected = vi.fn((value: ArtifactPanelSelection | null) => (selected = value));
     const panel = () => (
       <div className="chat-shell">
         <ArtifactPanel artifacts={[report]} runs={[]} selected={selected} setSelected={setSelected} chat={chat} onClose={vi.fn()} open />
@@ -102,7 +103,7 @@ describe("dispatched subagents", () => {
   });
 
   test("a subagent runs on the model its dispatch named, else on its reply's", () => {
-    const dispatch = (id, extra = {}) => ({ kind: "tool", id, tool: "Agent", detail: id, subagent: "role-qa", ...extra, at });
+    const dispatch = (id: string, extra: Partial<ActivityEventData> = {}): ActivityEventData & { kind: string } => ({ kind: "tool", id, tool: "Agent", detail: id, subagent: "role-qa", ...extra, at });
     const steps = mergeActivity([], events(dispatch("c0"), dispatch("c0", { model: "lite" })));
     expect(steps[0].model).toBe("lite");
     const agents = collectSubagents(
@@ -124,12 +125,12 @@ describe("dispatched subagents", () => {
   });
 
   test("a subagent shows the model it reported running on", () => {
-    const dispatch = (id, extra = {}) => ({ kind: "tool", id, tool: "Agent", detail: id, subagent: "Explore", ...extra, at });
-    const ran = (parent, model) => ({ kind: "agentModel", parent, model, at });
+    const dispatch = (id: string, extra: Partial<ActivityEventData> = {}): ActivityEventData => ({ kind: "tool", id, tool: "Agent", detail: id, subagent: "Explore", ...extra, at });
+    const ran = (parent: string, model: string): ActivityEventData => ({ kind: "agentModel", parent, model, at });
     const steps = mergeActivity([], events(dispatch("c1", { model: "lite" }), ran("c1", "hy4flash"), { kind: "text", parent: "c1", text: "done", at }));
     // The report stays out of the subagent's own steps.
     expect(steps[0].ranModel).toBe("hy4flash");
-    expect(steps[0].children.map((child) => child.kind)).toEqual(["text"]);
+    expect(steps[0].children!.map((child) => child.kind)).toEqual(["text"]);
     const agents = collectSubagents(
       [
         {
@@ -149,7 +150,7 @@ describe("dispatched subagents", () => {
   });
 
   test("searching the artifacts finds a resumed subagent by an earlier dispatch's model", async () => {
-    const dispatch = (id, extra = {}) => ({ kind: "tool", id, tool: "Agent", detail: `任务 ${id}`, role: "测试工程师", ...extra, at });
+    const dispatch = (id: string, extra: Partial<ActivityEventData> = {}): ActivityEventData & { kind: string } => ({ kind: "tool", id, tool: "Agent", detail: `任务 ${id}`, role: "测试工程师", ...extra, at });
     const messages = [
       { role: "user", content: "补单测" },
       {
@@ -184,8 +185,8 @@ describe("dispatched subagents", () => {
       },
     ];
     const chat = { session: { id: "s1", projectId: "p1", messages }, projectId: "p1", projects: [] };
-    let selected = null;
-    const setSelected = vi.fn((value) => (selected = value));
+    let selected: ArtifactPanelSelection | null = null;
+    const setSelected = vi.fn((value: ArtifactPanelSelection | null) => (selected = value));
     const panel = () => (
       <div className="chat-shell">
         <ArtifactPanel artifacts={[]} runs={[]} selected={selected} setSelected={setSelected} chat={chat} onClose={vi.fn()} open />
@@ -220,8 +221,8 @@ describe("role deliverables", () => {
     ];
     const archive = { id: "a1", name: "archive.md", kind: "attachment", source: "AI 生成", messageIndex: 1 };
     const chat = { session: { id: "s1", projectId: "p1", messages }, projectId: "p1", projects: [] };
-    let selected = null;
-    const setSelected = vi.fn((value) => (selected = value));
+    let selected: ArtifactPanelSelection | null = null;
+    const setSelected = vi.fn((value: ArtifactPanelSelection | null) => (selected = value));
     const panel = () => (
       <div className="chat-shell">
         <ArtifactPanel artifacts={[archive]} runs={[]} selected={selected} setSelected={setSelected} chat={chat} onClose={vi.fn()} open />
@@ -239,20 +240,20 @@ describe("role deliverables", () => {
 });
 
 describe("a resumed role's deliverable", () => {
-  const dispatch = (id, extra = {}) => [
+  const dispatch = (id: string, extra: Record<string, unknown> = {}) => [
     { kind: "tool", id, tool: "Agent", detail: "归档", role: "前端归档", subagent: "role-fe-archive", ...extra, at },
     { kind: "toolDone", id, agentId: "agent-aaa", at },
     { kind: "tool", id: `d-${id}`, tool: "交付物", detail: "archive.md", parent: id, at },
     { kind: "toolDone", id: `d-${id}`, parent: id, at },
   ];
-  const first = { id: "a1", name: "archive.md", kind: "attachment", messageIndex: 1 };
+  const first: CollectedArtifact = { id: "a1", name: "archive.md", kind: "attachment", source: "交付物", messageIndex: 1 };
   const saved = [
     { role: "user", content: "归档" },
     { role: "assistant", activity: dispatch("c1") },
   ];
-  const render2 = (chat, artifacts) => {
-    let selected = { kind: "subagent", agentKey: "agent-aaa" };
-    const setSelected = vi.fn((value) => (selected = value));
+  const render2 = (chat: ArtifactPanelChatLike, artifacts: CollectedArtifact[]) => {
+    let selected: ArtifactPanelSelection | null = { kind: "subagent", id: "agent-aaa", name: "前端归档", agentKey: "agent-aaa" };
+    const setSelected = vi.fn((value: ArtifactPanelSelection | null) => (selected = value));
     render(
       <div className="chat-shell">
         <ArtifactPanel artifacts={artifacts} runs={[]} selected={selected} setSelected={setSelected} chat={chat} onClose={vi.fn()} open />
@@ -262,7 +263,7 @@ describe("a resumed role's deliverable", () => {
   };
 
   test("names the reply that holds a dispatch by its stored index on a recent tail", () => {
-    const deliverable = (agents) => agents[0].published.find((item) => item.source === "交付物");
+    const deliverable = (agents: ReturnType<typeof collectSubagents>) => agents[0].published.find((item) => item.source === "交付物")!;
     expect(deliverable(collectSubagents(saved)).messageIndex).toBe(1);
     // The same two turns as the end of a transcript whose tail starts at 6.
     expect(deliverable(collectSubagents(saved, [], "", 6)).messageIndex).toBe(7);
@@ -286,7 +287,7 @@ describe("a resumed role's deliverable", () => {
   });
 
   test("opens the attachment of the reply that holds the dispatch", async () => {
-    const second = { id: "a2", name: "archive.md", kind: "attachment", messageIndex: 3 };
+    const second: CollectedArtifact = { id: "a2", name: "archive.md", kind: "attachment", source: "交付物", messageIndex: 3 };
     const chat = {
       session: {
         id: "s1",
@@ -327,16 +328,16 @@ describe("a resume that did not take", () => {
   });
 
   test("the open panel follows the dispatch to its new agent", async () => {
-    let selected = { kind: "subagent", agentKey: "agent-aaa", dispatchId: "c1" };
-    const setSelected = vi.fn((value) => (selected = value));
-    const chat = (activity) => ({
+    let selected: ArtifactPanelSelection | null = { kind: "subagent", id: "agent-aaa", name: "前端", agentKey: "agent-aaa", dispatchId: "c1" };
+    const setSelected = vi.fn((value: ArtifactPanelSelection | null) => (selected = value));
+    const chat = (activity: ActivityEventData[]) => ({
       busy: true,
       live: { activity: mergeActivity([], events(...activity)) },
       session: { id: "s1", projectId: "p1", messages: saved },
       projectId: "p1",
       projects: [],
     });
-    const panel = (c) => (
+    const panel = (c: ArtifactPanelChatLike) => (
       <div className="chat-shell">
         <ArtifactPanel artifacts={[]} runs={[]} selected={selected} setSelected={setSelected} chat={c} onClose={vi.fn()} open />
       </div>
@@ -376,9 +377,9 @@ describe("a resumed dispatch while it runs", () => {
 describe("an opened new subagent", () => {
   test("stays open when it finishes and gets its agent ID", async () => {
     const start = { kind: "tool", id: "c9", tool: "Agent", detail: "整理入口", input: "看 chatbot 入口", subagent: "role-fe", role: "前端", at };
-    let selected = null;
-    const setSelected = vi.fn((value) => (selected = value));
-    const panel = (chat) => (
+    let selected: ArtifactPanelSelection | null = null;
+    const setSelected = vi.fn((value: ArtifactPanelSelection | null) => (selected = value));
+    const panel = (chat: ArtifactPanelChatLike) => (
       <div className="chat-shell">
         <ArtifactPanel artifacts={[]} runs={[]} selected={selected} setSelected={setSelected} chat={chat} onClose={vi.fn()} open />
       </div>

@@ -14,7 +14,7 @@ import {
   beginOnCanvas, designerParams, draftSummary, isDesignerSurface, latestSession, postToCanvas, replyDraft, scenarioPage,
 } from "../src/sop-designer.js";
 
-const draftReply = (body, warnings = []) => ({
+const draftReply = (body: Record<string, unknown>, warnings: string[] = []) => ({
   role: "assistant",
   model: "cb-model",
   content: JSON.stringify({ message: "已加上评审", drafts: [{ tool: "workflows_save", body, warnings }] }),
@@ -34,17 +34,18 @@ describe("sop-designer helpers", () => {
       { id: "other", projectId: "p1", workflowId: "x", updatedAt: "2026-11-09T00:00:00Z" },
       { id: "new", projectId: "p1", workflowId: "w", updatedAt: "2026-11-05T00:00:00Z" },
     ];
-    expect(latestSession(rows, "p1", "w").id).toBe("new");
+    expect(latestSession(rows, "p1", "w")?.id).toBe("new");
     expect(latestSession([], "p1", "w")).toBe(null);
   });
 
   test("read the workflows_save draft of a reply", () => {
     const body = { name: "交付", nodes: [{ id: "a" }, { id: "b" }], edges: [{ source: "a", target: "b" }] };
-    expect(replyDraft(draftReply(body, ["节点 a 未绑定角色"]))).toEqual({ tool: "workflows_save", body, warnings: ["节点 a 未绑定角色"] });
-    expect(replyDraft({ content: JSON.stringify({ message: "x", drafts: [{ tool: "workflows_save", body: JSON.stringify(body) }] }) }).body).toEqual(body);
+    const warnings: string[] = ["节点 a 未绑定角色"];
+    expect(replyDraft(draftReply(body, warnings))).toEqual({ tool: "workflows_save", body, warnings });
+    expect(replyDraft({ content: JSON.stringify({ message: "x", drafts: [{ tool: "workflows_save", body: JSON.stringify(body) }] }) })?.body).toEqual(body);
     expect(replyDraft({ content: JSON.stringify({ message: "x", drafts: [{ tool: "issues_save", body }] }) })).toBe(null);
     expect(replyDraft({ content: "纯文本回答" })).toBe(null);
-    expect(draftSummary({ body })).toBe("交付 · 2 个节点 · 1 条连线");
+    expect(draftSummary({ tool: "workflows_save", body, warnings: [] })).toBe("交付 · 2 个节点 · 1 条连线");
   });
 
   test("page through the scenarios", () => {
@@ -56,30 +57,36 @@ describe("sop-designer helpers", () => {
     expect(await beginOnCanvas(window, window)).toEqual({ ok: true, canvas: null });
     const frame = document.createElement("iframe");
     document.body.append(frame);
-    const canvas = frame.contentWindow;
-    canvas.postMessage = vi.fn((message) => {
+    const canvas = frame.contentWindow!;
+    const postSpy = vi.fn((message: { type?: string; requestId?: string }) => {
       window.dispatchEvent(new MessageEvent("message", { source: canvas, origin: location.origin, data: { type: BEGUN, requestId: "stale", ok: false } }));
       window.dispatchEvent(new MessageEvent("message", { source: window, origin: location.origin, data: { type: BEGUN, requestId: message.requestId, ok: false } }));
       window.dispatchEvent(new MessageEvent("message", { source: canvas, origin: location.origin, data: { type: BEGUN, requestId: message.requestId, ok: true, canvas: { id: "w" } } }));
     });
+    canvas.postMessage = postSpy as typeof canvas.postMessage;
     const begun = await beginOnCanvas(canvas, window);
-    expect(canvas.postMessage.mock.calls[0][0].type).toBe(BEGIN);
+    expect(postSpy.mock.calls[0][0].type).toBe(BEGIN);
     expect(begun).toMatchObject({ ok: true, canvas: { id: "w" } });
     vi.useFakeTimers();
-    canvas.postMessage = vi.fn();
+    const idlePost = vi.fn();
+    canvas.postMessage = idlePost as typeof canvas.postMessage;
     const silent = beginOnCanvas(canvas, window, 50);
     vi.advanceTimersByTime(60);
     expect((await silent).ok).toBe(false);
     vi.useRealTimers();
     postToCanvas(RESET, { a: 1 }, canvas, window);
-    expect(canvas.postMessage).toHaveBeenLastCalledWith({ type: RESET, a: 1 }, location.origin);
+    expect(idlePost).toHaveBeenLastCalledWith({ type: RESET, a: 1 }, location.origin);
     frame.remove();
   });
 });
 
 describe("SopDesigner", () => {
-  let frame, canvas, posted, generation, stored;
-  const reply = (data) =>
+  let frame: HTMLIFrameElement;
+  let canvas: Window;
+  let posted: Array<Record<string, unknown>>;
+  let generation: Record<string, unknown> | null;
+  let stored: { id: string; projectId?: string; workflowId?: string; messages: Array<Record<string, unknown>> } | null;
+  const reply = (data: Record<string, unknown>) =>
     act(() => {
       window.dispatchEvent(new MessageEvent("message", { source: canvas, origin: location.origin, data }));
     });
@@ -88,14 +95,14 @@ describe("SopDesigner", () => {
     localStorage.clear();
     frame = document.createElement("iframe");
     document.body.append(frame);
-    canvas = frame.contentWindow;
+    canvas = frame.contentWindow!;
     posted = [];
-    canvas.postMessage = vi.fn((message) => {
+    canvas.postMessage = vi.fn((message: Record<string, unknown>) => {
       posted.push(message);
       if (message.type === BEGIN) {
         queueMicrotask(() => reply({ type: BEGUN, requestId: message.requestId, ok: true, projectId: "p1", workflowId: "sop-a", canvas: { id: "sop-a", nodes: [{ id: "plan" }], edges: [] } }));
       }
-    });
+    }) as typeof canvas.postMessage;
     generation = null;
     stored = null;
     read.mockReset();
@@ -118,9 +125,9 @@ describe("SopDesigner", () => {
   });
 
   test("offers the project Runner account model and explains disabled CLIs", async () => {
-    const common = read.getMockImplementation();
+    const common = read.getMockImplementation()!;
     const target = { pool: "runner", runnerId: "local" };
-    read.mockImplementation((path) => path.startsWith("/api/assistant/models?") ? Promise.resolve({
+    read.mockImplementation((path: string) => path.startsWith("/api/assistant/models?") ? Promise.resolve({
       models: [{ id: "codex:local-model", name: "Runner model", engine: "codex" }],
       engines: [
         { id: "codebuddy", name: "CodeBuddy", configured: false, unavailableReason: "需要 API Key" },
@@ -157,7 +164,7 @@ describe("SopDesigner", () => {
     expect(posted[0].type).toBe(READY);
     await screen.findByText("需求交付 · 澄清到放行");
     fireEvent.click(screen.getByText("需求交付 · 澄清到放行"));
-    expect(screen.getByLabelText("描述要编排的流程").value).toMatch(/需求澄清/);
+    expect((screen.getByLabelText("描述要编排的流程") as HTMLTextAreaElement).value).toMatch(/需求澄清/);
     fireEvent.change(screen.getByLabelText("描述要编排的流程"), { target: { value: "在实现后加人工评审" } });
     fireEvent.click(screen.getByLabelText("发送编排要求"));
 
@@ -169,11 +176,11 @@ describe("SopDesigner", () => {
     });
     expect(request.messages).toEqual([expect.objectContaining({ role: "user", content: "在实现后加人工评审" })]);
     expect(await screen.findByText("在实现后加人工评审")).toBeTruthy();
-    await waitFor(() => expect(posted.some((m) => m.type === DRAFT && m.buffer.includes("operations"))).toBe(true));
+    await waitFor(() => expect(posted.some((m) => m.type === DRAFT && String(m.buffer || "").includes("operations"))).toBe(true));
     expect(screen.getByLabelText("停止生成")).toBeTruthy();
 
     const body = { id: "sop-a", name: "交付", nodes: [{ id: "plan" }, { id: "review" }], edges: [{ source: "plan", target: "review" }] };
-    stored = { ...stored, messages: [...stored.messages, draftReply(body, ["节点 review 未绑定角色"])] };
+    stored = { id: stored?.id || "s1", ...stored, messages: [...(stored?.messages || []), draftReply(body, ["节点 review 未绑定角色"])] };
     generation = { ...generation, status: "completed", events: [] };
     await waitFor(() => expect(posted.some((m) => m.type === REPLY)).toBe(true), { timeout: 3000 });
     const handed = posted.find((m) => m.type === REPLY);
@@ -199,7 +206,7 @@ describe("SopDesigner", () => {
     expect(screen.queryByText("搭一条流程")).toBeNull();
     reply({ type: NEW_CONVERSATION });
     expect(await screen.findByText("需求交付 · 澄清到放行")).toBeTruthy();
-    expect(posted.at(-1).type).toBe(RESET);
+    expect(posted.at(-1)?.type).toBe(RESET);
 
     stored = null;
     reply({ type: CONTEXT, projectId: "p1", workflowId: "sop-b" });
@@ -231,8 +238,8 @@ describe("SopDesigner", () => {
     });
     render(<SopDesigner search="?surface=sop-designer&projectId=p1&workflowId=sop-a" canvas={canvas} />);
     await screen.findByText("上一轮");
-    const readSession = read.getMockImplementation();
-    read.mockImplementation((path) => {
+    const readSession = read.getMockImplementation()!;
+    read.mockImplementation((path: string) => {
       if (path === "/api/assistant/sessions/chat-deleted") {
         return Promise.reject(Object.assign(new Error("对话不存在"), { status: 404 }));
       }
@@ -256,7 +263,7 @@ describe("SopDesigner", () => {
   });
 
   test("a delayed generation response stays with the project that sent it", async () => {
-    let finish;
+    let finish: ((value: Record<string, unknown>) => void) | undefined;
     send.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     render(<SopDesigner search="?surface=sop-designer&projectId=p1&workflowId=sop-a" canvas={canvas} />);
     fireEvent.change(await screen.findByLabelText("描述要编排的流程"), { target: { value: "只给项目一的消息" } });
@@ -265,15 +272,15 @@ describe("SopDesigner", () => {
     reply({ type: CONTEXT, projectId: "p2", workflowId: "sop-a" });
     await waitFor(() => expect(read).toHaveBeenCalledWith("/api/assistant/sessions?surface=sop-designer&workflowId=sop-a&projectId=p2"));
     const oldId = send.mock.calls[0][1].sessionId;
-    await act(async () => finish({ id: "previous-generation", sessionId: oldId, status: "running" }));
+    await act(async () => finish?.({ id: "previous-generation", sessionId: oldId, status: "running" }));
     expect(read.mock.calls.some(([url]) => url.includes("/sessions/" + oldId))).toBe(false);
   });
 
   test("a refused or failed turn is reported and the canvas is told to restore", async () => {
-    canvas.postMessage = vi.fn((message) => {
+    canvas.postMessage = vi.fn((message: Record<string, unknown>) => {
       posted.push(message);
       if (message.type === BEGIN) queueMicrotask(() => reply({ type: BEGUN, requestId: message.requestId, ok: false, error: "画布还在生成上一轮的流程，请稍候" }));
-    });
+    }) as typeof canvas.postMessage;
     render(<SopDesigner search="?surface=sop-designer&projectId=p1&workflowId=sop-a" canvas={canvas} />);
     fireEvent.change(await screen.findByLabelText("描述要编排的流程"), { target: { value: "改一下" } });
     fireEvent.click(screen.getByLabelText("发送编排要求"));
@@ -285,7 +292,7 @@ describe("SopDesigner", () => {
   test("without a project the turn does not start", async () => {
     render(<SopDesigner search="?surface=sop-designer&workflowId=sop-a" canvas={canvas} />);
     fireEvent.change(await screen.findByLabelText("描述要编排的流程"), { target: { value: "搭一条" } });
-    expect(screen.getByLabelText("发送编排要求").disabled).toBe(true);
+    expect((screen.getByLabelText("发送编排要求") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("先在顶栏选择项目")).toBeTruthy();
     expect(posted.some((m) => m.type === BEGIN)).toBe(false);
   });
@@ -315,9 +322,9 @@ describe("SopDesigner", () => {
     render(<SopDesigner search="?surface=sop-designer&projectId=p1&workflowId=sop-a" canvas={canvas} />);
     const cli = await screen.findByRole("button", { name: "CLI" });
     await waitFor(() => expect(cli.textContent).toContain("Codex"));
-    const original = read.getMockImplementation();
-    read.mockImplementation(async (path) => {
-      const data = await original(path);
+    const original = read.getMockImplementation()!;
+    read.mockImplementation(async (path: string) => {
+      const data = await original(path) as { engines: Array<{ id: string; configured?: boolean }> };
       if (!path.startsWith("/api/assistant/models?")) return data;
       return { ...data, engines: data.engines.map((item) => item.id === "codex" ? { ...item, configured: false } : item) };
     });

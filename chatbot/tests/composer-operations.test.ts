@@ -41,7 +41,7 @@ const draft = {
 test("TAPD import requires the target project, link and an explicit repository", () => {
   assert.match(operationValidation(draft), /代码仓库/);
   assert.match(
-    operationValidation({ ...draft, body: { ...draft.body, url: 123 } }),
+    operationValidation({ ...draft, body: { ...draft.body, url: 123 as unknown as string } }),
     /链接/,
   );
   assert.match(
@@ -61,13 +61,14 @@ test("TAPD import requires the target project, link and an explicit repository",
   );
 });
 test("confirmation applies only the reviewed repository change, leaving the original draft untouched", () => {
-  const reviewed = reviewedOperation(draft, {
+  const patch = {
     expected: {
       body: { url: draft.body.url, repositoryIds: [], projectId: "p" },
       tool: draft.tool,
     },
     bodyPatch: { repositoryIds: ["r"], projectId: "another" },
-  });
+  };
+  const reviewed = reviewedOperation(draft, patch);
   assert.equal(reviewed.body.projectId, "p");
   assert.deepEqual(reviewed.body.repositoryIds, ["r"]);
   assert.deepEqual(draft.body.repositoryIds, []);
@@ -133,7 +134,10 @@ test("a new project drafted inside another project's chat is not shown as belong
   );
   // A new project is bound to the generic backend LOOP unless one is chosen;
   // the card says so, so the reply cannot claim "not bound".
-  const sopOf = (body, references = []) =>
+  const sopOf = (
+    body: Record<string, unknown>,
+    references: NonNullable<NonNullable<Parameters<typeof operationSummary>[1]>["references"]> = [],
+  ) =>
     operationSummary({ tool: "projects_save", body }, { projects, references, projectId: "skillhub" })
       .fields.find(([label]) => label === "LOOP")?.[1];
   assert.equal(sopOf({ id: "okr", name: "OKR系统" }), "通用后端交付 LOOP（默认）");
@@ -182,7 +186,7 @@ test("every write tool's card shows the chat's project only for project resource
 });
 test("a requirement saved without a LOOP says so instead of naming the LOOP it drops", () => {
   const references = [{ type: "sop", id: "wf", name: "后端交付 LOOP" }];
-  const sopOf = (body) =>
+  const sopOf = (body: Record<string, unknown>) =>
     operationSummary(
       {
         tool: "issues_save",
@@ -203,7 +207,7 @@ test("a requirement card shows the title it saves, not a name the model added", 
   };
   const fields = Object.fromEntries(operationSummary(draft, { projects: [] }).fields);
   assert.equal(fields["名称"], "货币金额按币种精度取整");
-  const [card] = collectArtifacts({ messages: [{ role: "assistant", content: JSON.stringify({ message: "", drafts: [draft] }) }] })
+  const [card] = collectArtifacts({ id: "s1", messages: [{ role: "assistant", content: JSON.stringify({ message: "", drafts: [draft] }) }] })
     .filter((a) => a.kind === "operation");
   assert.equal(card.name, "货币金额按币种精度取整");
   // Other resources are still named by their name field.
@@ -219,7 +223,7 @@ test("confirmation cards name the LOOP, repositories and target instead of inter
     { type: "issue", id: "gh-repo-1796-3", name: "wrap_words 遇到超长单词应强制断行" },
     { type: "run", id: "run-1", name: "缺陷修复 LOOP · run-1" },
   ];
-  const fields = (draft) =>
+  const fields = (draft: Parameters<typeof operationSummary>[0]) =>
     Object.fromEntries(
       operationSummary(draft, { projects, references, projectId: "unitkit" }).fields,
     );
@@ -318,7 +322,7 @@ test("a run card names the LOOP and the node from the conversation's loaded run"
       },
     },
   ];
-  const fields = (draft) =>
+  const fields = (draft: Parameters<typeof operationSummary>[0]) =>
     Object.fromEntries(operationSummary(draft, { projectId: "unitkit", runs }).fields);
   assert.deepEqual(
     fields({ tool: "runs_approve", path: { id: "run-17960233" }, body: { nodeId: "accept" } }),

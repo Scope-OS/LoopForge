@@ -3,21 +3,27 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import AgentBrowser from "../src/AgentBrowser.jsx";
-import ArtifactPanel from "../src/ArtifactPanel.jsx";
+import ArtifactPanel, { type ArtifactPanelProps } from "../src/ArtifactPanel.jsx";
 import { RichContent } from "../src/RichContent.jsx";
 import { AgentBrowserLinks, agentBrowserTarget, devServerAddress, devServerTarget } from "../src/agent-browser-links.js";
 
 class FakeSocket {
   static OPEN = 1;
-  static instances = [];
-  constructor(url) {
+  static instances: FakeSocket[] = [];
+  url: string;
+  readyState: number;
+  sent: Array<Record<string, unknown>>;
+  onopen?: () => void;
+  onclose?: () => void;
+  onmessage?: (event: { data: string | Blob }) => void;
+  constructor(url: string) {
     this.url = url;
     this.readyState = 0;
     this.sent = [];
     FakeSocket.instances.push(this);
   }
-  send(data) {
-    this.sent.push(JSON.parse(data));
+  send(data: string) {
+    this.sent.push(JSON.parse(data) as Record<string, unknown>);
   }
   close() {
     this.readyState = 3;
@@ -27,10 +33,10 @@ class FakeSocket {
     this.readyState = FakeSocket.OPEN;
     this.onopen?.();
   }
-  state(state) {
+  state(state: unknown) {
     this.onmessage?.({ data: JSON.stringify({ type: "state", state }) });
   }
-  error(error) {
+  error(error: unknown) {
     this.onmessage?.({ data: JSON.stringify({ type: "error", error }) });
   }
 }
@@ -45,8 +51,8 @@ const live = {
     { id: "t2", title: "Vite", url: "http://localhost:5173/" },
   ],
 };
-const lastSocket = () => FakeSocket.instances.at(-1);
-let fetchMock;
+const lastSocket = () => FakeSocket.instances.at(-1)!;
+let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   FakeSocket.instances = [];
@@ -124,8 +130,8 @@ describe("AgentBrowser", () => {
     expect(screen.getByRole("tablist", { name: "浏览器标签页" })).toHaveTextContent("Vite");
     expect(screen.getByText("正在等待第一帧画面…")).toBeInTheDocument();
 
-    const img = container.querySelector(".agent-browser-screen");
-    act(() => socket.onmessage({ data: new Blob(["jpeg"]) }));
+    const img = container.querySelector(".agent-browser-screen")!;
+    act(() => socket.onmessage?.({ data: new Blob(["jpeg"]) }));
     expect(img).toHaveAttribute("src", "blob:test");
     act(() => fireEvent.load(img));
     expect(screen.queryByText("正在等待第一帧画面…")).not.toBeInTheDocument();
@@ -146,7 +152,7 @@ describe("AgentBrowser", () => {
     );
     expect(socket.sent.filter((m) => m.operation === "navigate")).toHaveLength(1);
 
-    const ime = container.querySelector(".agent-browser-ime");
+    const ime = container.querySelector(".agent-browser-ime")!;
     fireEvent.keyDown(ime, { key: "a", code: "KeyA", keyCode: 65 });
     expect(socket.sent.at(-1)).toMatchObject({ operation: "input", events: [{ type: "key", action: "down", key: "a", text: "a" }] });
     // Escape goes to the page; the side panel only closes on unhandled Escape.
@@ -187,11 +193,11 @@ describe("AgentBrowser", () => {
   test("the panel in use takes the shared viewport back and never slides the frame", () => {
     const { container } = render(<AgentBrowser runId="run-5" />);
     const socket = lastSocket();
-    const stage = container.querySelector(".agent-browser-stage");
-    const img = container.querySelector(".agent-browser-screen");
+    const stage = container.querySelector(".agent-browser-stage")!;
+    const img = container.querySelector(".agent-browser-screen") as HTMLElement;
     // A tall panel; another viewer last sized the browser to 1024×866.
-    stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 1200, right: 600, bottom: 1200, x: 0, y: 0 });
-    img.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 507, right: 600, bottom: 507, x: 0, y: 0 });
+    stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 1200, right: 600, bottom: 1200, x: 0, y: 0, toJSON: () => ({}) });
+    img.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 507, right: 600, bottom: 507, x: 0, y: 0, toJSON: () => ({}) });
     act(() => {
       socket.open();
       socket.state({ ...live, width: 1024, height: 866 });
@@ -208,8 +214,8 @@ describe("AgentBrowser", () => {
   test("a panel whose size already fits leaves the viewport alone", () => {
     const { container } = render(<AgentBrowser runId="run-6" />);
     const socket = lastSocket();
-    const stage = container.querySelector(".agent-browser-stage");
-    stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1024, height: 866, right: 1024, bottom: 866, x: 0, y: 0 });
+    const stage = container.querySelector(".agent-browser-stage")!;
+    stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1024, height: 866, right: 1024, bottom: 866, x: 0, y: 0, toJSON: () => ({}) });
     act(() => {
       socket.open();
       // Frames count the page's 15px scrollbar the resize left out.
@@ -230,7 +236,7 @@ describe("AgentBrowser", () => {
     expect(screen.getByText("你没有该项目的编辑权限，只能查看画面")).toBeInTheDocument();
     expect(screen.getByLabelText("刷新")).toBeDisabled();
     const before = socket.sent.length;
-    fireEvent.keyDown(container.querySelector(".agent-browser-ime"), { key: "a", code: "KeyA", keyCode: 65 });
+    fireEvent.keyDown(container.querySelector(".agent-browser-ime")!, { key: "a", code: "KeyA", keyCode: 65 });
     expect(socket.sent).toHaveLength(before);
   });
 
@@ -318,7 +324,7 @@ describe("workspace links in replies", () => {
       </AgentBrowserLinks.Provider>,
     );
     const link = screen.getByTitle("在 Agent 浏览器中打开 file:///workspace/repo/demo.html");
-    expect(link.querySelector("code").textContent).toBe("file:///workspace/repo/demo.html");
+    expect(link.querySelector("code")?.textContent).toBe("file:///workspace/repo/demo.html");
     await user.click(link);
     expect(open).toHaveBeenCalledWith("file:///workspace/repo/demo.html");
   });
@@ -350,7 +356,7 @@ describe("workspace links in replies", () => {
 
 describe("side panel browser tab", () => {
   const chat = { session: { id: "s1", projectId: "p1" }, projectId: "p1", projects: [] };
-  const panel = (props) => (
+  const panel = (props: Partial<ArtifactPanelProps>) => (
     <div className="chat-shell">
       <header className="conversation-header" />
       <main className="conversation-main" />
@@ -368,10 +374,10 @@ describe("side panel browser tab", () => {
     // A narrow window: the panel covers the conversation.
     const measure = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockReturnValue({ left: 0, top: 0, width: 600, height: 800, right: 600, bottom: 800, x: 0, y: 0 });
+      .mockReturnValue({ left: 0, top: 0, width: 600, height: 800, right: 600, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
     const onAddElement = vi.fn();
     const onClose = vi.fn();
-    const props = {
+    const props: Partial<ArtifactPanelProps> = {
       view: "browser",
       workspaceRunId: "run-9",
       browserRequest: { id: "b1", url: "http://localhost:5173/" },
@@ -382,8 +388,8 @@ describe("side panel browser tab", () => {
     try {
       const { container } = render(panel(props));
       expect(screen.getByRole("button", { name: "返回聊天" })).toBeInTheDocument();
-      const frame = container.querySelector("iframe.agent-browser-frame");
-      const doc = frame.contentDocument;
+      const frame = container.querySelector("iframe.agent-browser-frame") as HTMLIFrameElement;
+      const doc = frame.contentDocument!;
       doc.open();
       doc.write(`<!doctype html><html><body><button>提交</button></body></html>`);
       doc.close();
@@ -392,7 +398,7 @@ describe("side panel browser tab", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "标记元素" }));
       act(() => {
-        doc.querySelector("button").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        doc.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       });
       fireEvent.click(screen.getByText("加入对话框"));
       expect(onAddElement).toHaveBeenCalledWith(expect.objectContaining({ type: "element" }));

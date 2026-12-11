@@ -7,14 +7,14 @@ import { describe, expect, test, vi } from "vitest";
 
 const { project, user, apiMock, writeMock, mockState } = vi.hoisted(() => {
   const project = {
-    id: "p1", key: "P1", name: "项目一", ownerId: 1, members: [1],
+    id: "p1", key: "P1", name: "项目一", ownerId: 1, members: [{ userId: 1 }],
     workflowId: "generic-backend-delivery",
   };
   const user = {
     id: 1, loginName: "tester", chineseName: "测试",
     gitHubCredentialConfigured: true, codeBuddyApiKeyConfigured: true,
   };
-  const apiMock = vi.fn(async (path) => {
+  const apiMock = vi.fn(async (path: string): Promise<unknown> => {
   if (path === "/api/users")
     return [mockState.unconfigured ? {
       id: 1, loginName: "tester", chineseName: "测试",
@@ -39,8 +39,17 @@ const { project, user, apiMock, writeMock, mockState } = vi.hoisted(() => {
   if (path.includes("/agents")) return [];
   return [];
   });
-  const mockState = { failClone: false, unconfigured: false, sshKeys: null, httpCredentials: [], httpAuthorizations: [], savedCredentials: {}, gitVerification: null, emptyCatalog: false };
-  const writeMock = vi.fn(async (path, body) => {
+  const mockState: {
+    failClone: boolean;
+    unconfigured: boolean;
+    sshKeys: Array<{ id: string; name: string; host: string }> | null;
+    httpCredentials: Array<{ id: string; host: string }>;
+    httpAuthorizations: Array<{ host: string; platform: string }>;
+    savedCredentials: Record<string, unknown>;
+    gitVerification: { valid: boolean; error?: string } | null;
+    emptyCatalog: boolean;
+  } = { failClone: false, unconfigured: false, sshKeys: null, httpCredentials: [], httpAuthorizations: [], savedCredentials: {}, gitVerification: null, emptyCatalog: false };
+  const writeMock = vi.fn(async (path: string, body?: Record<string, unknown>): Promise<unknown> => {
     if (path === "/api/users/1/git-token/verify") return mockState.gitVerification;
     if (path === "/api/projects") return { ...project, ...body };
     if (path.includes("/clone")) {
@@ -51,7 +60,8 @@ const { project, user, apiMock, writeMock, mockState } = vi.hoisted(() => {
       return { id: "generic-backend-delivery-p1", name: "后端交付 LOOP", status: "published" };
     if (path.includes("/publish")) {
       const id = path.split("/").at(-2);
-      return { ...writeMock.mock.calls.find(([url, row]) => url === "/api/workflows" && row.id === id)?.[1], status: "published" };
+      const matched = writeMock.mock.calls.find(([url, row]) => url === "/api/workflows" && row?.id === id)?.[1] as Record<string, unknown> | undefined;
+      return { ...matched, status: "published" };
     }
     return { id: body?.id || "saved", ...body };
   });
@@ -161,7 +171,7 @@ describe("QuickAccessWizard", () => {
     await userAction.click(screen.getByRole("button", { name: "完成接入" }));
 
     expect(await screen.findByText("快速接入已完成")).toBeInTheDocument();
-    const roles = screen.getByText("默认角色与流程").closest("section");
+    const roles = screen.getByText("默认角色与流程").closest("section")!;
     expect(within(roles).getAllByText("默认角色")).toHaveLength(7);
     expect(within(roles).getByText("交付汇总")).toBeInTheDocument();
     expect(completed).toHaveBeenCalledWith("p1");
@@ -177,7 +187,7 @@ describe("QuickAccessWizard", () => {
       render(<QuickAccessWizard open user={user} projects={[project]} projectId={project.id} />);
       const dialog = await screen.findByRole("dialog", { name: "Quick setup" });
       const expectEnglishCopy = () => {
-        const copy = dialog.cloneNode(true);
+        const copy = dialog.cloneNode(true) as HTMLElement;
         copy.querySelectorAll("[data-i18n-skip]").forEach((el) => el.remove());
         expect(copy.textContent).not.toMatch(/\p{Script=Han}/u);
         for (const el of copy.querySelectorAll("[aria-label], [placeholder]")) {
@@ -214,7 +224,7 @@ describe("QuickAccessWizard", () => {
       expectEnglishCopy();
       const agents = writeMock.mock.calls.filter(([url]) => url === "/api/agents").map(([, row]) => row);
       expect(agents).toHaveLength(7);
-      for (const { name, description, prompt } of agents) {
+      for (const { name, description, prompt } of agents as Array<Record<string, unknown>>) {
         expect([name, description, prompt].join(" ")).not.toMatch(/\p{Script=Han}/u);
         expect(prompt).toContain("Task input: {{input}}");
       }
@@ -301,8 +311,8 @@ describe("QuickAccessWizard", () => {
     const onClose = vi.fn();
     const parentFrame = document.createElement("iframe");
     document.body.append(parentFrame);
-    const parent = parentFrame.contentWindow;
-    const post = vi.spyOn(parent, "postMessage").mockImplementation(() => {});
+    const parent = parentFrame.contentWindow!;
+    const post = vi.spyOn(parent, "postMessage").mockImplementation((() => {}) as typeof parent.postMessage);
     const parentWindow = vi.spyOn(window, "parent", "get").mockReturnValue(parent);
     try {
       render(
@@ -322,7 +332,8 @@ describe("QuickAccessWizard", () => {
       await userAction.click(next);
       expect(screen.getByRole("alert")).toHaveTextContent("请先添加一个 Git 凭据或执行器。");
 
-      await userAction.click(screen.getByRole("button", { name: "执行器配置", exact: true }));
+      const executorRoleOpts = { name: "执行器配置", exact: true };
+      await userAction.click(screen.getByRole("button", executorRoleOpts));
       expect(post).toHaveBeenCalledWith(
         { type: "agentflow-chat-open-view", view: "settings", credential: "executors", returnToQuickAccess: true },
         location.origin,
@@ -449,7 +460,7 @@ describe("QuickAccessWizard", () => {
     );
     const roleWrites = writeMock.mock.calls.filter(([path]) => path === "/api/agents");
     expect(roleWrites).toHaveLength(7);
-    for (const [, role] of roleWrites) expect(role.executorId).toBeFalsy();
+    for (const [, role] of roleWrites) expect((role as Record<string, unknown> | undefined)?.executorId).toBeFalsy();
     mockState.failClone = false;
   });
 });
@@ -473,7 +484,7 @@ describe("QuickAccessWizard repository permission (#122)", () => {
         onOpenView={vi.fn()}
       />,
     );
-  const openProjectStep = async (userAction) => {
+  const openProjectStep = async (userAction: ReturnType<typeof userEvent.setup>) => {
     await screen.findByRole("dialog");
     await userAction.click(screen.getByRole("button", { name: "下一步" }));
     await screen.findByText("项目与仓库", { selector: "h3" });
@@ -567,7 +578,7 @@ describe("QuickAccessWizard demo project name in English (#1851)", () => {
     };
     const member = { ...user, isPlatformAdmin: false };
     const userAction = userEvent.setup();
-    let view;
+    let view: ReturnType<typeof render> | undefined;
     try {
       apiMock.mockImplementation(async (path) => {
         if (path === "/api/projects") return [welcome];

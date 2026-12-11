@@ -24,8 +24,12 @@ import {
   activityGroupSummary,
   activityGroupKind,
   streamingAnswerOpen,
+  type ActivityEventData,
 } from "../src/activity.js";
-const event = (sequence, data) => ({ sequence, data });
+const event = (
+  sequence: number,
+  data: ActivityEventData & { detail?: string; failed?: boolean },
+) => ({ sequence, data });
 test("ordered thoughts, tool updates and completion survive incremental batches without mutating prior state", () => {
   const first = mergeEvents({}, [
     event(1, { kind: "thinkingStart", at: "2026-10-27T10:00:00Z" }),
@@ -125,9 +129,9 @@ test("saved activity replays distinct thinking blocks and preserves typed tool i
   assert(steps[2].finishedAt);
   assert.equal(activityFace(steps[2]).kind, "read");
   assert.equal(activityFace(steps[3]).kind, "search");
-  assert.equal(activityFace({ tool: "Edit" }).kind, "edit");
+  assert.equal(activityFace({ kind: "tool", tool: "Edit" }).kind, "edit");
   assert.equal(
-    activityFace({ tool: "workbench_workspace_command" }).kind,
+    activityFace({ kind: "tool", tool: "workbench_workspace_command" }).kind,
     "command",
   );
 });
@@ -191,12 +195,14 @@ test("paragraphs stay between the tool calls that separate them", () => {
     ["text", "tool", "text"],
   );
   assert.equal(hasTextSegments(steps), true);
+  const blocks = replyBlocks(steps);
   assert.deepEqual(
-    replyBlocks(steps).map((block) => block.type),
+    blocks.map((block) => block.type),
     ["text", "activity", "text"],
   );
-  assert.equal(replyBlocks(steps)[0].text, "第 1 段");
-  assert.equal(replyBlocks(steps)[2].text, "第 2 段");
+  if (blocks[0].type !== "text" || blocks[2].type !== "text") assert.fail("expected text block");
+  assert.equal(blocks[0].text, "第 1 段");
+  assert.equal(blocks[2].text, "第 2 段");
   const replayed = mergeActivity(steps, [
     event(7, { kind: "answer", text: "第 1 段", full: true }),
   ]);
@@ -233,12 +239,14 @@ test("paragraphs stay between the tool calls that separate them", () => {
     ]).map((block) => block.type),
     ["activity"],
   );
+  const tBlocks = traceBlocks(steps);
   assert.deepEqual(
-    traceBlocks(steps).map((block) => block.type),
+    tBlocks.map((block) => block.type),
     ["text", "activity"],
   );
-  assert.equal(traceBlocks(steps)[0].text, "第 1 段");
-  assert.equal(traceBlocks(steps)[1].steps[0].kind, "tool");
+  if (tBlocks[0].type !== "text" || tBlocks[1].type !== "activity") assert.fail("expected text then activity");
+  assert.equal(tBlocks[0].text, "第 1 段");
+  assert.equal(tBlocks[1].steps[0].kind, "tool");
   const reset = mergeActivity(steps, [
     event(5, { kind: "answerReset" }),
     event(6, { kind: "answer", text: "重写" }),
@@ -277,16 +285,19 @@ test("LOOP node events fold into one Codex-style trace per turn", () => {
   );
   assert.deepEqual(view.map((item) => item.type), ["trace", "reply", "trace"]);
   const [first, , last] = view;
+  if (first.type !== "trace" || last.type !== "trace") assert.fail("expected trace items");
   assert.equal(first.live, false);
   assert.equal(first.finishedAt, "2026-10-29T11:43:30Z");
   assert.deepEqual(
     first.steps.map((s) => `${activityFace(s).done} ${activityTarget(s)}`),
     ["已读取 SKILL.md", "已运行 pwd && ls -la", "已思考 Let me look at the repo."],
   );
+  if (first.steps[0].kind !== "tool" || first.steps[1].kind !== "tool") assert.fail("expected tool steps");
   assert.equal(first.steps[0].output, "");
   assert.equal(first.steps[1].failed, true);
   assert.equal(first.steps[1].output, "Bash exit 1");
   assert.equal(last.live, true);
+  if (last.steps[0].kind !== "tool") assert.fail("expected tool step");
   assert.equal(last.steps[0].finishedAt, null);
   assert.equal(activityFace(last.steps[0]).busy, "正在更新计划");
 });
@@ -306,7 +317,9 @@ test("saved Codex commands containing a whole HTML document open as shell steps"
     },
   ];
   const [trace] = groupNodeActivity(nodeConversationItems(events, [], { nodeId: "n" }));
+  if (trace.type !== "trace") assert.fail("expected trace item");
   const [step] = trace.steps;
+  if (step.kind !== "tool") assert.fail("expected tool step");
   assert.equal(trace.steps.length, 1);
   assert.equal(step.tool, "Shell");
   assert.equal(step.detail, command);
@@ -314,6 +327,7 @@ test("saved Codex commands containing a whole HTML document open as shell steps"
   assert.equal(step.output, "");
   assert.equal(step.finishedAt, common.timestamp);
   const clipped = nodeActivityStep({ ...events[1], message: command.slice(0, 100) + "…" });
+  if (clipped.kind !== "tool") assert.fail("expected tool step");
   assert.equal(clipped.output, "");
   assert.equal(clipped.detail, command);
 
@@ -321,6 +335,7 @@ test("saved Codex commands containing a whole HTML document open as shell steps"
     ...events[1], message: "Shell 失败: disk full",
     tool: { name: "Shell", command, operation: "command_execution", success: false },
   });
+  if (failure.kind !== "tool") assert.fail("expected tool step");
   assert.equal(failure.detail, command);
   assert.equal(failure.output, "Shell 失败: disk full");
   assert.equal(failure.failed, true);
@@ -328,8 +343,10 @@ test("saved Codex commands containing a whole HTML document open as shell steps"
 
 test("only a literal tool name and its optional completion marker are hidden", () => {
   const tool = { name: "read.[file]+", operation: "tool.result" };
-  const output = (message) =>
-    nodeActivityStep({ category: "tool", tool, message, request: "read file" }).output;
+  const output = (message: string) => {
+    const res = nodeActivityStep({ category: "tool", tool, message, request: "read file" });
+    return res.kind === "tool" ? res.output : undefined;
+  };
   for (const message of ["READ.[FILE]+", "read.[file]+完成", "Read.[File]+\tDoNe"]) {
     assert.equal(output(message), "");
   }
@@ -349,6 +366,7 @@ test("tool rounds fold into one summary and only the trailing round stays active
   const running = traceBlocks(steps, { live: true });
   assert.deepEqual(running.map((block) => block.type), ["text", "activity"]);
   assert.equal(streamingAnswerOpen(steps), false);
+  if (running[1].type !== "activity") assert.fail("expected activity block");
   assert.equal(running[1].active, true);
   assert.equal(running[1].steps.length, 4);
   assert.equal(activityGroupSummary(running[1].steps), "已运行命令、读取文件");
@@ -361,8 +379,11 @@ test("tool rounds fold into one summary and only the trailing round stays active
   const moved = traceBlocks([...steps, { id: "t2", kind: "text", text: "找到了" }], {
     live: true,
   });
+  if (moved[1].type !== "activity") assert.fail("expected activity block");
   assert.equal(moved[1].active, false);
-  assert.equal(traceBlocks(steps)[0].active, false);
+  const settled = traceBlocks(steps)[0];
+  if (settled.type !== "activity") assert.fail("expected activity block");
+  assert.equal(settled.active, false);
   assert.equal(activityGroupSummary([steps[1]]), "已思考");
   const many = ["Bash", "Read", "Grep", "Edit", "WebFetch"].map((tool, i) => ({
     id: `m${i}`,

@@ -190,8 +190,8 @@ describe("knowledge citations & two-layer summary", () => {
 
   test("RichContent renders numbered superscripts and clicking highlights matching KnowledgeSources row", () => {
     function Harness() {
-      const [highlighted, setHighlighted] = useState(null);
-      const ref = useRef(null);
+      const [highlighted, setHighlighted] = useState<number | null>(null);
+      const ref = useRef<HTMLDivElement | null>(null);
       const text =
         "服务默认监听 8080 端口 [[knowledge:ev_aaa_1]]，未匹配标记 [[knowledge:ev_missing]]。";
       return (
@@ -322,6 +322,8 @@ describe("knowledge citations & two-layer summary", () => {
       <ArtifactPreview
         artifact={{
           id: "art-1",
+          kind: "attachment",
+          source: "AI 生成",
           name: "report.md",
           mimeType: "text/markdown",
           content: "端口配置见规范 [[knowledge:ev_aaa_1]]。",
@@ -382,6 +384,8 @@ describe("knowledge citations & two-layer summary", () => {
     ]);
     expect(summary.referencedDocs.filter((d) => d.serverId === "srv-a" && d.documentId === "doc-1")).toHaveLength(1);
     const mergedDoc = summary.referencedDocs.find((d) => d.serverId === "srv-a" && d.documentId === "doc-1");
+    expect(mergedDoc).toBeDefined();
+    if (!mergedDoc) throw new Error("missing mergedDoc");
     expect(mergedDoc.label).toBe("真实标题.md");
     expect(mergedDoc.citedLocators).toEqual(["#chunk-1"]);
     expect(mergedDoc.locators).toEqual(["#chunk-1", "#chunk-0..#chunk-4"]);
@@ -482,6 +486,8 @@ describe("knowledge citations & two-layer summary", () => {
       <ArtifactPreview
         artifact={{
           id: "art-scoped",
+          kind: "attachment",
+          source: "AI 生成",
           name: "scoped.md",
           attempt: 1,
           mimeType: "text/markdown",
@@ -537,8 +543,7 @@ describe("knowledge citations & two-layer summary", () => {
     );
     expect(screen.getByRole("button", { name: "引用 [1] 部署规范.md" })).toBeInTheDocument();
 
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () => ({
+    vi.stubGlobal("fetch", vi.fn(async () => ({
       ok: true,
       json: async () => ({
         events: [
@@ -547,7 +552,7 @@ describe("knowledge citations & two-layer summary", () => {
         hasMore: false,
         nextAfter: 1,
       }),
-    }));
+    })));
     try {
       const liveRun = {
         id: "run-live-1",
@@ -574,12 +579,12 @@ describe("knowledge citations & two-layer summary", () => {
         },
         artifacts: [],
       };
-      render(<SopRunPanel runs={[liveRun]} embedded selectedNodeId="n1" onSelectNode={() => {}} />);
+      render(<SopRunPanel runs={[liveRun]} embedded selectedNodeId="n1" onSelectNode={() => {}} onClose={() => {}} />);
       await waitFor(() => {
         expect(screen.getByRole("button", { name: "引用 [1] 实时规范.md" })).toBeInTheDocument();
       });
     } finally {
-      globalThis.fetch = origFetch;
+      vi.unstubAllGlobals();
     }
   });
 

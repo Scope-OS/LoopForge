@@ -7,14 +7,17 @@ import {
 } from "../src/session-sections.js";
 
 const NOW = Date.parse("2026-11-02T12:00:00+08:00");
-const minutes = (n) => new Date(NOW - n * 60000).toISOString();
+const minutes = (n: number) => new Date(NOW - n * 60000).toISOString();
 
 const projects = [
   { id: "agentflow", name: "AgentFlow" },
   { id: "dp", name: "Payments" },
 ];
 
-const session = (id, extra = {}) => ({
+type SectionSession = NonNullable<Parameters<typeof splitSidebarSections>[0]>[number];
+type SplitOptions = Parameters<typeof splitSidebarSections>[2];
+
+const session = (id: string, extra: Record<string, unknown> = {}): SectionSession => ({
   id,
   title: id,
   projectId: "agentflow",
@@ -22,7 +25,7 @@ const session = (id, extra = {}) => ({
   ...extra,
 });
 
-const split = (sessions, options = {}) =>
+const split = (sessions: SectionSession[], options: SplitOptions = {}) =>
   splitSidebarSections(sessions, projects, options);
 
 describe("splitSidebarSections", () => {
@@ -111,9 +114,10 @@ describe("splitSidebarSections", () => {
 });
 
 describe("splitSidebarSections with LOOP run conversations", () => {
-  const run = (id, extra = {}) =>
+  const run = (id: string, extra: Record<string, unknown> = {}) =>
     session(id, { shared: true, runId: `run-${id}`, messageCount: 0, runStatus: "succeeded", ...extra });
-  const ids = (sections) => sections.groups.flatMap((g) => g.sessions.map((s) => s.id)).sort();
+  const ids = (sections: ReturnType<typeof splitSidebarSections>) =>
+    sections.groups.flatMap((g) => g.sessions.map((s) => s.id)).sort();
 
   test("finished runs nobody talked in leave the history; the rest stay as rows", () => {
     const sections = split(
@@ -176,9 +180,10 @@ describe("previewSessions", () => {
 });
 
 describe("仅我参与的对话 filter", () => {
-  const idsOf = (sections) =>
+  const idsOf = (sections: ReturnType<typeof splitSidebarSections>) =>
     sections.groups.flatMap((group) => group.sessions.map((s) => s.id)).sort();
-  const shared = (id, participants) => session(id, { shared: true, participants });
+  const shared = (id: string, participants: Array<{ id: number; name: string }>) =>
+    session(id, { shared: true, participants });
 
   test("keeps the conversations whose participants list the reader", () => {
     const mine = shared("mine", [

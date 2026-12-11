@@ -5,11 +5,11 @@ const { apiMock, writeMock } = vi.hoisted(() => ({ apiMock: vi.fn(), writeMock: 
 vi.mock("../src/api", () => ({
   api: apiMock,
   write: writeMock,
-  sessionPath: (id) => `/api/assistant/sessions/${id}`,
+  sessionPath: (id: string) => `/api/assistant/sessions/${id}`,
 }));
 import NativeApprovalPanel from "../src/NativeApprovalPanel";
-import { useNativeApprovals } from "../src/useNativeApprovals";
-import { sessionReplyStatus } from "../src/session-status.js";
+import { useNativeApprovals, type NativeApprovalChatLike, type NativeApprovalItem } from "../src/useNativeApprovals";
+import { sessionReplyStatus, type SessionStatusLike } from "../src/session-status.js";
 
 const createdAt = new Date(Date.now() - 5000).toISOString();
 const item = {
@@ -24,9 +24,9 @@ const chat = { session: { id: "chat1" }, user: { id: 1 }, busy: true };
 
 // One component on purpose: the status line, the cards and the poll must all
 // agree, because they read the same hook.
-function Probe({ chat: current }) {
+function Probe({ chat: current }: { chat: NativeApprovalChatLike }) {
   const approvals = useNativeApprovals(current);
-  const status = sessionReplyStatus(current.session, {
+  const status = sessionReplyStatus(current.session as SessionStatusLike, {
     generation: null,
     busy: current.busy,
     approvalCount: approvals.count,
@@ -42,7 +42,7 @@ function Probe({ chat: current }) {
 
 const cardCount = () => document.querySelectorAll(".native-approval").length;
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
-const advance = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {
   apiMock.mockReset();
@@ -195,7 +195,7 @@ test("cards follow the order the writes were raised in", async () => {
   await settle();
   await advance(1000);
   expect(
-    [...container.querySelectorAll(".native-approval")].map((card) => card.dataset.approvalId),
+    [...container.querySelectorAll<HTMLElement>(".native-approval")].map((card) => card.dataset.approvalId),
   ).toEqual(["a1", "a2"]);
 });
 
@@ -209,7 +209,7 @@ test("another speaker's pending write is never shown", async () => {
 });
 
 test("a poll already in flight when the decision lands does not bring the card back", async () => {
-  let hold;
+  let hold: ((rows: NativeApprovalItem[]) => void) | undefined;
   apiMock
     .mockResolvedValueOnce([item])
     .mockImplementationOnce(() => new Promise((resolve) => { hold = resolve; }))
@@ -221,7 +221,7 @@ test("a poll already in flight when the decision lands does not bring the card b
   fireEvent.click(screen.getByRole("button", { name: "批准本次操作" }));
   await settle();
   expect(cardCount()).toBe(0);
-  await act(async () => { hold([item]); await vi.advanceTimersByTimeAsync(0); });
+  await act(async () => { hold?.([item]); await vi.advanceTimersByTimeAsync(0); });
   expect(cardCount()).toBe(0);
 });
 
@@ -260,8 +260,8 @@ test.each(["conversation", "generation"])("a late decision from the previous %s 
     ? { ...first, session: { id: "chat2" } }
     : { ...first, generation: { id: "turn2" } };
   const next = { ...item, id: "a2", input: { command: "git push origin next" } };
-  let rejectPrevious;
-  let finishCurrent;
+  let rejectPrevious: ((err: Error) => void) | undefined;
+  let finishCurrent: ((value: Record<string, unknown>) => void) | undefined;
   apiMock.mockResolvedValue([item]);
   writeMock
     .mockImplementationOnce(() => new Promise((_, reject) => { rejectPrevious = reject; }))
@@ -276,12 +276,12 @@ test.each(["conversation", "generation"])("a late decision from the previous %s 
   await advance(1000);
   fireEvent.click(screen.getByRole("button", { name: "批准本次操作" }));
   await act(async () => {
-    rejectPrevious(Object.assign(new Error("上一次审批已失效"), { status: 409 }));
+    rejectPrevious?.(Object.assign(new Error("上一次审批已失效"), { status: 409 }));
   });
 
   expect(screen.getByRole("button", { name: "批准本次操作" })).toBeDisabled();
   expect(screen.queryByText("上一次审批已失效")).toBeNull();
   expect(screen.getByText("git push origin next")).toBeInTheDocument();
-  await act(async () => { finishCurrent({}); });
+  await act(async () => { finishCurrent?.({}); });
   expect(cardCount()).toBe(0);
 });

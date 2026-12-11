@@ -29,7 +29,7 @@ export interface SessionSectionItem
   unread?: boolean | null;
   generationId?: string | null;
   participants?: SessionSectionParticipant[] | null;
-  userId?: string | null;
+  userId?: string | number | null;
   taskId?: string | null;
   executionTargetLocked?: boolean;
   archived?: boolean;
@@ -52,7 +52,7 @@ export interface ScheduledJobLike {
 export interface VisibleSessionsOptions {
   archived?: boolean;
   mineOnly?: boolean;
-  currentUserId?: string;
+  currentUserId?: string | number;
   query?: string;
   pinned?: string[];
   activeId?: string;
@@ -71,7 +71,7 @@ export interface GroupScheduledSessionsOptions {
   jobs?: ScheduledJobLike[];
   archived?: boolean;
   mineOnly?: boolean;
-  currentUserId?: string;
+  currentUserId?: string | number;
   query?: string;
   pinned?: string[];
   activeId?: string;
@@ -101,7 +101,7 @@ export interface SummarizeSidebarTabBadgesOptions {
   activeId?: string;
   archived?: boolean;
   mineOnly?: boolean;
-  currentUserId?: string;
+  currentUserId?: string | number;
   readReplies?: Record<string, string> | null;
   activeGeneration?: SessionGenerationLike | null;
   activeBusy?: boolean;

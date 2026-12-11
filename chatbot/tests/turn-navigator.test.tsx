@@ -87,14 +87,17 @@ describe("turn-navigator model", () => {
       ),
     ).toBe("标题 引用 第一项 foo_bar 与 加粗 和 链接");
 
+    const attMsg = { role: "user", content: "", attachments: [{ id: "a1", name: "report.png" }] };
+    const refMsg = { role: "user", content: "", references: [{ type: "issue", id: "i1", name: "修复登录" }] };
+    const live = { answer: "", thinking: "思考中", activity: [] };
     const turns = extractConversationTurns(
       [
-        { role: "user", content: "", attachments: [{ id: "a1", name: "report.png" }] },
+        attMsg,
         { role: "assistant", content: "" },
-        { role: "user", content: "", references: [{ type: "issue", id: "i1", name: "修复登录" }] },
+        refMsg,
         { role: "user", content: "正在问的新问题" },
       ],
-      { busy: true, live: { answer: "", thinking: "思考中", activity: [] } },
+      { busy: true, live },
     );
 
     expect(turns[0].promptText).toBe("report.png");
@@ -201,6 +204,8 @@ describe("TurnNavigator component", () => {
       id: "turn-0",
       turnNumber: 1,
       localIndex: 0,
+      messageIndex: 0,
+      endMessageIndex: 1,
       promptText: "第一轮问题：检查表格",
       promptFallback: false,
       replyPreview: "第一轮回复：已检查完成，共有 3 处异常。",
@@ -211,6 +216,8 @@ describe("TurnNavigator component", () => {
       id: "turn-2",
       turnNumber: 2,
       localIndex: 2,
+      messageIndex: 2,
+      endMessageIndex: 3,
       promptText: "第二轮问题：修改 PR 状态",
       promptFallback: false,
       replyPreview: "第二轮回复：对照了最新 PR 状态，表格已改了 4 行。",
@@ -240,7 +247,7 @@ describe("TurnNavigator component", () => {
       vi.advanceTimersByTime(60);
     });
 
-    const popover = container.querySelector(".turn-nav-popover");
+    const popover = container.querySelector(".turn-nav-popover") as HTMLElement;
     expect(popover).not.toBeNull();
     expect(within(popover).getByText("第二轮回复：对照了最新 PR 状态，表格已改了 4 行。")).toBeInTheDocument();
 
@@ -295,7 +302,7 @@ describe("MessageHistory integration", () => {
       messages.push({ role: "user", content: `问题 ${i + 1}` });
       messages.push({ role: "assistant", content: `回答 ${i + 1}` });
     }
-    const scrollRef = createRef();
+    const scrollRef = createRef<HTMLDivElement>();
     const followRef = { current: true };
     const { container } = render(
       <MessageHistory
@@ -315,11 +322,12 @@ describe("MessageHistory integration", () => {
     expect(container.querySelectorAll(".turn-nav-tick")).toHaveLength(30);
 
     const scrollToSpy = vi.fn();
-    Object.defineProperty(scrollRef.current, "scrollHeight", { configurable: true, value: 3000 });
-    Object.defineProperty(scrollRef.current, "clientHeight", { configurable: true, value: 600 });
-    scrollRef.current.scrollTop = 1200;
-    scrollRef.current.getBoundingClientRect = () => ({ top: 100, height: 600 });
-    scrollRef.current.scrollTo = scrollToSpy;
+    const scrollerEl = scrollRef.current!;
+    Object.defineProperty(scrollerEl, "scrollHeight", { configurable: true, value: 3000 });
+    Object.defineProperty(scrollerEl, "clientHeight", { configurable: true, value: 600 });
+    scrollerEl.scrollTop = 1200;
+    scrollerEl.getBoundingClientRect = () => ({ x: 0, y: 100, left: 0, right: 0, bottom: 700, width: 0, top: 100, height: 600, toJSON: () => ({}) });
+    scrollerEl.scrollTo = scrollToSpy;
 
     const railBtn = screen.getByRole("button", { name: "对话目录" });
     fireEvent.click(railBtn, { detail: 0 });
@@ -330,7 +338,7 @@ describe("MessageHistory integration", () => {
     await waitFor(() => {
       expect(container.querySelector('[data-message-index="0"]')).not.toBeNull();
     });
-    const renderedIndexes = [...container.querySelectorAll("[data-message-index]")].map(
+    const renderedIndexes = [...container.querySelectorAll<HTMLElement>("[data-message-index]")].map(
       (node) => node.dataset.messageIndex,
     );
     expect(new Set(renderedIndexes).size).toBe(renderedIndexes.length);
@@ -345,7 +353,7 @@ describe("MessageHistory integration", () => {
       { role: "user", content: "第二轮" },
       { role: "assistant", content: "第二轮回复" },
     ];
-    const scrollRef = createRef();
+    const scrollRef = createRef<HTMLDivElement>();
     const followRef = { current: true };
     const { container } = render(
       <MessageHistory
@@ -360,10 +368,10 @@ describe("MessageHistory integration", () => {
       />,
     );
 
-    const scroller = scrollRef.current;
+    const scroller = scrollRef.current!;
     Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 1800 });
     Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 600 });
-    scroller.getBoundingClientRect = () => ({ top: 60, height: 600 });
+    scroller.getBoundingClientRect = () => ({ x: 0, y: 60, left: 0, right: 0, bottom: 660, width: 0, top: 60, height: 600, toJSON: () => ({}) });
     scroller.scrollTo = vi.fn();
 
     // Start settled at the bottom, then wheel up by 40px (still within 110px of bottom).
@@ -382,8 +390,8 @@ describe("MessageHistory integration", () => {
     fireEvent.scroll(scroller);
     expect(followRef.current).toBe(true);
 
-    const firstArticle = container.querySelector('[data-message-index="0"]');
-    firstArticle.getBoundingClientRect = () => ({ top: -1000, height: 48 });
+    const firstArticle = container.querySelector('[data-message-index="0"]')!;
+    firstArticle.getBoundingClientRect = () => ({ x: 0, y: -1000, left: 0, right: 0, bottom: -952, width: 0, top: -1000, height: 48, toJSON: () => ({}) });
 
     fireEvent.click(screen.getByRole("button", { name: "对话目录" }), { detail: 0 });
     fireEvent.click(await screen.findByRole("button", { name: "第一轮" }), { detail: 1 });
@@ -401,7 +409,7 @@ describe("MessageHistory integration", () => {
       { role: "user", content: "第二轮" },
       { role: "assistant", content: "第二轮回复" },
     ];
-    const scrollRef = createRef();
+    const scrollRef = createRef<HTMLDivElement>();
     const followRef = { current: true };
     const { container } = render(
       <MessageHistory
@@ -417,13 +425,14 @@ describe("MessageHistory integration", () => {
     );
 
     const scrollToSpy = vi.fn();
-    Object.defineProperty(scrollRef.current, "scrollHeight", { configurable: true, value: 1800 });
-    Object.defineProperty(scrollRef.current, "clientHeight", { configurable: true, value: 600 });
-    scrollRef.current.scrollTop = 900;
-    scrollRef.current.scrollTo = scrollToSpy;
-    scrollRef.current.getBoundingClientRect = () => ({ top: 60, height: 600 });
-    const firstArticle = container.querySelector('[data-message-index="0"]');
-    firstArticle.getBoundingClientRect = () => ({ top: -720, height: 48 });
+    const scrollerEl = scrollRef.current!;
+    Object.defineProperty(scrollerEl, "scrollHeight", { configurable: true, value: 1800 });
+    Object.defineProperty(scrollerEl, "clientHeight", { configurable: true, value: 600 });
+    scrollerEl.scrollTop = 900;
+    scrollerEl.scrollTo = scrollToSpy;
+    scrollerEl.getBoundingClientRect = () => ({ x: 0, y: 60, left: 0, right: 0, bottom: 660, width: 0, top: 60, height: 600, toJSON: () => ({}) });
+    const firstArticle = container.querySelector('[data-message-index="0"]')!;
+    firstArticle.getBoundingClientRect = () => ({ x: 0, y: -720, left: 0, right: 0, bottom: -672, width: 0, top: -720, height: 48, toJSON: () => ({}) });
 
     fireEvent.click(screen.getByRole("button", { name: "对话目录" }), { detail: 0 });
     fireEvent.click(await screen.findByRole("button", { name: "第一轮" }), { detail: 1 });
@@ -445,6 +454,8 @@ describe("MessageHistory integration", () => {
           id: "turn-0",
           turnNumber: 1,
           localIndex: 0,
+          messageIndex: 0,
+          endMessageIndex: 1,
           promptText: "取消",
           promptFallback: false,
           replyPreview: "保存",
@@ -455,6 +466,8 @@ describe("MessageHistory integration", () => {
           id: "turn-2",
           turnNumber: 2,
           localIndex: 2,
+          messageIndex: 2,
+          endMessageIndex: 3,
           promptText: "第二问",
           promptFallback: false,
           replyPreview: "",
@@ -465,17 +478,17 @@ describe("MessageHistory integration", () => {
       const { container } = render(
         <TurnNavigator turns={turns} activeIndex={0} />,
       );
-      const railBtn = container.querySelector(".turn-nav-rail-btn");
+      const railBtn = container.querySelector(".turn-nav-rail-btn")!;
       fireEvent.click(railBtn, { detail: 0 });
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(container.querySelector(".turn-nav").getAttribute("aria-label")).toBe("Conversation outline");
-      expect(container.querySelector(".turn-nav-item-text").textContent).toBe("取消");
-      expect(container.querySelector(".turn-nav-preview-text").textContent).toBe("保存");
+      expect(container.querySelector(".turn-nav")?.getAttribute("aria-label")).toBe("Conversation outline");
+      expect(container.querySelector(".turn-nav-item-text")?.textContent).toBe("取消");
+      expect(container.querySelector(".turn-nav-preview-text")?.textContent).toBe("保存");
 
-      fireEvent.pointerEnter(container.querySelector('[data-turn-nav-item="1"]'));
+      fireEvent.pointerEnter(container.querySelector('[data-turn-nav-item="1"]')!);
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(container.querySelector(".turn-nav-preview-text").textContent).toBe("No reply yet");
+      expect(container.querySelector(".turn-nav-preview-text")?.textContent).toBe("No reply yet");
     } finally {
       document.documentElement.dataset.lang = prevLang || "";
     }

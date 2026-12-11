@@ -8,18 +8,25 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import ReferenceInput from "../src/ReferenceInput";
+import ReferenceInput, {
+  type ReferenceInputChange,
+  type ReferenceInputHandle,
+  type ReferenceItem,
+} from "../src/ReferenceInput";
+import type { MentionRange } from "../src/mentions.js";
 import { mountPromptEditor } from "../src/prompt-editor-entry";
 
+type PromptEditorInstance = ReturnType<typeof mountPromptEditor>;
+
 afterEach(() => vi.unstubAllGlobals());
-const skill = {
+const skill: ReferenceItem = {
   type: "skill",
   id: "qa",
   name: "测试流程",
   projectId: "project-a",
 };
-function mockReferences(items = [skill]) {
-  const fetch = vi.fn(async () => ({
+function mockReferences(items: ReferenceItem[] = [skill]) {
+  const fetch = vi.fn(async (_url: string | URL | Request) => ({
     ok: true,
     status: 200,
     json: async () => ({ items }),
@@ -28,10 +35,10 @@ function mockReferences(items = [skill]) {
   return fetch;
 }
 function ConversationInput() {
-  const [draft, setDraft] = useState({ text: "", references: [] });
-  const [mention, setMention] = useState(null);
-  const input = useRef(),
-    editor = useRef();
+  const [draft, setDraft] = useState<ReferenceInputChange>({ text: "", references: [] });
+  const [mention, setMention] = useState<MentionRange | null>(null);
+  const input = useRef<HTMLTextAreaElement | null>(null);
+  const editor = useRef<ReferenceInputHandle | null>(null);
   return (
     <div className="composer">
       <ReferenceInput
@@ -44,7 +51,7 @@ function ConversationInput() {
         onChange={setDraft}
         textareaProps={{ "aria-label": "消息" }}
       />
-      <button onClick={() => editor.current.openReferences()}>
+      <button onClick={() => editor.current?.openReferences()}>
         引用项目资产
       </button>
     </div>
@@ -53,7 +60,7 @@ function ConversationInput() {
 test("conversation input uses @ search, keeps structured references and removes deleted mentions", async () => {
   const fetch = mockReferences();
   render(<ConversationInput />);
-  const input = screen.getByRole("textbox", { name: "消息" });
+  const input = screen.getByRole("textbox", { name: "消息" }) as HTMLTextAreaElement;
   fireEvent.change(input, {
     target: { value: "请使用 @测试", selectionStart: 7 },
   });
@@ -67,7 +74,7 @@ test("conversation input uses @ search, keeps structured references and removes 
   expect(
     screen.getByRole("button", { name: "移除引用 测试流程" }),
   ).toBeInTheDocument();
-  const request = new URL(fetch.mock.calls[0][0], "http://localhost");
+  const request = new URL(String(fetch.mock.calls[0][0]), "http://localhost");
   expect(request.searchParams.get("projectId")).toBe("project-a");
   expect(request.searchParams.has("scope")).toBe(false);
   fireEvent.change(input, { target: { value: "继续测试" } });
@@ -102,7 +109,7 @@ test("Escape closes the picker without bubbling into the surrounding modal", asy
   render(<ConversationInput />);
   const input = screen.getByRole("textbox", { name: "消息" });
   let bubbled = 0;
-  const onDocumentKeyDown = (event) => {
+  const onDocumentKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") bubbled++;
   };
   document.addEventListener("keydown", onDocumentKeyDown);
@@ -140,7 +147,7 @@ test("Escape closes the picker without bubbling into the surrounding modal", asy
 test("Escape stays dismissed through selection events until the caret or draft changes", async () => {
   mockReferences();
   render(<ConversationInput />);
-  const input = screen.getByRole("textbox", { name: "消息" });
+  const input = screen.getByRole("textbox", { name: "消息" }) as HTMLTextAreaElement;
   act(() => input.focus());
   fireEvent.change(input, {
     target: { value: "@测试", selectionStart: 3 },
@@ -185,7 +192,7 @@ test("native scheduled editor mounts the shared picker, restores assets and clea
   const host = document.createElement("div");
   document.body.append(host);
   const changes = vi.fn();
-  let editor;
+  let editor!: PromptEditorInstance;
   act(() => {
     editor = mountPromptEditor(host, {
       value: { projectId: "project-a", text: "检查", references: [] },
@@ -193,14 +200,14 @@ test("native scheduled editor mounts the shared picker, restores assets and clea
     });
   });
   try {
-    const ui = within(host.shadowRoot);
+    const ui = within(host.shadowRoot as unknown as HTMLElement);
     fireEvent.click(ui.getByRole("button", { name: /引用项目资产/ }));
     fireEvent.click(ui.getByRole("option", { name: /技能/ }));
     await waitFor(() =>
       expect(ui.getByRole("option", { name: /测试流程/ })).toBeInTheDocument(),
     );
     fireEvent.click(ui.getByRole("option", { name: /测试流程/ }));
-    expect(changes.mock.lastCall[0].references).toEqual([skill]);
+    expect(changes.mock.lastCall?.[0].references).toEqual([skill]);
     expect(editor.getValue().text).toContain("@测试流程");
     expect(
       ui.queryByRole("button", { name: "移除引用 测试流程" }),
@@ -216,7 +223,7 @@ test("native scheduled editor mounts the shared picker, restores assets and clea
         references: [skill],
       }),
     );
-    expect(ui.getByRole("textbox", { name: "提示词" }).value).toBe(
+    expect((ui.getByRole("textbox", { name: "提示词" }) as HTMLTextAreaElement).value).toBe(
       "另一个任务",
     );
     expect(
@@ -242,7 +249,7 @@ test("shared subscriptions display pinned references without allowing replacemen
   const fetch = mockReferences();
   const host = document.createElement("div");
   document.body.append(host);
-  let editor;
+  let editor!: PromptEditorInstance;
   act(() => {
     editor = mountPromptEditor(host, {
       value: {
@@ -255,8 +262,8 @@ test("shared subscriptions display pinned references without allowing replacemen
     });
   });
   try {
-    const ui = within(host.shadowRoot),
-      input = ui.getByRole("textbox", { name: "提示词" });
+    const ui = within(host.shadowRoot as unknown as HTMLElement),
+      input = ui.getByRole("textbox", { name: "提示词" }) as HTMLTextAreaElement;
     expect(input.readOnly).toBe(true);
     expect(input.value).toContain("@测试流程");
     expect(
@@ -280,7 +287,7 @@ test("scheduled picker exposes the same six categories as the homepage", async (
   ]);
   const host = document.createElement("div");
   document.body.append(host);
-  let editor;
+  let editor!: PromptEditorInstance;
   act(() => {
     editor = mountPromptEditor(host, {
       value: { projectId: "project-a", text: "", references: [] },
@@ -288,7 +295,7 @@ test("scheduled picker exposes the same six categories as the homepage", async (
     });
   });
   try {
-    const ui = within(host.shadowRoot);
+    const ui = within(host.shadowRoot as unknown as HTMLElement);
     fireEvent.click(ui.getByRole("button", { name: /引用项目资产/ }));
     expect(ui.getAllByRole("option")).toHaveLength(6);
     fireEvent.change(ui.getByRole("textbox", { name: "提示词" }), {
@@ -298,7 +305,7 @@ test("scheduled picker exposes the same six categories as the homepage", async (
       expect(ui.getByRole("option", { name: /测试流程/ })).toBeInTheDocument(),
     );
     expect(ui.getAllByRole("option")).toHaveLength(3);
-    const url = new URL(fetch.mock.calls.at(-1)[0], "http://localhost");
+    const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), "http://localhost");
     expect(url.searchParams.get("projectId")).toBe("project-a");
     expect(url.searchParams.has("scope")).toBe(false);
     expect(
@@ -314,9 +321,9 @@ test("Shadow DOM Escape contains picker events from the toolbar and options, the
   mockReferences();
   const host = document.createElement("div");
   document.body.append(host);
-  let editor;
+  let editor!: PromptEditorInstance;
   let escaped = 0;
-  const globalEscape = (event) => {
+  const globalEscape = (event: KeyboardEvent) => {
     if (event.key === "Escape") escaped++;
   };
   document.addEventListener("keydown", globalEscape);
@@ -327,20 +334,20 @@ test("Shadow DOM Escape contains picker events from the toolbar and options, the
     });
   });
   try {
-    const ui = within(host.shadowRoot),
+    const ui = within(host.shadowRoot as unknown as HTMLElement),
       button = ui.getByRole("button", { name: /引用项目资产/ });
     fireEvent.click(button);
     button.focus();
     fireEvent.keyDown(button, { key: "Escape", bubbles: true, composed: true });
     expect(escaped).toBe(0);
     expect(button).toHaveAttribute("aria-expanded", "false");
-    expect(host.shadowRoot.activeElement).toBe(button);
+    expect(host.shadowRoot!.activeElement).toBe(button);
     fireEvent.click(button);
     const option = ui.getByRole("option", { name: /技能/ });
     option.focus();
     fireEvent.keyDown(option, { key: "Escape", bubbles: true, composed: true });
     expect(escaped).toBe(0);
-    expect(host.shadowRoot.activeElement).toBe(button);
+    expect(host.shadowRoot!.activeElement).toBe(button);
     expect(editor.getValue().text).toBe("未保存的草稿");
     fireEvent.keyDown(button, { key: "Escape", bubbles: true, composed: true });
     expect(escaped).toBe(1);
@@ -356,7 +363,7 @@ test("Shadow DOM Escape contains picker events from the toolbar and options, the
     fireEvent.select(input);
     expect(escaped).toBe(1);
     expect(input).toHaveAttribute("aria-expanded", "false");
-    expect(host.shadowRoot.activeElement).toBe(input);
+    expect(host.shadowRoot!.activeElement).toBe(input);
     expect(editor.getValue().text).toBe("未保存的草稿 @测试");
 
     fireEvent.click(button);
@@ -365,7 +372,7 @@ test("Shadow DOM Escape contains picker events from the toolbar and options, the
     fireEvent.keyUp(button, { key: "Escape", bubbles: true, composed: true });
     expect(escaped).toBe(1);
     expect(input).toHaveAttribute("aria-expanded", "false");
-    expect(host.shadowRoot.activeElement).toBe(button);
+    expect(host.shadowRoot!.activeElement).toBe(button);
 
     fireEvent.click(input);
     await ui.findByRole("option", { name: /测试流程/ });
@@ -373,7 +380,7 @@ test("Shadow DOM Escape contains picker events from the toolbar and options, the
     act(() => search.focus());
     fireEvent.keyDown(search, { key: "Escape", bubbles: true, composed: true });
     expect(escaped).toBe(1);
-    expect(host.shadowRoot.activeElement).toBe(button);
+    expect(host.shadowRoot!.activeElement).toBe(button);
     fireEvent.keyUp(input, { key: "Escape", bubbles: true, composed: true });
     fireEvent.select(input);
     expect(input).toHaveAttribute("aria-expanded", "false");
@@ -389,7 +396,7 @@ test("Shadow DOM Escape contains picker events from the toolbar and options, the
 test("scheduled editor keeps legacy references without rendering chips", () => {
   const host = document.createElement("div");
   document.body.append(host);
-  let editor;
+  let editor!: PromptEditorInstance;
   const legacy = { type: "issue", id: "old-issue", name: "旧需求" };
   act(() => {
     editor = mountPromptEditor(host, {
@@ -402,7 +409,7 @@ test("scheduled editor keeps legacy references without rendering chips", () => {
     });
   });
   try {
-    const ui = within(host.shadowRoot);
+    const ui = within(host.shadowRoot as unknown as HTMLElement);
     expect(editor.getValue().text).toBe("旧提示词");
     expect(
       ui.queryByRole("button", { name: /移除引用/ }),
@@ -419,7 +426,7 @@ test("structured references deduplicate and stop at twelve while plain @ stays t
   mockReferences();
   const host = document.createElement("div");
   document.body.append(host);
-  let editor;
+  let editor!: PromptEditorInstance;
   const refs = Array.from({ length: 12 }, (_, index) => ({
     ...skill,
     id: `s${index}`,
@@ -433,7 +440,7 @@ test("structured references deduplicate and stop at twelve while plain @ stays t
     });
   });
   try {
-    const ui = within(host.shadowRoot),
+    const ui = within(host.shadowRoot as unknown as HTMLElement),
       input = ui.getByRole("textbox", { name: "提示词" });
     fireEvent.change(input, {
       target: { value: "@未选择", selectionStart: 4 },

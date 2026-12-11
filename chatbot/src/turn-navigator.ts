@@ -309,7 +309,7 @@ export function tickProximity(index: number, focalIndex: number): number {
 }
 
 export function findActiveTurnIndex(
-  turns: ReadonlyArray<ConversationTurn> | null | undefined,
+  turns: ReadonlyArray<Pick<ConversationTurn, "localIndex">> | null | undefined,
   positions: Map<number, TurnPosition>,
   { scrollTop = 0, scrollHeight = 0, clientHeight = 0 }: FindActiveTurnIndexOptions = {},
 ): number {

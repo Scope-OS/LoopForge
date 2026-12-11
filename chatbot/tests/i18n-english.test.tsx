@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
 import MessageHistory from "../src/MessageHistory.jsx";
-import ArtifactPanel from "../src/ArtifactPanel.jsx";
+import ArtifactPanel, { type ArtifactPanelProps, type ArtifactPanelSelection } from "../src/ArtifactPanel.jsx";
 import ChangesPanel from "../src/ChangesPanel.jsx";
 import { ReplyTimeline } from "../src/ActivityTrace.jsx";
 import NativeApprovalPanel from "../src/NativeApprovalPanel.jsx";
@@ -68,7 +68,7 @@ test("English approvals keep configured names in the card, trace and tooltip", a
     </>,
   );
   await settle();
-  expect(window.lfTranslate(expected)).not.toBe(expected);
+  expect(window.lfTranslate!(expected)).not.toBe(expected);
   expect(container.querySelector(".native-approval-summary")).toHaveTextContent(expected);
   expect(container.querySelector(".native-approval-kind")).toHaveTextContent("External MCP write");
   expect(container.querySelector(".native-approval-tool")).toHaveAttribute("title", item.tool);
@@ -104,11 +104,11 @@ test("the message list translates reply status but keeps what people and the mod
     />,
   );
   await settle();
-  expect(container.querySelector(".user-bubble").textContent).toBe("取消");
-  expect(container.querySelector(".markdown").textContent.trim()).toBe("保存");
-  expect(container.querySelector(".execution-step-target").textContent).toBe("echo 保存");
-  expect(container.querySelector(".execution-body").getAttribute("aria-label")).not.toMatch(HAN);
-  expect(container.querySelector(".live-elapsed").textContent).toMatch(/^Awaiting approval/);
+  expect(container.querySelector(".user-bubble")?.textContent).toBe("取消");
+  expect(container.querySelector(".markdown")?.textContent?.trim()).toBe("保存");
+  expect(container.querySelector(".execution-step-target")?.textContent).toBe("echo 保存");
+  expect(container.querySelector(".execution-body")?.getAttribute("aria-label")).not.toMatch(HAN);
+  expect(container.querySelector(".live-elapsed")?.textContent).toMatch(/^Awaiting approval/);
 });
 
 test("live and saved traces localize the thinking controls and retain original details", async () => {
@@ -127,9 +127,9 @@ test("live and saved traces localize the thinking controls and retain original d
   />);
   await userEvent.setup().click(screen.getByText("Reply completed"));
   expect(screen.getAllByText("Thought")).toHaveLength(2);
-  const execution = container.querySelector(".execution-body");
+  const execution = container.querySelector(".execution-body")!;
   expect(execution).toHaveAttribute("aria-label", "Activity");
-  const row = execution.querySelector(".execution-item");
+  const row = execution.querySelector(".execution-item") as HTMLElement;
   await userEvent.setup().click(within(row).getByText("Thought"));
   expect(await within(row).findByText("Duration: 3s")).toBeInTheDocument();
   expect(row.querySelector(".execution-thought .markdown")).toHaveTextContent(thinking.text);
@@ -162,25 +162,25 @@ test.each([
 test("the artifact panel translates its own controls but keeps file names and content", async () => {
   const file = { id: "f1", kind: "file", name: "保存", content: "取消", source: "会话附件" };
   const chat = { session: { id: "s1", projectId: "p1", messages: [] }, projectId: "p1", projects: [] };
-  const panel = (selected) => (
+  const panel = (selected: ArtifactPanelSelection | null) => (
     <ArtifactPanel artifacts={[file]} runs={[]} selected={selected} setSelected={vi.fn()} chat={chat} onClose={vi.fn()} open view="artifacts" />
   );
   const { container, rerender } = render(panel(null));
   await settle();
-  const aside = container.querySelector("#conversation-artifacts");
+  const aside = container.querySelector("#conversation-artifacts")!;
   expect(aside.getAttribute("aria-label")).not.toMatch(HAN);
-  expect(container.querySelector('input[type="search"]').getAttribute("placeholder")).not.toMatch(HAN);
-  expect(container.querySelector(".artifact-file-row strong").textContent).toBe("保存");
-  expect(container.querySelector(".artifact-section h3").textContent).not.toMatch(HAN);
+  expect(container.querySelector('input[type="search"]')?.getAttribute("placeholder")).not.toMatch(HAN);
+  expect(container.querySelector(".artifact-file-row strong")?.textContent).toBe("保存");
+  expect(container.querySelector(".artifact-section h3")?.textContent).not.toMatch(HAN);
 
   rerender(panel(file));
   await settle();
-  expect(container.querySelector(".artifact-preview-file-name").textContent.trim()).toBe("保存");
-  expect(container.querySelector("pre.artifact-source").textContent).toBe("取消");
+  expect(container.querySelector(".artifact-preview-file-name")?.textContent?.trim()).toBe("保存");
+  expect(container.querySelector("pre.artifact-source")?.textContent).toBe("取消");
   expect(container.querySelector('[aria-label="下载文件"]')).toBeNull();
 });
 
-function artifactPanel(overrides = {}) {
+function artifactPanel(overrides: Partial<ArtifactPanelProps> = {}) {
   const chat = { session: { id: "s1", projectId: "p1", messages: [] }, projectId: "p1", projects: [] };
   return (
     <ArtifactPanel
@@ -226,13 +226,13 @@ test("artifact search matches English category labels and uses a distinct empty 
 });
 
 test("an English artifact preview distinguishes a pending download from a loaded empty file", async () => {
-  let complete;
+  let complete: ((res: { ok: boolean; text: () => Promise<string> }) => void) | undefined;
   const response = new Promise((resolve) => { complete = resolve; });
   vi.stubGlobal("fetch", vi.fn(() => response));
   try {
-    render(<ArtifactPreview artifact={{ id: "empty", name: "empty.csv", mimeType: "text/csv", url: "/empty.csv" }} />);
+    render(<ArtifactPreview artifact={{ id: "empty", kind: "file", source: "AI 生成", name: "empty.csv", mimeType: "text/csv", url: "/empty.csv" }} />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading preview…");
-    complete({ ok: true, text: async () => "" });
+    complete?.({ ok: true, text: async () => "" });
     expect(await screen.findByText("This file is empty.")).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
   } finally {
@@ -267,10 +267,10 @@ test.each([
   ["changes", "This conversation has no workspace yet."],
   ["browser", "Ask the assistant to open a workspace or a web page to view and interact with its browser here."],
   ["ide", "Ask the assistant to open a workspace to browse and edit its code in VS Code here."],
-])("the English %s panel explains an unavailable workspace", async (view, description) => {
+] as const)("the English %s panel explains an unavailable workspace", async (view, description) => {
   const { container } = render(artifactPanel({ view }));
   expect(await screen.findByText(description)).toBeInTheDocument();
-  expect(container.querySelector("#conversation-artifacts").textContent).not.toMatch(HAN);
+  expect(container.querySelector("#conversation-artifacts")?.textContent).not.toMatch(HAN);
 });
 
 test("the English changes panel explains when the server cannot read Git", async () => {
@@ -285,7 +285,7 @@ test("the English changes panel explains when the server cannot read Git", async
 });
 
 test("the English browser translates the complete offline reason sent by the runtime", () => {
-  expect(window.lfTranslate("Agent 浏览器尚未启动：Agent 用到时会自动启动，也可以现在手动启动")).toBe(
+  expect(window.lfTranslate!("Agent 浏览器尚未启动：Agent 用到时会自动启动，也可以现在手动启动")).toBe(
     "The agent browser starts automatically when needed. You can also start it now.",
   );
 });
@@ -313,7 +313,7 @@ test("a conversation still called 新对话 is product copy, a title someone gav
   expect(sessionName({ title: "新对话", displayTitle: "修复登录" })).toBe("修复登录");
   expect(sessionName({})).toBe("");
 
-  const Row = ({ session }) => {
+  const Row = ({ session }: { session: { title?: string; titleEdited?: boolean } }) => {
     const named = sessionName(session);
     return (
       <span key={named ? "named" : "default"} data-i18n-skip={named ? "" : undefined}>
@@ -328,8 +328,8 @@ test("a conversation still called 新对话 is product copy, a title someone gav
     </div>,
   );
   await settle();
-  expect(container.querySelector(".default-row").textContent).toBe("New chat");
-  expect(container.querySelector(".edited-row").textContent).toBe("新对话");
+  expect(container.querySelector(".default-row")?.textContent).toBe("New chat");
+  expect(container.querySelector(".edited-row")?.textContent).toBe("新对话");
 
   // Renaming a default session to the same literal text flips it to user copy.
   rerender(
@@ -339,14 +339,14 @@ test("a conversation still called 新对话 is product copy, a title someone gav
     </div>,
   );
   await settle();
-  expect(container.querySelector(".default-row").textContent).toBe("新对话");
+  expect(container.querySelector(".default-row")?.textContent).toBe("新对话");
 });
 
 test("the missing CLI notice keeps the CLI name and spaces both sentences", () => {
-  expect(window.lfTranslate("保存 未安装在平台服务器上。请联系管理员安装。")).toBe(
+  expect(window.lfTranslate!("保存 未安装在平台服务器上。请联系管理员安装。")).toBe(
     "保存 is not installed on the platform server. Ask an administrator to install it.",
   );
-  expect(window.lfTranslate("保存 未安装在平台服务器上。")).toBe("保存 is not installed on the platform server.");
+  expect(window.lfTranslate!("保存 未安装在平台服务器上。")).toBe("保存 is not installed on the platform server.");
 });
 
 test("a picker keeps a LOOP name as typed while its fixed hint is translated", async () => {
@@ -357,24 +357,24 @@ test("a picker keeps a LOOP name as typed while its fixed hint is translated", a
   ];
   const { container } = render(<HarnessSelect value="w-zh" options={options} onChange={() => {}} />);
   await settle();
-  expect(container.querySelector(".harness-select-value").textContent).toBe("保存");
-  container.querySelector(".harness-select").click();
+  expect(container.querySelector(".harness-select-value")?.textContent).toBe("保存");
+  (container.querySelector(".harness-select") as HTMLElement).click();
   await settle();
   const labels = [...document.querySelectorAll(".harness-select-option-label")].map((node) => node.textContent);
   expect(labels).toEqual(["保存", "Save"]);
-  expect(document.querySelector(".harness-select-option-meta").textContent).toBe("Cancel");
+  expect(document.querySelector(".harness-select-option-meta")?.textContent).toBe("Cancel");
 });
 
 test("the composer pickers translate the CLI, model and project copy", async () => {
   // The CLI picker renders every engine's static detail; English mode must
   // translate each of them, including the runner-login and empty-catalog copy.
   for (const executor of EXECUTORS) {
-    const detail = window.lfTranslate(executor.detail);
+    const detail = window.lfTranslate!(executor.detail);
     expect(detail, executor.detail).not.toMatch(HAN);
     expect(detail).not.toBe(executor.detail);
   }
   for (const copy of ["使用执行机器上的本机登录态。", "暂无可用模型"]) {
-    expect(window.lfTranslate(copy), copy).not.toMatch(HAN);
+    expect(window.lfTranslate!(copy), copy).not.toMatch(HAN);
   }
   // The model picker's credential actions and hints.
   for (const copy of [
@@ -390,19 +390,19 @@ test("the composer pickers translate the CLI, model and project copy", async () 
     "使用平台共享模型",
     "当前 CLI 暂无可用模型，请在个人配置中获取或添加模型。",
   ]) {
-    expect(window.lfTranslate(copy), copy).not.toMatch(HAN);
+    expect(window.lfTranslate!(copy), copy).not.toMatch(HAN);
   }
   // The project picker's own option copy; project names stay as typed.
   const projects = [
     { id: "p1", name: "保存", ownerId: 7 },
     { id: "p2", name: "取消", ownerId: 7 },
   ];
-  const options = projectPickerOptions(projects, { id: 7 }, { projectId: "p1" }, "p1");
-  const personal = options.find((option) => option.id === "");
+  const options = projectPickerOptions(projects, { id: 7 }, { id: "s1", projectId: "p1" }, "p1");
+  const personal = options.find((option) => option.id === "")!;
   expect(personal.label).toBe("个人对话");
-  expect(window.lfTranslate(personal.description)).not.toMatch(HAN);
-  expect(window.lfTranslate(options.find((option) => option.id === "p2").description)).not.toMatch(HAN);
-  expect(window.lfTranslate(UNJOINED_PROJECTS_SECTION)).not.toMatch(HAN);
+  expect(window.lfTranslate!(personal.description!)).not.toMatch(HAN);
+  expect(window.lfTranslate!(options.find((option) => option.id === "p2")!.description!)).not.toMatch(HAN);
+  expect(window.lfTranslate!(UNJOINED_PROJECTS_SECTION)).not.toMatch(HAN);
   await settle();
 });
 
@@ -411,10 +411,10 @@ test("HarnessSelect translates its placeholder and search label", async () => {
     <HarnessSelect value="" searchable options={[{ value: "w-zh", label: "保存", asTyped: true }]} onChange={() => {}} />,
   );
   await settle();
-  expect(container.querySelector(".harness-select-value").textContent).toBe("Select…");
-  container.querySelector(".harness-select").click();
+  expect(container.querySelector(".harness-select-value")?.textContent).toBe("Select…");
+  (container.querySelector(".harness-select") as HTMLElement).click();
   await settle();
-  const search = document.querySelector('input[type="search"]');
+  const search = document.querySelector('input[type="search"]')!;
   expect(search.getAttribute("aria-label")).toBe("Search options");
   expect(search.getAttribute("placeholder")).toBe("Search…");
 });
@@ -429,7 +429,7 @@ test("the SOP designer composer hint translates its no-models and draft states",
     "仅生成草稿，确认后在画布上保存",
     "配置执行器",
   ]) {
-    expect(window.lfTranslate(copy), copy).not.toMatch(HAN);
+    expect(window.lfTranslate!(copy), copy).not.toMatch(HAN);
   }
   await settle();
 });
