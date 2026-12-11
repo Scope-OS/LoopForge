@@ -1,5 +1,23 @@
 {
   "entries": {
+    "i18n/ROLES.md": {
+      "depends_on": {
+        "local/skills/devflow/agents/devflow-architect.md": "86378257379d09b6bb19cf85e41c83c6d84719c3",
+        "local/skills/devflow/agents/devflow-code-explorer.md": "c9e74f27644e97260b1ea995eb09072bffb0dd8c",
+        "local/skills/devflow/agents/devflow-code-reviewer.md": "25cea51028535b028ca6b4a211feda0ab40ca9d8",
+        "local/skills/devflow/agents/devflow-developer.md": "58bde2bfa29d64fa91800e23b63f29550a0d04f6",
+        "local/skills/devflow/agents/devflow-knowledge-engineer.md": "7ef6ee4a681409a1e51c28ad992826d1fa257599",
+        "local/skills/devflow/agents/devflow-knowledge-retriever.md": "dc7a65c0cdaa15a167f2eb44fdc28da27fd721f1",
+        "local/skills/devflow/agents/devflow-requirement-owner.md": "986ccd3f56bab9744f099ed144db0de69d08efcb",
+        "local/skills/devflow/agents/devflow-solo-developer.md": "27c211aa42cbd9310e4c3ba911b7fdf16371a908",
+        "local/skills/devflow/agents/devflow-summarizer.md": "8d0739ac1e9fa046aeddc3ce742a94a04a7368bf",
+        "local/skills/devflow/agents/devflow-test-engineer.md": "0b4803fed5d1887326dedd9ede328209e9a2014e",
+        "local/skills/devflow/agents/manifest.json": "0ffd6116b0c6672aafa5231451751461af5f5bbe",
+        "local/skills/devflow/config/workflow.json": "294562763151b4a2194498e42c40d854ebd8e457",
+        "local/skills/devflow/templates/manifest.json": "5b197f8724589533b56ba5672060fce15b166e48"
+      },
+      "source_commit": "334c248a03a5b97b594fa8f055dc05693798b3cf"
+    },
     "local/skills/devflow/agents/devflow-architect.md": {
       "source_blob": "86378257379d09b6bb19cf85e41c83c6d84719c3",
       "source_commit": "52986f6f2587f52a1eddecd460724db9006297b3"
