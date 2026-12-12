@@ -98,7 +98,7 @@ jobs:
       - run: npm ci
         working-directory: e2e
       - name: Compile e2e TypeScript sources
-        run: bash scripts/build-e2e.sh
+        run: bash ../scripts/build-e2e.sh
         working-directory: e2e
       - run: bash ../scripts/install-playwright-deps.sh npx playwright
         working-directory: e2e

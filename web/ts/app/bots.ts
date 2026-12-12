@@ -480,9 +480,10 @@ function botCollapseRow(row:HTMLTableRowElement|null):Promise<void>{
  return Promise.allSettled(animations.map(a=>botTrack(a).finished)).then(()=>{});
 }
 
+// Keep revision: loadBots() has already taken its number, and resetting it would discard that load as stale.
 function botResetProject():void{
  clearTimeout(botUI.watchTimer);
- Object.assign(botUI,{items:[],deliveries:[],selected:null,sessions:[],query:'',loading:false,error:'',busy:false,busyAction:'',revision:0,tab:'list',step:1,recordsTab:'deliveries',interactionBotId:'',interaction:null,interactionLoading:false,interactionError:'',testResult:'',flashId:'',motion:null,shownCount:null,watchTimer:0,watchCount:0,tenant:null});
+ Object.assign(botUI,{items:[],deliveries:[],selected:null,sessions:[],query:'',tab:'list',step:1,recordsTab:'deliveries',interactionBotId:'',interaction:null,interactionLoading:false,interactionError:'',testResult:'',flashId:'',motion:null,shownCount:null,watchTimer:0,watchCount:0,tenant:null});
 }
 function botReconcileSelection(fresh:boolean):void{
  const selected=botUI.selected;

@@ -27,6 +27,8 @@ out_dir="$repo_root/local/.ts-out"
 rm -rf "$out_dir"
 "$tsc_bin" -p "$repo_root/local/tsconfig.json"
 
+# local/bin/ holds only this generated (gitignored) file, so a fresh checkout has no such directory.
+mkdir -p "$repo_root/local/bin"
 install -m 0755 "$out_dir/bin/loopforge.mjs" "$repo_root/local/bin/loopforge.mjs"
 install -m 0644 "$out_dir/dsh-plugin/index.js" "$repo_root/local/dsh-plugin/index.js"
 for host in codebuddy claude cursor; do
