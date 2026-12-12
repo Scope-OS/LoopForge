@@ -110,6 +110,21 @@ test('bot editor validates, creates, selects a target, sends a test, and renders
   assert.equal(app.evaluate(`botUI.items.length`), 0);
 });
 
+test('opening the bots page for a project finishes loading and lets the user add a bot', async (t) => {
+  const app = await loadApp();
+  t.after(app.close);
+  app.router.get('/api/notification-bots', [
+    { id: 'bot-1', projectId: 'project-1', name: 'Existing Bot', botId: 'wx-1', channel: 'wecom', enabled: false },
+  ]);
+  app.router.get('/api/notification-deliveries', []);
+  // First visit: botUI has no project yet, so loadBots() resets its state on the way in.
+  app.evaluate(`state.projectFilter='project-1';botUI.projectId='';loadBots();`);
+  await settle();
+  assert.equal(app.evaluate('botUI.loading'), false, 'the loaded response must not be discarded as stale');
+  assert.ok(app.document.querySelector('[data-bot-row="bot-1"]'), 'the bot list is rendered');
+  assert.equal(app.document.querySelector<HTMLButtonElement>('#botNew')!.disabled, false);
+});
+
 test('bot pure helpers enforce permissions, filtering, and status labels', async (t) => {
   const app = await loadApp();
   t.after(app.close);
