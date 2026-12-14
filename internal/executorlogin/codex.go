@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,15 +39,15 @@ func (s *Service) startCodex(ctx context.Context, userID int64) (StartResult, er
 		return StartResult{}, fmt.Errorf("Codex device authorization failed (HTTP %d)", resp.StatusCode)
 	}
 	var dc struct {
-		DeviceAuthID string `json:"device_auth_id"`
-		UserCode     string `json:"user_code"`
-		Interval     int    `json:"interval"`
-		VerifyURL    string `json:"verification_url"`
+		DeviceAuthID string          `json:"device_auth_id"`
+		UserCode     string          `json:"user_code"`
+		Interval     json.RawMessage `json:"interval"`
+		VerifyURL    string          `json:"verification_url"`
 	}
 	if json.Unmarshal(raw, &dc) != nil || dc.DeviceAuthID == "" || dc.UserCode == "" {
 		return StartResult{}, fmt.Errorf("invalid Codex device authorization response")
 	}
-	interval := dc.Interval
+	interval := parseFlexibleInt(dc.Interval)
 	if interval <= 0 {
 		interval = 5
 	}
@@ -181,6 +182,20 @@ func (s *Service) pollCodex(ctx context.Context, userID int64, sessionToken stri
 		ExpiresAt:    exp,
 		RawPayload:   canonical,
 	}, nil
+}
+
+func parseFlexibleInt(raw json.RawMessage) int {
+	var n int
+	if json.Unmarshal(raw, &n) == nil {
+		return n
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if parsed, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
+			return parsed
+		}
+	}
+	return 0
 }
 
 func parseCodexIDClaims(jwt string) (email, accountID string) {

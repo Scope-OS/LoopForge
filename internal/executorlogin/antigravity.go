@@ -39,7 +39,7 @@ func (s *Service) startAntigravity(ctx context.Context, userID int64) (StartResu
 		}
 	}()
 
-	cmd := exec.Command(binPath)
+	cmd := exec.Command(binPath, "-p", "login")
 	cmd.Env = append(filteredEnv(os.Environ(), "HOME", "XDG_CONFIG_HOME", "DBUS_SESSION_BUS_ADDRESS"),
 		"HOME="+homeDir,
 		"XDG_CONFIG_HOME="+filepath.Join(homeDir, ".config"),

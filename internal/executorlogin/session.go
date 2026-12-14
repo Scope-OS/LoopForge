@@ -3,6 +3,8 @@ package executorlogin
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -72,15 +74,54 @@ type Service struct {
 	cliSessions *cliSessionRegistry
 }
 
+func defaultHTTPClient() *http.Client {
+	var tr *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		tr = base.Clone()
+	} else {
+		tr = &http.Transport{}
+	}
+	for _, envKey := range []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE"} {
+		caPath := strings.TrimSpace(os.Getenv(envKey))
+		if caPath == "" {
+			continue
+		}
+		pemBytes, err := os.ReadFile(caPath)
+		if err != nil {
+			continue
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if pool.AppendCertsFromPEM(pemBytes) {
+			var tlsCfg *tls.Config
+			if tr.TLSClientConfig != nil {
+				tlsCfg = tr.TLSClientConfig.Clone()
+			} else {
+				tlsCfg = &tls.Config{}
+			}
+			tlsCfg.RootCAs = pool
+			if tlsCfg.MinVersion == 0 {
+				tlsCfg.MinVersion = tls.VersionTLS12
+			}
+			tr.TLSClientConfig = tlsCfg
+			break
+		}
+	}
+	return &http.Client{
+		Timeout:   20 * time.Second,
+		Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 func NewService(keyring *credcrypt.Keyring, opts Options) *Service {
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{
-			Timeout: 20 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		}
+		client = defaultHTTPClient()
 	}
 	if strings.TrimSpace(opts.CodexIssuerURL) == "" {
 		opts.CodexIssuerURL = "https://auth.openai.com"
