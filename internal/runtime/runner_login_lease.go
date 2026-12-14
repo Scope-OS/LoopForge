@@ -25,6 +25,8 @@ type runnerLoginLease struct {
 	id        string
 	manager   *runnerLoginManager
 	source    runnerLoginSource
+	dbStore   *DBLoginStore
+	version   int64
 	snapshot  runnerLoginSnapshot
 	mu        sync.Mutex
 	requests  map[string]runnerLoginSnapshot
@@ -41,6 +43,65 @@ func runnerLoginNonce() (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(data[:]), nil
+}
+
+func newStoreLoginLease(ctx context.Context, manager *runnerLoginManager, store *DBLoginStore, docker bool) (*runnerLoginLease, error) {
+	snapshot, version, err := store.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if store.Provider() == "claude-code" && !snapshot.expiry.IsZero() && time.Until(snapshot.expiry) < 2*time.Minute {
+		snapshot, version, err = manager.renewStore(ctx, store, snapshot, version)
+		if err != nil {
+			return nil, err
+		}
+	}
+	id, err := runnerLoginNonce()
+	if err != nil {
+		return nil, err
+	}
+	lease := &runnerLoginLease{
+		id:       id,
+		manager:  manager,
+		source:   runnerLoginSource{provider: store.Provider()},
+		dbStore:  store,
+		version:  version,
+		snapshot: snapshot,
+		requests: map[string]runnerLoginSnapshot{id: snapshot},
+		replies:  make(map[string][]byte),
+	}
+	if store.Provider() == "codex" {
+		if err := lease.startCodexRefreshServer(ctx, docker); err != nil {
+			return nil, err
+		}
+	}
+	runnerLoginLeases.Store(id, lease)
+	return lease, nil
+}
+
+func (l *runnerLoginLease) startCodexRefreshServer(ctx context.Context, docker bool) error {
+	address, host := "127.0.0.1:0", "127.0.0.1"
+	if docker {
+		var err error
+		address = "0.0.0.0:0"
+		host, _, err = conversationDockerAccess(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	listener, err := net.Listen("tcp4", address)
+	if err != nil {
+		return err
+	}
+	l.endpoint = "http://" + net.JoinHostPort(host, fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)) + "/runner-login/" + l.id + "/refresh"
+	l.server = &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      40 * time.Second,
+		Handler:           http.HandlerFunc(l.serveRefresh),
+	}
+	go l.server.Serve(listener)
+	return nil
 }
 
 func newRunnerLoginLease(ctx context.Context, manager *runnerLoginManager, source runnerLoginSource, docker bool) (*runnerLoginLease, error) {
@@ -69,22 +130,9 @@ func newRunnerLoginLease(ctx context.Context, manager *runnerLoginManager, sourc
 		lease.protected = append(lease.protected, source.origin)
 	}
 	if source.provider == "codex" {
-		address, host := "127.0.0.1:0", "127.0.0.1"
-		if docker {
-			address = "0.0.0.0:0"
-			host, _, err = conversationDockerAccess(ctx)
-			if err != nil {
-				return nil, err
-			}
-		}
-		listener, err := net.Listen("tcp4", address)
-		if err != nil {
+		if err := lease.startCodexRefreshServer(ctx, docker); err != nil {
 			return nil, err
 		}
-		lease.endpoint = "http://" + net.JoinHostPort(host, fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)) + "/runner-login/" + id + "/refresh"
-		lease.server = &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second,
-			Handler: http.HandlerFunc(lease.serveRefresh)}
-		go lease.server.Serve(listener)
 	}
 	runnerLoginLeases.Store(id, lease)
 	return lease, nil
@@ -151,13 +199,24 @@ func (l *runnerLoginLease) credential() ([]byte, error) {
 	return json.Marshal(map[string]json.RawMessage{"claudeAiOauth": raw})
 }
 
+func (l *runnerLoginLease) renewSnapshot(ctx context.Context, stale runnerLoginSnapshot) (runnerLoginSnapshot, error) {
+	if l.dbStore != nil {
+		updated, nextVer, err := l.manager.renewStore(ctx, l.dbStore, stale, l.version)
+		if err == nil {
+			l.version = nextVer
+		}
+		return updated, err
+	}
+	return l.manager.renew(ctx, l.source, stale)
+}
+
 func (l *runnerLoginLease) renewClaude(ctx context.Context) (string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed.Load() {
 		return "", errors.New("Runner login lease ended")
 	}
-	updated, err := l.manager.renew(ctx, l.source, l.snapshot)
+	updated, err := l.renewSnapshot(ctx, l.snapshot)
 	if err != nil {
 		return "", err
 	}
@@ -198,7 +257,7 @@ func (l *runnerLoginLease) serveRefresh(w http.ResponseWriter, r *http.Request) 
 		_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
 		return
 	}
-	updated, err := l.manager.renew(r.Context(), l.source, stale)
+	updated, err := l.renewSnapshot(r.Context(), stale)
 	if err != nil {
 		// Do not echo issuer bodies, token material or private filesystem paths.
 		w.WriteHeader(http.StatusServiceUnavailable)

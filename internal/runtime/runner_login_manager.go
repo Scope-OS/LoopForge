@@ -204,6 +204,75 @@ func (source runnerLoginSource) read() (runnerLoginSnapshot, error) {
 	return snapshot, err
 }
 
+func (m *runnerLoginManager) gateForKey(key string) *runnerLoginEntry {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.entries == nil {
+		m.entries = make(map[string]*runnerLoginEntry)
+	}
+	digest := loginDigest([]byte(key))
+	e := m.entries[digest]
+	if e == nil {
+		e = &runnerLoginEntry{gate: make(chan struct{}, 1)}
+		m.entries[digest] = e
+	}
+	return e
+}
+
+func (m *runnerLoginManager) renewStore(ctx context.Context, store *DBLoginStore, stale runnerLoginSnapshot, staleVersion int64) (runnerLoginSnapshot, int64, error) {
+	if store == nil {
+		return runnerLoginSnapshot{}, 0, errors.New("missing DB login store")
+	}
+	e := m.gateForKey(store.Key())
+	select {
+	case e.gate <- struct{}{}:
+	case <-ctx.Done():
+		return runnerLoginSnapshot{}, 0, ctx.Err()
+	}
+	defer func() { <-e.gate }()
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	current, currentVer, err := store.Read(ctx)
+	if err != nil {
+		return runnerLoginSnapshot{}, 0, err
+	}
+	if currentVer != staleVersion || !bytes.Equal(current.raw, stale.raw) {
+		return current, currentVer, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return current, currentVer, err
+	}
+	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	refresh := m.refresh
+	if refresh == nil {
+		refresh = m.refreshOAuth
+	}
+	canonical, err := refresh(refreshCtx, store.Provider(), current.raw)
+	if err != nil {
+		return runnerLoginSnapshot{}, currentVer, err
+	}
+	parsed, err := parseRunnerOAuth(store.Provider(), canonical)
+	if err != nil {
+		return runnerLoginSnapshot{}, currentVer, err
+	}
+	var expiry *time.Time
+	if !parsed.expiry.IsZero() {
+		exp := parsed.expiry.UTC()
+		expiry = &exp
+	}
+	updated, nextVer, err := store.CompareAndSwap(refreshCtx, currentVer, canonical, expiry)
+	if err != nil {
+		if errors.Is(err, ErrLoginVersionConflict) {
+			return store.Read(refreshCtx)
+		}
+		return runnerLoginSnapshot{}, currentVer, err
+	}
+	return updated, nextVer, nil
+}
+
 func (m *runnerLoginManager) entry(source runnerLoginSource) (*runnerLoginEntry, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
