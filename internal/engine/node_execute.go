@@ -1228,7 +1228,12 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if bindErr != nil {
 				return "", bindErr
 			}
-			result, runErr := e.runner.Run(ctx, sb, invocationID, ex, agent, boundAssets, prompt, options, sink)
+			runCtx := ctx
+			if user, ok := e.repo.User(current.ExecutionContext.ResponsibleUserID); ok && user.EffectiveExecutorAuthMode(ex.Kind) == domain.ExecutorLoginModeSubscription {
+				options.RunnerLogin = true
+				runCtx = runtime.WithPlatformLoginStore(ctx, e.platformLoginStore(), user.ID)
+			}
+			result, runErr := e.runner.Run(runCtx, sb, invocationID, ex, agent, boundAssets, prompt, options, sink)
 			if ex.Kind == "codebuddy" && ctx.Err() == nil {
 				runErr = runtime.ExplainCodeBuddyCredentialRejection(sb.credentialSnapshot().CodeBuddy, result, runErr)
 			}

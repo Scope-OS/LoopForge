@@ -83,16 +83,21 @@ func assistantEngineCredentialField(engine string) string {
 // assistantEngineOptions lists every CLI, configured or not, so the switch
 // also shows where to add a key. CodeBuddy counts as configured when the
 // platform sponsors chats without one.
+func assistantPlatformSubscription(user domain.User, engine string) bool {
+	return user.EffectiveExecutorAuthMode(engine) == domain.ExecutorLoginModeSubscription && user.HasSubscriptionLogin(engine)
+}
+
 func assistantEngineOptions(user domain.User, sponsored bool) []assistantEngineOption {
 	engines := append([]string{assistantEngineCodeBuddy}, assistantCLIEngines()...)
 	out := make([]assistantEngineOption, 0, len(engines))
 	for _, engine := range engines {
 		key, _ := assistantEngineCredential(user, engine)
+		hasSub := assistantPlatformSubscription(user, engine)
 		out = append(out, assistantEngineOption{
 			ID:         engine,
 			Name:       assistantEngineLabel(engine),
-			Configured: key != "" || (engine == assistantEngineCodeBuddy && sponsored),
-			Personal:   key != "",
+			Configured: key != "" || hasSub || (engine == assistantEngineCodeBuddy && sponsored),
+			Personal:   key != "" || hasSub,
 			Credential: assistantEngineCredentialField(engine),
 		})
 	}
@@ -273,7 +278,7 @@ func (h *assistantHandlers) assistantTurnUser(stored domain.User, model string, 
 		if !assistantValidEngineModel(id) {
 			return stored, "", "模型 ID 无效"
 		}
-		if key, _ := assistantEngineCredential(stored, engine); !runnerLogin && key == "" {
+		if key, _ := assistantEngineCredential(stored, engine); !runnerLogin && !assistantPlatformSubscription(stored, engine) && key == "" {
 			return stored, "", assistantEngineMissingKey(engine)
 		}
 		return stored, engine + ":" + id, ""
@@ -318,7 +323,7 @@ func assistantAllowedUserModel(id string, catalog assistantModelCatalog, user do
 		}
 		return model
 	}
-	if key, _ := assistantEngineCredential(user, engine); key == "" || !assistantValidEngineModel(model) {
+	if key, _ := assistantEngineCredential(user, engine); (key == "" && !assistantPlatformSubscription(user, engine)) || !assistantValidEngineModel(model) {
 		return catalog.Default
 	}
 	return engine + ":" + model
@@ -404,16 +409,20 @@ func assistantUsesBuiltinModels(user domain.User, engine string) bool {
 func assistantModelsForEngine(ctx context.Context, user domain.User, engine string, runnerLogin bool) ([]assistantModel, bool) {
 	var listed []assistantDiscoveredModel
 	var pending bool
-	if runnerLogin {
+	useLogin := runnerLogin || assistantPlatformSubscription(user, engine)
+	if useLogin {
 		listed = assistantSavedModels(user, engine)
 	} else {
 		discovery := assistantDiscoveredModelsFor(ctx, user, engine)
 		listed, pending = discovery.models, discovery.cursorPending
 	}
-	if len(listed) == 0 && (runnerLogin || assistantUsesBuiltinModels(user, engine)) {
+	if len(listed) == 0 && (useLogin || assistantUsesBuiltinModels(user, engine)) {
 		listed = assistantEngineBuiltinModels(engine)
 	}
 	_, baseURL := assistantEngineCredential(user, engine)
+	if useLogin {
+		baseURL = ""
+	}
 	catalog := cliModelsOf(listed)
 	models := make([]assistantModel, 0, len(listed))
 	for _, item := range listed {
@@ -435,7 +444,7 @@ func assistantModelsForEngine(ctx context.Context, user domain.User, engine stri
 func assistantEngineModels(ctx context.Context, user domain.User, runnerLogin map[string]bool) (models []assistantModel, cursorModelsPending bool) {
 	for _, engine := range assistantCLIEngines() {
 		key, _ := assistantEngineCredential(user, engine)
-		if key == "" && !runnerLogin[engine] && len(assistantSavedModels(user, engine)) == 0 {
+		if key == "" && !runnerLogin[engine] && !assistantPlatformSubscription(user, engine) && len(assistantSavedModels(user, engine)) == 0 {
 			continue
 		}
 		listed, pending := assistantModelsForEngine(ctx, user, engine, runnerLogin[engine])

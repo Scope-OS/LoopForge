@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -264,6 +265,21 @@ func (h *assistantHandlers) testPlatformSubscription(ctx context.Context, user d
 		defer func() { _ = cleanup() }()
 	}
 	return nil
+}
+
+func formatSubscriptionRefreshError(provider string, err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "Runner login refresh rejected") || strings.Contains(msg, "订阅登录暂时无法续期") || strings.Contains(msg, "invalid Runner OAuth") {
+		label := assistantEngineLabel(provider)
+		if label == "" {
+			label = provider
+		}
+		return fmt.Errorf("你的 %s 订阅登录已失效，请到个人配置重新登录 (%w)", label, err)
+	}
+	return err
 }
 
 func (h *assistantHandlers) platformLoginStore() runtime.PlatformLoginStore {

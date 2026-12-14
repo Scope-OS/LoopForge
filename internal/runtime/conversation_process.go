@@ -781,7 +781,16 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 		return ConversationProcessResult{}, fmt.Errorf("该 CLI 不支持使用执行机器的本机登录")
 	}
 	if supported {
-		cleanupLogin, localEnv, err = prepareConversationRunnerLogin(root, login, req.Command.RunnerLogin, spec != nil && spec.Profile.Driver == domain.SandboxDriverDocker)
+		docker := spec != nil && spec.Profile.Driver == domain.SandboxDriverDocker
+		if req.Command.RunnerLogin {
+			if store, userID, hasPlatform := PlatformLoginStoreFrom(procCtx); hasPlatform {
+				cleanupLogin, localEnv, err = PreparePlatformConversationLogin(procCtx, root, command.Provider, store, userID, docker)
+			} else {
+				cleanupLogin, localEnv, err = prepareConversationRunnerLogin(root, login, true, docker)
+			}
+		} else {
+			cleanupLogin, localEnv, err = prepareConversationRunnerLogin(root, login, false, docker)
+		}
 		if err != nil {
 			return ConversationProcessResult{}, err
 		}
@@ -802,6 +811,9 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 		return ConversationProcessResult{}, err
 	}
 	command = WithCommandEnvironment(command, localEnv)
+	if req.Command.RunnerLogin {
+		command = bindRunnerLoginLease(command)
+	}
 	if command.Provider == AgentCLIZCode {
 		command.Argv = conversationZCodeResumeArgv(root, nativeArgv, command.Argv)
 	}

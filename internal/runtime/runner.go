@@ -97,6 +97,32 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	if err != nil {
 		return "", err
 	}
+	if options.RunnerLogin {
+		if store, userID, hasPlatform := PlatformLoginStoreFrom(ctx); hasPlatform {
+			if login, supported := runnerLoginSpec(command.Provider); supported {
+				var (
+					loginEnv     map[string]string
+					loginCleanup func() error
+					loginErr     error
+				)
+				if IsAgentCLI(command.Provider) {
+					loginEnv, loginCleanup, loginErr = PreparePlatformAgentCLILogin(ctx, sb, command, store, userID)
+				} else {
+					loginEnv, loginCleanup, loginErr = PreparePlatformSandboxLogin(ctx, sb, command.Provider, options.RunID, options.NodeID, store, userID)
+				}
+				if loginErr != nil {
+					return "", loginErr
+				}
+				if loginCleanup != nil {
+					defer func() { _ = loginCleanup() }()
+				}
+				command.CredentialBindings = slices.DeleteFunc(slices.Clone(command.CredentialBindings), func(binding CredentialBinding) bool {
+					return binding == login.binding
+				})
+				command.platformLoginEnv = loginEnv
+			}
+		}
+	}
 	command = withBwrapManagedCLI(command, driver)
 	if cliLease != nil {
 		command = WithCommandEnvironment(command, managedcli.AutoUpdateEnvironment(command.Provider))

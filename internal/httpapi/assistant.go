@@ -244,7 +244,8 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 		_, modelID := assistantModelEngine(req.Model)
 		catalog = h.turnCatalog(c.Request.Context(), user, modelID)
 	}
-	if !runnerLogin {
+	platformSub := !runnerLogin && assistantPlatformSubscription(user, catalogEngine)
+	if !runnerLogin && !platformSub {
 		selected, err := assistantTurnCatalogModel(req.Model, catalog, user, req.RequireExactModel)
 		if err != nil {
 			c.JSON(400, gin.H{"error": err.Error()})
@@ -369,7 +370,7 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 		sess.ChatOwnerID = ownerID
 		sess.turnMessages = append([]assistantMessage(nil), req.Messages...)
 		sess.ExecutionRunnerID = savedConversation.Execution().RunnerID
-		sess.runnerLogin = runnerLogin
+		sess.runnerLogin = runnerLogin || (sess.ExecutionRunnerID == "" && assistantPlatformSubscription(user, cliEngine))
 		sess.RuntimeMode = savedConversation.Mode()
 		sess.projectCredentialIDs = projectCredentialIDs
 		if sess.RuntimeMode == domain.AssistantModeWorkspace && !req.workspaceMode {
@@ -674,7 +675,7 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 						}
 					}
 				}
-				cliReq := assistantCLIRequest{Executor: req.Executor, Prompt: phasePrompt, Model: cliModel, Effort: req.Effort, SessionID: cliSessionID, Resume: resume, UserID: u.ID, Native: true, MCPConfig: mcp, Settings: settings, SystemPrompt: system, SessionRoot: cliRoot, RunnerLogin: runnerLogin, OnUsage: func(usage domain.TokenUsage) {
+				cliReq := assistantCLIRequest{Executor: req.Executor, Prompt: phasePrompt, Model: cliModel, Effort: req.Effort, SessionID: cliSessionID, Resume: resume, UserID: u.ID, Native: true, MCPConfig: mcp, Settings: settings, SystemPrompt: system, SessionRoot: cliRoot, RunnerLogin: runnerLogin || (toolSession.ExecutionRunnerID == "" && assistantPlatformSubscription(u, req.Executor)), OnUsage: func(usage domain.TokenUsage) {
 					turnUsage.add(domain.PriceScheduleExecutionUsage(replyModel, usage))
 				}, Workspace: req.workspaceMode, RemoteBinary: req.workspaceMode || toolSession.ExecutionRunnerID != "", Execute: h.conversationExecutor(toolSession, cliRoot)}
 				cliReq.ImageInput = conversationHasImageAttachments(req)
