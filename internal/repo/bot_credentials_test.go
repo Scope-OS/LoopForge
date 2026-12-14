@@ -248,3 +248,54 @@ func TestDingTalkExpectedTenantAndSealedRoute(t *testing.T) {
 		t.Fatalf("no keyring = %v", err)
 	}
 }
+
+func TestWebhookBundleAndGroupTargets(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SetCredentialKeyring(testKeyring(t, "a1"))
+	cred := domain.WebhookCredential{
+		URL:           "https://example.com/hook?key=secret",
+		SigningSecret: "sig-secret",
+		Headers:       map[string]string{"Authorization": "Bearer abc"},
+	}
+	raw, err := domain.EncodeWebhookCredential(cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := domain.NotificationBot{
+		ID:        "wh-1",
+		ProjectID: "p",
+		OwnerID:   1,
+		Name:      "Generic",
+		Channel:   domain.BotChannelWebhook,
+		BotID:     "webhook-1234",
+		Webhook:   domain.SanitizeWebhookSettings(cred, ""),
+		Enabled:   true,
+	}
+	if err := s.SaveNotificationBot(bot, raw); err != nil {
+		t.Fatal(err)
+	}
+	gotRaw, err := s.BotCredential("wh-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotCred, err := domain.DecodeWebhookCredential(gotRaw)
+	if err != nil || gotCred.SigningSecret != "sig-secret" || gotCred.Headers["Authorization"] != "Bearer abc" {
+		t.Fatalf("decoded = %+v, err=%v", gotCred, err)
+	}
+
+	tg := domain.NotificationBot{ID: "tg-1", ProjectID: "p", OwnerID: 1, Name: "TG", Channel: domain.BotChannelTelegram, BotID: "12345", Enabled: true, InteractionEnabled: true}
+	if err := s.SaveNotificationBot(tg, "12345:token"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EnqueueBotInteraction(domain.BotInteraction{ID: "m-1", BotID: "tg-1", ProjectID: "p", SenderID: "100", Content: "hi"}, "group", "-100999"); err != nil {
+		t.Fatal(err)
+	}
+	groups, err := s.BotGroupTargets(tg)
+	if err != nil || len(groups) != 1 || groups[0].ID != "-100999" || groups[0].Type != "group" {
+		t.Fatalf("BotGroupTargets = %+v, err=%v", groups, err)
+	}
+}
