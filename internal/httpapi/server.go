@@ -76,6 +76,7 @@ type Server struct {
 	auth            *authHandlers // auth.go
 	github          *githubHandlers
 	users           *usersHandlers // users.go
+	executorLogins  *executorLoginHandlers // executor_logins.go
 	sshHostTrust    *sshHostTrustHandlers
 	httpsHostTrust  *httpsHostTrustHandlers
 	platformSetting *platformSettingsHandlers
@@ -170,6 +171,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		auth:            &authHandlers{deps: d},
 		github:          newGitHubHandlers(d),
 		users:           &usersHandlers{deps: d},
+		executorLogins:  &executorLoginHandlers{deps: d},
 		sshHostTrust:    &sshHostTrustHandlers{deps: d, hosts: s.SSHHostTrustRepo, runnerControls: runnerControls},
 		httpsHostTrust:  &httpsHostTrustHandlers{deps: d, hosts: s.HTTPSHostTrustRepo, lookupIP: net.DefaultResolver.LookupNetIP},
 		platformSetting: &platformSettingsHandlers{deps: d, envPublicURL: func() string { return notifications.PublicURL }},
@@ -351,6 +353,13 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	api.runs.assistant = asst
 	api.runners.assistant = asst
 	api.schedule.assistant = asst
+	api.executorLogins.assistant = asst
+	g.POST("/api/me/executor-logins/:provider/start", api.executorLogins.start)
+	g.POST("/api/me/executor-logins/:provider/poll", api.executorLogins.poll)
+	g.POST("/api/me/executor-logins/:provider/complete", api.executorLogins.complete)
+	g.PATCH("/api/me/executor-logins/:provider/mode", api.executorLogins.setMode)
+	g.POST("/api/me/executor-logins/:provider/test", api.executorLogins.test)
+	g.DELETE("/api/me/executor-logins/:provider", api.executorLogins.remove)
 	api.notifications.service.GenerateReport = asst.generateSOPReport
 	if api.notifications.service.Interactions != nil {
 		api.notifications.service.Interactions.Generate = asst.generateBotReply
