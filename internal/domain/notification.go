@@ -64,6 +64,19 @@ type NotificationBot struct {
 	// scope automatically; a different value moves the state to conflict.
 	TenantExpected   string `json:"tenantExpected,omitempty"`
 	TenantExpectedBy int64  `json:"tenantExpectedBy,omitempty"`
+
+	BotUsername     string           `json:"botUsername,omitempty"`
+	DefaultLanguage string           `json:"defaultLanguage,omitempty"`
+	AllowedChatIDs  []string         `json:"allowedChatIds,omitempty"`
+	Webhook         *WebhookSettings `json:"webhook,omitempty"`
+}
+
+// WebhookSettings holds non-secret metadata and optional body template for generic webhooks.
+type WebhookSettings struct {
+	DisplayHost             string   `json:"displayHost,omitempty"`
+	SigningSecretConfigured bool     `json:"signingSecretConfigured,omitempty"`
+	HeaderNames             []string `json:"headerNames,omitempty"`
+	BodyTemplate            string   `json:"bodyTemplate,omitempty"`
 }
 
 // BotMentions lists who a WeCom group webhook message reminds. UserIDs are
@@ -102,7 +115,11 @@ const (
 	BotChannelDingTalk = "dingtalk"
 	// BotChannelWeComWebhook is a WeCom group webhook (消息推送): send-only,
 	// bound to one group, and able to remind members.
-	BotChannelWeComWebhook = "wecom_webhook"
+	BotChannelWeComWebhook   = "wecom_webhook"
+	BotChannelTelegram       = "telegram"
+	BotChannelSlackWebhook   = "slack_webhook"
+	BotChannelDiscordWebhook = "discord_webhook"
+	BotChannelWebhook        = "webhook"
 
 	BotWriteReadOnly = "readonly"
 	BotWriteAuto     = "auto"
@@ -124,14 +141,17 @@ func (b NotificationBot) ChannelKind() string {
 		return BotChannelDingTalk
 	case BotChannelWeComWebhook:
 		return BotChannelWeComWebhook
+	case BotChannelTelegram:
+		return BotChannelTelegram
+	case BotChannelSlackWebhook:
+		return BotChannelSlackWebhook
+	case BotChannelDiscordWebhook:
+		return BotChannelDiscordWebhook
+	case BotChannelWebhook:
+		return BotChannelWebhook
 	default:
 		return BotChannelWeCom
 	}
-}
-
-// IsWebhook reports a send-only WeCom group webhook configuration.
-func (b NotificationBot) IsWebhook() bool {
-	return b.ChannelKind() == BotChannelWeComWebhook
 }
 
 // IdentityScope namespaces platform identities (bindings, message

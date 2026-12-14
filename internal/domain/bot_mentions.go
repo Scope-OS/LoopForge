@@ -61,3 +61,17 @@ func NormalizeBotMentions(m BotMentions) (*BotMentions, error) {
 	}
 	return &out, nil
 }
+
+// NormalizeBotMentionsForChannel trims, de-duplicates, and validates mentions for kind.
+func NormalizeBotMentionsForChannel(kind string, m BotMentions) (*BotMentions, error) {
+	if !ChannelSpecFor(kind).SupportsMentions {
+		if !m.Empty() {
+			return nil, fmt.Errorf("channel %s does not support mentions", kind)
+		}
+		return nil, nil
+	}
+	if !ChannelSpecFor(kind).MentionUsesMobiles && len(m.Mobiles) > 0 {
+		return nil, fmt.Errorf("当前渠道不支持通过手机号提醒成员")
+	}
+	return NormalizeBotMentions(m)
+}
