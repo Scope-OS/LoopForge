@@ -88,7 +88,18 @@ func assistantPlatformSubscription(user domain.User, engine string) bool {
 }
 
 func assistantEngineOptions(user domain.User, sponsored bool) []assistantEngineOption {
-	engines := append([]string{assistantEngineCodeBuddy}, assistantCLIEngines()...)
+	engines := []string{
+		assistantEngineClaude,
+		runtime.AgentCLIAntigravity,
+		assistantEngineCodex,
+		runtime.AgentCLICursor,
+		assistantEngineCodeBuddy,
+		runtime.AgentCLIOpenCode,
+		runtime.AgentCLIKimi,
+		runtime.AgentCLIPi,
+		runtime.AgentCLIDeepSeek,
+		runtime.AgentCLIZCode,
+	}
 	out := make([]assistantEngineOption, 0, len(engines))
 	for _, engine := range engines {
 		key, _ := assistantEngineCredential(user, engine)

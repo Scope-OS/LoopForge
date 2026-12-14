@@ -405,7 +405,7 @@ describe("conversation hooks", () => {
     const { result } = renderHook(() => useChat());
     await waitFor(() => expect(result.current.ready).toBe(true));
     expect(result.current.executor).toBe("codebuddy");
-    expect(result.current.executors.map((item) => item.id)).toEqual(["codebuddy", "codex"]);
+    expect(result.current.executors.map((item) => item.id)).toEqual(["codex", "codebuddy"]);
     act(() => result.current.setExecutor("codex"));
     await waitFor(() => expect(result.current.models.map((m) => m.id)).toEqual(["gpt-5"]));
     expect(result.current.model).toBe("gpt-5");
