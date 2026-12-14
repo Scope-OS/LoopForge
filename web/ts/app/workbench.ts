@@ -1009,8 +1009,8 @@ function credentialGroupHTML(group: { id: string; name: string }, user: UserReco
       ${git ? '' : `<a class="credential-row-main credential-subscription" href="#/runners" aria-labelledby="credentialSubscriptionTitle credentialSubscriptionAction" aria-describedby="credentialSubscriptionHelp">
         ${credentialLogo({ icon: 'monitor' })}
         <span class="credential-row-who">
-          <b id="credentialSubscriptionTitle">${lfT('使用本机执行机器登录', 'Or sign in on a local Runner')}</b>
-          <small id="credentialSubscriptionHelp">${lfT('除了上方直接在浏览器登录订阅外，也可在个人执行机器上复用本机 CLI 登录', 'Besides signing in directly in your browser above, you can also reuse local CLI logins on a personal Runner')}</small>
+          <b id="credentialSubscriptionTitle">使用已有订阅</b>
+          <small id="credentialSubscriptionHelp">Claude Code、Codex 和 Antigravity 可用账号登录</small>
         </span>
         <span class="credential-row-end credential-row-action"><span id="credentialSubscriptionAction">${lfT('配置执行机器', 'Configure runners')}</span>${credentialGlyph('arrow-right', 14)}</span>
       </a>`}
