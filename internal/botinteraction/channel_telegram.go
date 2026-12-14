@@ -223,6 +223,13 @@ func (c *telegramConn) pollLoop(ctx context.Context, sink InboundSink) {
 			}
 		}
 		for _, upd := range rsp.Result {
+			if upd.CallbackQuery != nil {
+				if err := c.handleCallback(ctx, upd.CallbackQuery, sink); err != nil {
+					goto retrySleep
+				}
+				offset = upd.UpdateID + 1
+				continue
+			}
 			if upd.Message != nil {
 				if ev, ok := telegramMessageEvent(c.bot, upd.UpdateID, upd.Message); ok {
 					if _, err := sink(ctx, ev); err != nil {
@@ -361,6 +368,9 @@ func (t *telegramChannel) Push(ctx context.Context, bot domain.NotificationBot, 
 func (t *telegramChannel) sendMessage(ctx context.Context, bot domain.NotificationBot, token string, msg OutboundMessage) SendResult {
 	if strings.TrimSpace(msg.ChatID) == "" {
 		return SendResult{Outcome: Rejected, Code: "target_missing", SafeDetail: "Missing Telegram chat ID"}
+	}
+	if msg.Card != nil {
+		return t.sendCardMessage(ctx, bot, token, msg)
 	}
 	chunks := splitTelegramText(msg.Text, telegramTextLimit)
 	var lastMsgID string

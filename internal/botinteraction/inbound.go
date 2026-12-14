@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -304,24 +305,26 @@ func (s *Service) acceptDraftAction(bot domain.NotificationBot, item domain.BotI
 		}
 	}
 	if ev.Action == DraftActionSOP {
-		picked, err := s.Store.SetBotPendingDraftChoice(draft.ID, bot.ID, ev.SenderID, strings.TrimSpace(ev.Option), now)
+		choice := resolveDraftSelectChoice(s.draftCardByID(draft), DraftActionSOP, ev.Option)
+		picked, err := s.Store.SetBotPendingDraftChoice(draft.ID, bot.ID, ev.SenderID, choice, now)
 		if errors.Is(err, repo.ErrBotDraftNotPending) {
-			return InboundAck{Ignored: "sop_refused", Toast: "这个 LOOP 不可选", Card: s.draftCardByID(draft)}, nil
+			return InboundAck{Ignored: "sop_refused", Toast: bot.EffectiveLocale("").Text("这个 LOOP 不可选", "This LOOP is not selectable"), Card: s.draftCardByID(draft)}, nil
 		}
 		if err != nil {
 			return InboundAck{}, err
 		}
-		return InboundAck{Toast: "已选择 LOOP", Card: s.draftCardByID(picked)}, nil
+		return InboundAck{Toast: bot.EffectiveLocale("").Text("已选择 LOOP", "LOOP selected"), Card: s.draftCardByID(picked)}, nil
 	}
 	if ev.Action == DraftActionRepo {
-		picked, err := s.Store.SetBotPendingDraftRepository(draft.ID, bot.ID, ev.SenderID, strings.TrimSpace(ev.Option), now)
+		choice := resolveDraftSelectChoice(s.draftCardByID(draft), DraftActionRepo, ev.Option)
+		picked, err := s.Store.SetBotPendingDraftRepository(draft.ID, bot.ID, ev.SenderID, choice, now)
 		if errors.Is(err, repo.ErrBotDraftNotPending) {
-			return InboundAck{Ignored: "repo_refused", Toast: "这个仓库不可选", Card: s.draftCardByID(draft)}, nil
+			return InboundAck{Ignored: "repo_refused", Toast: bot.EffectiveLocale("").Text("这个仓库不可选", "This repository is not selectable"), Card: s.draftCardByID(draft)}, nil
 		}
 		if err != nil {
 			return InboundAck{}, err
 		}
-		return InboundAck{Toast: "已选择仓库", Card: s.draftCardByID(picked)}, nil
+		return InboundAck{Toast: bot.EffectiveLocale("").Text("已选择仓库", "Repository selected"), Card: s.draftCardByID(picked)}, nil
 	}
 	// Answer where the request was made: its conversation, threaded under
 	// the card (or the request when the card's message is unknown).
@@ -426,4 +429,21 @@ func allowedChatGate(bot domain.NotificationBot, ev InboundEvent) bool {
 		}
 	}
 	return false
+}
+
+func resolveDraftSelectChoice(card *PushCard, key, option string) string {
+	trimmed := strings.TrimSpace(option)
+	if !strings.HasPrefix(trimmed, "#") || card == nil {
+		return trimmed
+	}
+	idx, err := strconv.Atoi(strings.TrimPrefix(trimmed, "#"))
+	if err != nil || idx < 0 {
+		return trimmed
+	}
+	for _, sel := range card.Selects {
+		if sel.Key == key && idx < len(sel.Options) {
+			return sel.Options[idx].Value
+		}
+	}
+	return trimmed
 }

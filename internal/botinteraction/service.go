@@ -328,7 +328,7 @@ func (s *Service) process(ctx context.Context, bot domain.NotificationBot, lease
 				}
 			}
 			var card *PushCard
-			if current.ChannelKind() == domain.BotChannelFeishu {
+			if current.SupportsCards() && current.ChannelKind() != domain.BotChannelWeCom {
 				if sending.Action == "" {
 					// A reply with write drafts becomes a confirmation card.
 					card = s.DraftCardFor(sending, s.publicURL())
