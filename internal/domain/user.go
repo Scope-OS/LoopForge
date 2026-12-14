@@ -24,7 +24,8 @@ type User struct {
 	ClaudeCodeModels []CLIModel `json:"claudeCodeModels,omitempty"`
 	// AgentCLICredentials holds the credentials of the agent CLIs
 	// (AgentCLIExecutorKinds) by kind.
-	AgentCLICredentials map[string]AgentCLICredential `json:"agentCliCredentials,omitempty"`
+	AgentCLICredentials map[string]AgentCLICredential    `json:"agentCliCredentials,omitempty"`
+	ExecutorLogins      map[string]ExecutorLoginSummary  `json:"executorLogins,omitempty"`
 	ID                  int64                         `json:"id"`
 	StaffID             int                           `json:"staffId"`
 	LoginName           string                        `json:"loginName"`
@@ -113,8 +114,69 @@ func NormalizeClaudeCodeCredential(value, mode string) (string, error) {
 	return secret, nil
 }
 
-// HasExecutorCredential reports whether the user has their own key for a CLI.
+const (
+	ExecutorLoginModeSubscription = "subscription"
+	ExecutorLoginModeAPIKey       = "api_key"
+
+	ExecutorAuthSourceOAuthDevice = "oauth_device"
+	ExecutorAuthSourceOAuthPKCE   = "oauth_pkce"
+	ExecutorAuthSourceSetupToken  = "setup_token"
+	ExecutorAuthSourceCLIOAuth    = "cli_oauth"
+)
+
+// IsExecutorSubscriptionProvider reports whether provider supports browser-based subscription login.
+func IsExecutorSubscriptionProvider(provider string) bool {
+	switch provider {
+	case "codex", "claude-code", "agy":
+		return true
+	default:
+		return false
+	}
+}
+
+// ExecutorLoginSummary is the non-secret public metadata of a user's connected subscription login.
+type ExecutorLoginSummary struct {
+	Connected    bool       `json:"connected"`
+	AccountLabel string     `json:"accountLabel,omitempty"`
+	AuthSource   string     `json:"authSource,omitempty"`
+	ActiveMode   string     `json:"activeMode,omitempty"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+}
+
+// ExecutorLoginRecord holds the unsealed canonical payload and CAS version for runtime execution.
+type ExecutorLoginRecord struct {
+	UserID       int64
+	Provider     string
+	AuthSource   string
+	AccountLabel string
+	ActiveMode   string
+	ExpiresAt    *time.Time
+	Version      int64
+	RawPayload   []byte
+}
+
+// HasSubscriptionLogin reports whether the user has a connected browser subscription for kind.
+func (u User) HasSubscriptionLogin(kind string) bool {
+	return IsExecutorSubscriptionProvider(kind) && u.ExecutorLogins[kind].Connected
+}
+
+// EffectiveExecutorAuthMode returns "subscription" when platform execution should
+// use the user's connected subscription login, or "api_key" otherwise.
+func (u User) EffectiveExecutorAuthMode(kind string) string {
+	if !u.HasSubscriptionLogin(kind) {
+		return ExecutorLoginModeAPIKey
+	}
+	if u.ExecutorLogins[kind].ActiveMode == ExecutorLoginModeAPIKey {
+		return ExecutorLoginModeAPIKey
+	}
+	return ExecutorLoginModeSubscription
+}
+
+// HasExecutorCredential reports whether the user has their own key or subscription for a CLI.
 func (u User) HasExecutorCredential(kind string) bool {
+	if u.HasSubscriptionLogin(kind) {
+		return true
+	}
 	var key string
 	switch kind {
 	case "codebuddy":
@@ -345,6 +407,13 @@ func PublicUser(u User) User {
 			public[kind] = cred
 		}
 		u.AgentCLICredentials = public
+	}
+	if len(u.ExecutorLogins) > 0 {
+		logins := make(map[string]ExecutorLoginSummary, len(u.ExecutorLogins))
+		for provider, summary := range u.ExecutorLogins {
+			logins[provider] = summary
+		}
+		u.ExecutorLogins = logins
 	}
 	return u
 }

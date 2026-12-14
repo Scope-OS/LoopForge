@@ -124,7 +124,9 @@ func (r *UsersRepo) userQuery(where string, args ...any) (domain.User, bool) {
 	if err := q.Scan(&row).Error; err != nil || row.ID == 0 {
 		return domain.User{}, false
 	}
-	return row.toDomain(), true
+	user := row.toDomain()
+	user.ExecutorLogins = r.executorLoginsForUser(user.ID)
+	return user, true
 }
 
 func (r *UsersRepo) Users() []domain.User {
@@ -132,9 +134,14 @@ func (r *UsersRepo) Users() []domain.User {
 	if err := r.DB.Raw(`SELECT ` + userSelectColumns + ` FROM users u LEFT JOIN user_configs c ON c.user_id=u.id ORDER BY u.login_name ASC`).Scan(&rows).Error; err != nil {
 		return []domain.User{}
 	}
+	byUser := r.executorLoginsByUser()
 	out := make([]domain.User, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, row.toDomain())
+		user := row.toDomain()
+		if logins := byUser[user.ID]; len(logins) > 0 {
+			user.ExecutorLogins = logins
+		}
+		out = append(out, user)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LoginName < out[j].LoginName })
 	return out
@@ -310,7 +317,7 @@ func (r *UsersRepo) UpdateUserCredentials(id int64, update UserCredentialUpdate)
 			}
 			return err
 		}
-		credentials := &UsersRepo{deps: &deps{DB: tx}}
+		credentials := &UsersRepo{deps: &deps{DB: tx}, keyring: r.credentialKeyring()}
 		var err error
 		user, err = credentials.updateUserCredentials(id, update)
 		return err
@@ -402,6 +409,37 @@ func (r *UsersRepo) updateUserCredentials(id int64, update UserCredentialUpdate)
 	if err := applyAgentCLICredentialUpdates(&user, update.AgentCLICredentials); err != nil {
 		return domain.User{}, err
 	}
+	// Keep subscription/API-key coexistence precedence aligned with the most recently updated method.
+	if update.CodexAPIKeyClear {
+		if err := r.syncExecutorLoginModeForAPIKey(id, "codex", domain.ExecutorLoginModeSubscription); err != nil {
+			return domain.User{}, err
+		}
+	} else if strings.TrimSpace(update.CodexAPIKey) != "" {
+		if err := r.syncExecutorLoginModeForAPIKey(id, "codex", domain.ExecutorLoginModeAPIKey); err != nil {
+			return domain.User{}, err
+		}
+	}
+	if update.ClaudeCodeAPIKeyClear {
+		if err := r.syncExecutorLoginModeForAPIKey(id, "claude-code", domain.ExecutorLoginModeSubscription); err != nil {
+			return domain.User{}, err
+		}
+	} else if strings.TrimSpace(update.ClaudeCodeAPIKey) != "" {
+		if err := r.syncExecutorLoginModeForAPIKey(id, "claude-code", domain.ExecutorLoginModeAPIKey); err != nil {
+			return domain.User{}, err
+		}
+	}
+	if agyUpdate, ok := update.AgentCLICredentials["agy"]; ok {
+		if agyUpdate.APIKeyClear {
+			if err := r.syncExecutorLoginModeForAPIKey(id, "agy", domain.ExecutorLoginModeSubscription); err != nil {
+				return domain.User{}, err
+			}
+		} else if strings.TrimSpace(agyUpdate.APIKey) != "" {
+			if err := r.syncExecutorLoginModeForAPIKey(id, "agy", domain.ExecutorLoginModeAPIKey); err != nil {
+				return domain.User{}, err
+			}
+		}
+	}
+	user.ExecutorLogins = r.executorLoginsForUser(id)
 	if update.AssistantDefaults != nil {
 		if !user.HasExecutorCredential(update.AssistantDefaults.Executor) {
 			return domain.User{}, ErrAssistantDefaultExecutorUnavailable
