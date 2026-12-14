@@ -7,11 +7,19 @@ export interface ExecutorInfo {
   detail: string;
 }
 
+export interface ExecutorLoginSummary {
+  connected?: boolean;
+  accountLabel?: string;
+  authSource?: string;
+  activeMode?: string;
+}
+
 export interface EngineUserLike {
   codeBuddyApiKeyConfigured?: boolean;
   codexApiKeyConfigured?: boolean;
   claudeCodeApiKeyConfigured?: boolean;
   agentCliCredentials?: Record<string, { apiKeyConfigured?: boolean } | undefined>;
+  executorLogins?: Record<string, ExecutorLoginSummary | undefined>;
 }
 
 export interface EngineModelLike {
@@ -37,12 +45,12 @@ export const defaultEngine = "codebuddy";
 
 // Main Bot can run on any configured agent CLI.
 export const EXECUTORS: ExecutorInfo[] = [
-  { id: "codebuddy", icon: "sparkles", label: "CodeBuddy", detail: "可使用平台启用的共享模型，或配置自己的 CodeBuddy API Key。" },
-  { id: "codex", icon: "terminal", label: "Codex", detail: "使用 Codex CLI 与个人 Codex API Key。" },
   { id: "claude-code", icon: "brain", label: "Claude Code", detail: "使用 Claude Code CLI 与个人 Claude Code API Key。" },
-  { id: "opencode", icon: "terminal", label: "OpenCode", detail: "使用 OpenCode 与个人 API Key。" },
-  { id: "cursor", icon: "terminal", label: "Cursor", detail: "使用 Cursor CLI 与个人 API Key。" },
   { id: "agy", icon: "sparkles", label: "Antigravity", detail: "使用 Antigravity 与个人 API Key。" },
+  { id: "codex", icon: "terminal", label: "Codex", detail: "使用 Codex CLI 与个人 Codex API Key。" },
+  { id: "cursor", icon: "terminal", label: "Cursor", detail: "使用 Cursor CLI 与个人 API Key。" },
+  { id: "codebuddy", icon: "sparkles", label: "CodeBuddy", detail: "可使用平台启用的共享模型，或配置自己的 CodeBuddy API Key。" },
+  { id: "opencode", icon: "terminal", label: "OpenCode", detail: "使用 OpenCode 与个人 API Key。" },
   { id: "kimi", icon: "sparkles", label: "Kimi Code", detail: "使用 Kimi Code 与个人 API Key。" },
   { id: "pi", icon: "terminal", label: "Pi", detail: "使用 Pi 与个人 API Key。" },
   { id: "dsh", icon: "terminal", label: "DeepSeek Harness", detail: "使用 DeepSeek Harness 与个人 API Key。" },
@@ -62,6 +70,7 @@ export function personalEngineConfigured(
   user?: EngineUserLike | null,
   engine = "",
 ): boolean {
+  if (user?.executorLogins?.[engine]?.connected) return true;
   switch (engine) {
     case "codebuddy": return Boolean(user?.codeBuddyApiKeyConfigured);
     case "codex": return Boolean(user?.codexApiKeyConfigured);
@@ -105,10 +114,15 @@ export const engineModels = <T extends EngineModelLike>(
 ): T[] =>
   (models || []).filter((m) => modelEngine(m) === engine && concreteModel(m, engine));
 
+const SUBSCRIPTION_ENGINES = new Set(["codex", "claude-code", "agy"]);
+
 // Mirrors assistantEngineMissingKey in internal/httpapi/assistant_engines.go;
 // credentialHint turns it into a "去配置" button.
 export function engineMissingKeyMessage(engine: EngineCatalogInfo): string {
   if (engine.id === defaultEngine) return uiText("请先在个人配置中配置自己的 CodeBuddy API Key", "Configure your CodeBuddy API Key in Personal settings first");
+  if (SUBSCRIPTION_ENGINES.has(engine.id)) {
+    return uiText(`请先在个人配置中登录 ${engine.name} 订阅账号或配置 API Key 后再使用 ${engine.name} 模型`, `Sign in to ${engine.name} or configure an API Key in Personal settings before using ${engine.name} models`);
+  }
   return uiText(`请先在个人配置中配置 ${engine.name} API Key 后再使用 ${engine.name} 模型`, `Configure your ${engine.name} API Key in Personal settings before using ${engine.name} models`);
 }
 

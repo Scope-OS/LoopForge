@@ -190,6 +190,12 @@ func bindCommand(ctx context.Context, sandbox Sandbox, workspace string, command
 		bound.environment["AGENTFLOW_HOOK_OUTPUT"] = command.HookOutput
 	}
 	bindTelemetryEnvironment(bound.environment, command.Telemetry, command.Provider)
+	if len(bound.platformLoginEnv) > 0 {
+		for key, value := range bound.platformLoginEnv {
+			bound.environment[key] = value
+		}
+		bound = bindRunnerLoginLease(bound)
+	}
 	return bound, nil
 }
 

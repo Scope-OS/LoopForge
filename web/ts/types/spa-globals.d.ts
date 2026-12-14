@@ -721,6 +721,14 @@ interface RepositoryRecord {
   [key: string]: unknown;
 }
 
+interface ExecutorLoginSummary {
+  connected?: boolean;
+  accountLabel?: string;
+  authSource?: string;
+  activeMode?: 'subscription' | 'api_key' | string;
+  expiresAt?: string;
+}
+
 interface UserRecord {
   id: number | string;
   loginName?: string;
@@ -739,6 +747,7 @@ interface UserRecord {
   codeBuddyInternetEnvironment?: string;
   codeBuddyBaseUrl?: string;
   agentCliCredentials?: Record<string, { apiKeyConfigured?: boolean; baseUrl?: string; protocol?: string; models?: CredentialCatalogModel[]; modelsCustomized?: boolean }>;
+  executorLogins?: Record<string, ExecutorLoginSummary>;
   [key: string]: unknown;
 }
 
@@ -2251,6 +2260,16 @@ interface Window {
   currentProject?: () => ProjectRecord | null | undefined;
   openRunEvalTarget?: (target: string, id: string) => void;
   evoLoad?: (pid: string) => Promise<unknown>;
+  ExecutorSubscriptionUI?: {
+    providerForCredentialKey: (key: string) => string;
+    isConnected: (user: UserRecord | null | undefined, key: string) => boolean;
+    summary: (user: UserRecord | null | undefined, key: string) => ExecutorLoginSummary | null;
+    defaultTab: (user: UserRecord | null | undefined, key: string, hasApiKey: boolean, isWizard: boolean) => 'subscription' | 'api_key';
+    renderAuthTabs: (key: string, activeTab: 'subscription' | 'api_key') => string;
+    renderPane: (key: string, user: UserRecord, opts?: { hasApiKey?: boolean; compact?: boolean }) => string;
+    bindContainer: (container: ParentNode | null, opts: { onUserUpdated?: (user: UserRecord) => void; onSwitchTab?: (key: string, tab: 'subscription' | 'api_key') => void }) => void;
+    cancelPolls: (key?: string) => void;
+  };
   __avatarErrBound?: boolean;
 }
 
@@ -2285,6 +2304,7 @@ interface CredentialUIState {
   catalog?: AssistantModelCatalog | null;
   gitHttpOtherHosts?: boolean;
   savingDefaults?: boolean;
+  subTabs?: Record<string, 'subscription' | 'api_key'>;
 }
 
 interface CodeBuddyEnvironmentOption {

@@ -65,7 +65,11 @@ func (e *Engine) acquireConversationEnvironment(ctx context.Context, run domain.
 	if err != nil {
 		return nil, err
 	}
-	requirements, err := workspaceConversationRequirements(e.repo, run.WorkflowSnapshot, false)
+	codexLoginRelay := false
+	if user, ok := e.repo.User(run.ExecutionContext.ResponsibleUserID); ok && user.EffectiveExecutorAuthMode("codex") == domain.ExecutorLoginModeSubscription {
+		codexLoginRelay = true
+	}
+	requirements, err := workspaceConversationRequirements(e.repo, run.WorkflowSnapshot, codexLoginRelay)
 	if err != nil {
 		return nil, err
 	}

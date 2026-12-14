@@ -53,6 +53,9 @@ func resolveFeatureModel(user domain.User, requested string) (string, error) {
 		if preferred := personalDefaultModel(user); preferred != "" {
 			return preferred, nil
 		}
+		if key, _ := assistantEngineCredential(user, assistantEngineCodeBuddy); key != "" {
+			return featureDefaultModel(user, assistantEngineCodeBuddy), nil
+		}
 		for _, option := range assistantEngineOptions(user, false) {
 			if option.Configured {
 				return featureDefaultModel(user, option.ID), nil

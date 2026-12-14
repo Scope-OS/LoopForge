@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"agentflow/internal/domain"
 	"agentflow/internal/repo"
@@ -239,6 +240,26 @@ func reclaimOrphanedWorkload(ctx context.Context, sandbox runtime.Sandbox) (stri
 		return "无法确认沙箱内是否有上一执行实例遗留的进程，已停止沙箱容器后再继续", nil
 	}
 	return "", nil
+}
+
+func (e *Engine) platformLoginStore() runtime.PlatformLoginStore {
+	return enginePlatformLoginStore{store: e.repo}
+}
+
+type enginePlatformLoginStore struct {
+	store *repo.Store
+}
+
+func (s enginePlatformLoginStore) LoadExecutorLogin(ctx context.Context, userID int64, provider string) (domain.ExecutorLoginRecord, error) {
+	return s.store.ExecutorLoginSecret(ctx, userID, provider)
+}
+
+func (s enginePlatformLoginStore) CASExecutorLogin(ctx context.Context, userID int64, provider string, version int64, raw []byte, expiry *time.Time) (domain.ExecutorLoginRecord, error) {
+	rec, err := s.store.CompareAndSwapExecutorLogin(ctx, userID, provider, version, raw, expiry)
+	if errors.Is(err, repo.ErrExecutorLoginVersionConflict) {
+		return domain.ExecutorLoginRecord{}, runtime.ErrLoginVersionConflict
+	}
+	return rec, err
 }
 
 func (e *Engine) resolveRunCredentials(run domain.Run) runtime.RunCredentials {

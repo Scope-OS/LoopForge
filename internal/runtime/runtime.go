@@ -166,6 +166,7 @@ type CommandSpec struct {
 	runnerLogin           *runnerLoginLease
 	runnerLoginPrompt     string
 	runnerLoginInitialize bool
+	platformLoginEnv      map[string]string
 }
 
 // WithPrivateHomeDir keeps CodeBuddy/Claude isolated from the operator HOME

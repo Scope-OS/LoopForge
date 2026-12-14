@@ -130,7 +130,7 @@ func (h *assistantHandlers) startGeneration(c *gin.Context) {
 		_, modelID := assistantModelEngine(req.Model)
 		catalog = h.turnCatalog(c.Request.Context(), user, modelID)
 	}
-	if !runnerLogin {
+	if !runnerLogin && !assistantPlatformSubscription(user, catalogEngine) {
 		selected, err := assistantTurnCatalogModel(req.Model, catalog, user, req.RequireExactModel)
 		if err != nil {
 			c.JSON(400, gin.H{"error": err.Error()})
@@ -637,7 +637,7 @@ func (h *assistantHandlers) steerGeneration(c *gin.Context) {
 	if engine, _ := assistantModelEngine(model); engine == assistantEngineCodeBuddy {
 		catalog = h.turnCatalog(c.Request.Context(), user, model)
 	}
-	if !runnerLogin {
+	if !runnerLogin && !assistantPlatformSubscription(user, cliEngine) {
 		selected, err := assistantTurnCatalogModel(model, catalog, user, body.RequireExactModel)
 		if err != nil {
 			c.JSON(400, gin.H{"error": err.Error()})

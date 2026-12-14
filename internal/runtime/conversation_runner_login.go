@@ -211,19 +211,205 @@ func prepareRunnerLogin(home AgentCLIHome, login conversationLoginSpec, enabled 
 		return cleanup, nil, fmt.Errorf("无法准备 %s 的本机登录态", login.label)
 	}
 	if login.binding == BindAgentCLI {
-		// The official CLI selects file storage in remote sessions. This also
-		// prevents a sandbox from trying to open the host's OS credential store.
-		env := map[string]string{"SSH_CONNECTION": "127.0.0.1 0 127.0.0.1 0"}
-		for _, key := range agentCLIHostEnv {
-			env[key] = ""
-		}
-		// A prior API-key turn may have selected the direct Gemini API.
-		if err := target.WriteFile("settings.json", []byte("{}"), 0600); err != nil {
-			return cleanup, nil, fmt.Errorf("无法准备 Antigravity 的账号登录配置")
-		}
-		return cleanup, env, nil
+		env, envErr := antigravityFileStorageEnv(target)
+		return cleanup, env, envErr
 	}
 	return cleanup, nil, nil
+}
+
+func antigravityFileStorageEnv(target *os.Root) (map[string]string, error) {
+	// The official CLI selects file storage in remote sessions. This also
+	// prevents a sandbox from trying to open the host's OS credential store.
+	env := map[string]string{"SSH_CONNECTION": "127.0.0.1 0 127.0.0.1 0"}
+	for _, key := range agentCLIHostEnv {
+		env[key] = ""
+	}
+	// A prior API-key turn may have selected the direct Gemini API.
+	if err := target.WriteFile("settings.json", []byte("{}"), 0600); err != nil {
+		return nil, fmt.Errorf("无法准备 Antigravity 的账号登录配置")
+	}
+	return env, nil
+}
+
+// PreparePlatformConversationLogin stages a DB-backed user subscription login
+// for platform-hosted AI Workbench conversations without exposing refresh tokens.
+func PreparePlatformConversationLogin(ctx context.Context, root, provider string, store PlatformLoginStore, userID int64, docker bool) (func() error, map[string]string, error) {
+	return preparePlatformConversationLoginWithManager(ctx, nativeRunnerLogins, root, provider, store, userID, docker)
+}
+
+func preparePlatformConversationLoginWithManager(ctx context.Context, manager *runnerLoginManager, root, provider string, store PlatformLoginStore, userID int64, docker bool) (func() error, map[string]string, error) {
+	login, supported := runnerLoginSpec(provider)
+	if !supported {
+		return nil, nil, fmt.Errorf("该 CLI 不支持订阅登录")
+	}
+	return preparePlatformLoginHome(ctx, manager, AgentCLIHome{Base: root, Rel: "home"}, login, store, userID, docker)
+}
+
+// PreparePlatformSandboxLogin stages a DB-backed user subscription login in a
+// LOOP node's isolated private home and removes it after execution.
+func PreparePlatformSandboxLogin(ctx context.Context, sandbox Sandbox, provider, runID, nodeID string, store PlatformLoginStore, userID int64) (map[string]string, func() error, error) {
+	login, supported := runnerLoginSpec(provider)
+	if !supported {
+		return nil, nil, nil
+	}
+	scope := sha256.Sum256([]byte(runID + "\x00" + nodeID))
+	home := WorkspaceAgentCLIHome(sandbox.Workspace(), fmt.Sprintf("%s-login-%x", provider, scope[:12]))
+	cleanup, env, err := preparePlatformLoginHome(ctx, nativeRunnerLogins, home, login, store, userID, sandboxDriver(sandbox) == "docker")
+	if err != nil {
+		if cleanup != nil {
+			err = errors.Join(err, cleanup())
+		}
+		return nil, nil, err
+	}
+	if env == nil {
+		env = map[string]string{}
+	}
+	homePath := home.Path()
+	if sandboxDriver(sandbox) == "docker" {
+		homePath = filepath.ToSlash(filepath.Join("/workspace", home.Rel))
+	}
+	env["HOME"] = homePath
+	if login.configEnv != "" {
+		env[login.configEnv] = filepath.ToSlash(filepath.Join(homePath, login.dir))
+	}
+	return env, cleanup, nil
+}
+
+// PreparePlatformAgentCLILogin stages a DB-backed subscription login for agent CLIs (agy)
+// inside their existing isolated HOME.
+func PreparePlatformAgentCLILogin(ctx context.Context, sandbox Sandbox, command CommandSpec, store PlatformLoginStore, userID int64) (map[string]string, func() error, error) {
+	login, supported := runnerLoginSpec(command.Provider)
+	if !supported || !IsAgentCLI(command.Provider) {
+		return nil, nil, fmt.Errorf("该 CLI 不支持订阅登录")
+	}
+	home := WorkspaceAgentCLIHome(sandbox.Workspace(), PrivateHomeName(command))
+	cleanup, env, err := preparePlatformLoginHome(ctx, nativeRunnerLogins, home, login, store, userID, sandboxDriver(sandbox) == "docker")
+	if err != nil {
+		if cleanup != nil {
+			err = errors.Join(err, cleanup())
+		}
+		return nil, nil, err
+	}
+	_, homeEnv := privateHomePaths(sandbox, sandbox.Workspace(), command)
+	env["HOME"] = homeEnv
+	tmp, err := EnsureControlDirectory(sandbox.Workspace(), "tmp", PrivateHomeName(command))
+	if err != nil {
+		if cleanup != nil {
+			err = errors.Join(err, cleanup())
+		}
+		return nil, nil, err
+	}
+	env["TMPDIR"] = tmp
+	if sandboxDriver(sandbox) == "docker" {
+		env["TMPDIR"] = filepath.ToSlash(filepath.Join("/workspace", ".agentflow", "tmp", PrivateHomeName(command)))
+	}
+	return env, cleanup, nil
+}
+
+func preparePlatformLoginHome(ctx context.Context, manager *runnerLoginManager, home AgentCLIHome, login conversationLoginSpec, store PlatformLoginStore, userID int64, docker bool) (func() error, map[string]string, error) {
+	if store == nil || userID <= 0 {
+		return nil, nil, errors.New("missing platform login store")
+	}
+	provider := "codex"
+	switch login.binding {
+	case BindClaudeCode:
+		provider = "claude-code"
+	case BindAgentCLI:
+		provider = AgentCLIAntigravity
+	}
+	rec, err := store.LoadExecutorLogin(ctx, userID, provider)
+	if err != nil {
+		return nil, nil, err
+	}
+	home.Rel = filepath.Join(home.Rel, login.dir)
+	target, err := openAgentCLIHome(home)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer target.Close()
+	remove := func(dir *os.Root) error {
+		if err := dir.Remove(login.file); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	if err := remove(target); err != nil {
+		return nil, nil, err
+	}
+	if provider == "claude-code" && rec.AuthSource == "setup_token" {
+		token := strings.TrimSpace(string(rec.RawPayload))
+		if token == "" {
+			return nil, nil, errors.New("Claude setup-token 为空，请在个人配置重新连接")
+		}
+		return func() error {
+			dir, openErr := openAgentCLIHome(home)
+			if openErr != nil {
+				return openErr
+			}
+			defer dir.Close()
+			return remove(dir)
+		}, map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": token}, nil
+	}
+	if provider == "codex" || provider == "claude-code" {
+		dbStore := NewDBLoginStore(store, userID, provider)
+		leaseCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
+		defer cancel()
+		lease, leaseErr := newStoreLoginLease(leaseCtx, manager, dbStore, docker)
+		if leaseErr != nil {
+			return nil, nil, fmt.Errorf("%s 订阅登录暂时无法续期：%w", login.label, leaseErr)
+		}
+		credential, credErr := lease.credential()
+		if credErr == nil {
+			credErr = target.WriteFile(login.file, credential, 0600)
+		}
+		if credErr != nil {
+			lease.close()
+			return nil, nil, credErr
+		}
+		return func() error {
+			lease.close()
+			dir, openErr := openAgentCLIHome(home)
+			if openErr != nil {
+				return openErr
+			}
+			defer dir.Close()
+			return remove(dir)
+		}, lease.environment(), nil
+	}
+
+	// Antigravity: stage private copy and write back verified access-token refreshes via CAS.
+	original := append([]byte(nil), rec.RawPayload...)
+	if _, err := parseAntigravityLogin(original); err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() error {
+		dir, openErr := openAgentCLIHome(home)
+		if openErr != nil {
+			return openErr
+		}
+		defer dir.Close()
+		if refreshed, readErr := readRootLoginFile(dir, login.file); readErr == nil && !bytes.Equal(original, refreshed) {
+			if sameAntigravityLogin(original, refreshed) {
+				if canonical, canonErr := canonicalAntigravityRefresh(original, refreshed); canonErr == nil && canonical != nil {
+					_, casErr := store.CASExecutorLogin(context.Background(), userID, provider, rec.Version, canonical, nil)
+					if casErr != nil && !errors.Is(casErr, ErrLoginVersionConflict) {
+						log.Printf("platform login: persist refreshed %s login: %v", login.label, casErr)
+					}
+				} else if canonErr != nil {
+					log.Printf("platform login: keep refreshed %s login: %v", login.label, canonErr)
+				}
+			}
+		}
+		return remove(dir)
+	}
+	if err := target.WriteFile(login.file, original, 0600); err != nil {
+		return cleanup, nil, fmt.Errorf("无法准备 %s 的订阅登录态", login.label)
+	}
+	env, envErr := antigravityFileStorageEnv(target)
+	if envErr != nil {
+		return cleanup, nil, envErr
+	}
+	return cleanup, env, nil
 }
 
 func readRunnerLoginFile(dir, name string) ([]byte, error) {

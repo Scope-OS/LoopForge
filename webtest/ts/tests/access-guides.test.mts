@@ -177,6 +177,8 @@ test('token management renders CLI-agnostic MCP prompt, standing setup card, and
     renderPersonalSettings();openCredentialWizard('codexApiKey');
   `);
   await settle(3);
+  app.document.querySelector<HTMLButtonElement>('#credentialWizard [data-sub-tab="api_key"]')?.click();
+  await settle(2);
   app.router.put('/api/users/1/credentials', { id: 1, codexApiKeyConfigured: true });
   const wizardSecret = app.document.querySelector<HTMLInputElement>('#credentialWizard input[name="secret"]')!;
   wizardSecret.value = 'sk-valid';

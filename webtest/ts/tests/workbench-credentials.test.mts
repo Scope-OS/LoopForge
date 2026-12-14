@@ -178,6 +178,9 @@ test('English executor setup localizes each provider form and key guide', async 
     const dialog = app.document.querySelector('#credentialWizard [role="dialog"]')!;
     assert.equal(dialog.getAttribute('aria-label'), `Add ${name}`);
     assert.equal(dialog.querySelector('h3')?.textContent, `Add ${name}`);
+    assert.doesNotMatch([dialog.textContent || '', ...Array.from(dialog.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[placeholder]'), el => el.placeholder)].join('\n'), /\p{Script=Han}/u, name);
+    dialog.querySelector<HTMLButtonElement>('[data-sub-tab="api_key"]')?.click();
+    app.evaluate(translate);
     assert.equal(dialog.querySelector('[data-wizard-next]')?.textContent, 'Save executor');
     assert.equal(dialog.querySelector('summary')?.textContent, 'How to get an API Key');
     const copy = [dialog.textContent || '', ...Array.from(dialog.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[placeholder]'), el => el.placeholder)];
@@ -192,6 +195,7 @@ test('Antigravity shows the Base URL guidance for the selected protocol in setup
   const app = await loadApp();
   t.after(app.close);
   app.evaluate("state.currentUser={id:1,isGuest:false};state.data.users[0]=state.currentUser;renderPersonalSettings();openCredentialWizard('agentCli.agy')");
+  app.document.querySelector<HTMLButtonElement>('#credentialWizard [data-sub-tab="api_key"]')?.click();
   const gemini = 'https://generativelanguage.googleapis.com';
   const gateway = 'https://gateway.example.com/v1';
   const enter = (field: HTMLInputElement | HTMLSelectElement, value: string) => {
@@ -230,6 +234,7 @@ test('Claude Code credentials show and save the chosen auth method on setup and 
   const app = await loadApp();
   t.after(app.close);
   app.evaluate("state.currentUser={...state.data.users[0],id:1,isGuest:false};state.data.users[0]=state.currentUser;renderPersonalSettings();openCredentialWizard('claudeCodeApiKey')");
+  app.document.querySelector<HTMLButtonElement>('#credentialWizard [data-sub-tab="api_key"]')?.click();
   const url = 'https://gateway.example/anthropic';
   const credentials = '/api/users/1/credentials';
   app.router.put(credentials, ({ body }) => ({
@@ -297,11 +302,13 @@ test('credential wizard focuses the first field on its own but never pulls focus
   const afterFocusTimers = () => new Promise((resolve) => setTimeout(resolve, 300));
   wizard.querySelector<HTMLElement>('[data-wizard-kind="codexApiKey"]')?.click();
   wizard.querySelector<HTMLElement>('[data-wizard-next]')?.click();
+  wizard.querySelector<HTMLElement>('[data-sub-tab="api_key"]')?.click();
   await afterFocusTimers();
   assert.equal(app.document.activeElement, pane().querySelector('input[name="secret"]'));
 
   wizard.querySelector<HTMLElement>('[data-wizard-back]')?.click();
   wizard.querySelector<HTMLElement>('[data-wizard-next]')?.click();
+  wizard.querySelector<HTMLElement>('[data-sub-tab="api_key"]')?.click();
   const baseURL = pane().querySelector<HTMLInputElement>('input[name="extra"]')!;
   baseURL.focus();
   await afterFocusTimers();
