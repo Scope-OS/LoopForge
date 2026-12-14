@@ -43,7 +43,7 @@ func (s *Service) Push(ctx context.Context, bot domain.NotificationBot, msg Outb
 // carrying the same key (Feishu uuid, one hour), so an unknown outcome may
 // be retried with that key inside the window.
 func PushIdempotent(bot domain.NotificationBot) bool {
-	return bot.ChannelKind() == domain.BotChannelFeishu
+	return bot.PushIdempotent()
 }
 
 // Push creates a message (private to an open_id, or to a group chat_id) with
