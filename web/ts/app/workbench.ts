@@ -662,7 +662,8 @@ const CREDENTIAL_PAT_WARNING = '请填写 GitHub <b>个人访问令牌（PAT）<
 function credentialKind(key: string): CredentialKindSpec | null { return CREDENTIAL_KINDS.find((kind) => kind.key === key) || null; }
 // Kinds with a dialog manage several entries there instead of the inline editor.
 function credentialDialog(key: string): (() => void) | null { return credentialKind(key)?.dialog || null; }
-function credentialConfigured(kind: CredentialKindSpec, user: UserRecord): boolean { if (kind.key === 'gitToken') return !!user.gitHubCredentialConfigured; return !!credentialValue(user, kind.agentCli ? kind.key + '.apiKeyConfigured' : kind.key + 'Configured'); }
+function credentialHasAPIKey(kind: CredentialKindSpec, user: UserRecord): boolean { if (kind.key === 'gitToken') return !!user.gitHubCredentialConfigured; return !!credentialValue(user, kind.agentCli ? kind.key + '.apiKeyConfigured' : kind.key + 'Configured'); }
+function credentialConfigured(kind: CredentialKindSpec, user: UserRecord): boolean { return credentialHasAPIKey(kind, user) || Boolean(window.ExecutorSubscriptionUI?.isConnected(user, kind.key)); }
 function credentialUser(): UserRecord { return (state.currentUser?.id ? userById(state.currentUser.id) : null) || ({} as UserRecord); }
 function credentialUI(): CredentialUIState {
   const userId = state.currentUser?.id;
@@ -837,6 +838,14 @@ function credentialSubline(kind: CredentialKindSpec, user: UserRecord): string {
     if (!result.valid) return source + dot + `<span class="is-err">${lfT(`缺少权限 ${escapeHTML((result.missing || []).join('、'))}`, `Missing scopes: ${escapeHTML((result.missing || []).join(', '))}`)}</span>`;
     return source + dot + '<span class="is-ok">令牌有效</span>' + (result.scopes?.length ? dot + `<span class="credential-mono">${escapeHTML(result.scopes.join(' · '))}</span>` : '');
   }
+  if (window.ExecutorSubscriptionUI?.isConnected(user, kind.key)) {
+    const sub = window.ExecutorSubscriptionUI.summary(user, kind.key);
+    const hasKey = credentialHasAPIKey(kind, user);
+    if (!hasKey || sub?.activeMode !== 'api_key') {
+      const label = sub?.accountLabel ? ` · ${escapeHTML(sub.accountLabel)}` : '';
+      return `<span>${lfT('订阅登录', 'Subscription')}${label}</span>`;
+    }
+  }
   if (kind.key === 'codeBuddyApiKey') {
     const raw = String(user.codeBuddyInternetEnvironment || '').trim(), env = codeBuddyEnvironment(raw), baseUrl = user.codeBuddyBaseUrl;
     if (env?.enterprise) return `<span>${escapeHTML(env.label)}</span>${dot}${baseUrl ? `<span title="${escapeHTML(baseUrl)}">${escapeHTML(baseUrl)}</span>` : `<span class="is-err">${lfT('缺少企业服务地址', 'Missing enterprise service URL')}</span>`}`;
@@ -911,18 +920,27 @@ function credentialEditorHTML(kind: CredentialKindSpec, user: UserRecord): strin
   const protocolField = kind.protocol ? credentialProtocolHTML(kind, protocolValue) : '';
   const authMode = credentialAuthMode(kind, user);
   const legacy = !!(kind.extra?.options && codeBuddyEnvironmentLegacy(user[kind.extra.name]));
-  return `<div class="credential-editor-form${kind.models ? ' has-catalog' : ''}"${kind.extra ? ` data-original="${escapeHTML(extraValue)}"` : ''}${kind.protocol ? ` data-original-protocol="${escapeHTML(protocolValue)}"` : ''}${authMode ? ` data-original-auth-mode="${authMode}"` : ''}${legacy ? ' data-legacy="true"' : ''}>
+  const subUI = window.ExecutorSubscriptionUI;
+  const subProvider = subUI?.providerForCredentialKey(kind.key) || '';
+  const hasApiKey = credentialHasAPIKey(kind, user);
+  const activeTab = subProvider
+    ? (credentialUI().subTabs?.[kind.key] || subUI!.defaultTab(user, kind.key, hasApiKey, false))
+    : 'api_key';
+  const authTabs = subProvider ? subUI!.renderAuthTabs(kind.key, activeTab) : '';
+  const subPane = subProvider ? `<div data-sub-panel="${escapeHTML(kind.key)}"${activeTab === 'subscription' ? '' : ' hidden'}>${subUI!.renderPane(kind.key, user, { hasApiKey })}</div>` : '';
+  const apiForm = `<div class="credential-editor-form${kind.models ? ' has-catalog' : ''}"${activeTab === 'api_key' ? '' : ' hidden'}${kind.extra ? ` data-original="${escapeHTML(extraValue)}"` : ''}${kind.protocol ? ` data-original-protocol="${escapeHTML(protocolValue)}"` : ''}${authMode ? ` data-original-auth-mode="${authMode}"` : ''}${legacy ? ' data-legacy="true"' : ''}>
     ${authMode ? credentialAuthModeHTML(authMode) : ''}
-    ${credentialFieldHTML({ label: kind.secretLabel || kind.short, note: '已配置 · 留空则不改', name: 'secret', placeholder: '输入新值以替换', hint: kind.hint || '' })}
+    ${credentialFieldHTML({ label: kind.secretLabel || kind.short, note: hasApiKey ? lfT('已配置 · 留空则不改', 'Configured · leave blank to keep') : lfT('可选添加备用 API Key', 'Optional backup API key'), name: 'secret', placeholder: hasApiKey ? lfT('输入新值以替换', 'Enter new value to replace') : (kind.placeholder || ''), hint: kind.hint || '' })}
     ${extraField}
     ${kind.baseURL ? credentialBaseURLFieldHTML(credentialValue(user, kind.baseURL), extraValue) : ''}
     ${protocolField}
     ${kind.models ? credentialCatalogHTML(kind, user) : ''}
     <div class="credential-swap">
-      <div class="credential-editor-foot" data-credential-pane="foot"><button type="button" class="credential-btn ghost danger credential-ink" data-credential-act="delete">${credentialGlyph('trash', 14)}<span>删除</span></button><div><button type="button" class="credential-btn ghost credential-ink" data-credential-act="cancel">取消</button><button type="button" class="credential-btn primary credential-ink" data-credential-act="save"${legacy ? '' : ' disabled'}>保存</button></div></div>
+      <div class="credential-editor-foot" data-credential-pane="foot">${hasApiKey ? `<button type="button" class="credential-btn ghost danger credential-ink" data-credential-act="delete">${credentialGlyph('trash', 14)}<span>删除</span></button>` : '<span></span>'}<div><button type="button" class="credential-btn ghost credential-ink" data-credential-act="cancel">取消</button><button type="button" class="credential-btn primary credential-ink" data-credential-act="save"${legacy ? '' : ' disabled'}>保存</button></div></div>
       <div class="credential-confirm is-off" data-credential-pane="confirm" role="alert" inert><div>删除 <b>${escapeHTML(kind.short)}</b>？${escapeHTML(kind.impact)}</div><button type="button" class="credential-btn ghost credential-ink" data-credential-act="undelete">取消</button><button type="button" class="credential-btn danger-solid credential-ink" data-credential-act="confirm-delete">删除</button></div>
     </div>
   </div>`;
+  return subProvider ? `${authTabs}${subPane}${apiForm}` : apiForm;
 }
 function credentialRuntimeStatus(kind: CredentialKindSpec): string {
   const engine = kind.models?.engine;
@@ -990,10 +1008,10 @@ function credentialGroupHTML(group: { id: string; name: string }, user: UserReco
       ${git ? '' : `<a class="credential-row-main credential-subscription" href="#/runners" aria-labelledby="credentialSubscriptionTitle credentialSubscriptionAction" aria-describedby="credentialSubscriptionHelp">
         ${credentialLogo({ icon: 'monitor' })}
         <span class="credential-row-who">
-          <b id="credentialSubscriptionTitle">使用已有订阅</b>
-          <small id="credentialSubscriptionHelp">Claude Code、Codex 和 Antigravity 可用账号登录</small>
+          <b id="credentialSubscriptionTitle">${lfT('使用本机执行机器登录', 'Or sign in on a local Runner')}</b>
+          <small id="credentialSubscriptionHelp">${lfT('除了上方直接在浏览器登录订阅外，也可在个人执行机器上复用本机 CLI 登录', 'Besides signing in directly in your browser above, you can also reuse local CLI logins on a personal Runner')}</small>
         </span>
-        <span class="credential-row-end credential-row-action"><span id="credentialSubscriptionAction">配置执行机器</span>${credentialGlyph('arrow-right', 14)}</span>
+        <span class="credential-row-end credential-row-action"><span id="credentialSubscriptionAction">${lfT('配置执行机器', 'Configure runners')}</span>${credentialGlyph('arrow-right', 14)}</span>
       </a>`}
     </div>
   </section>`;
@@ -1571,6 +1589,7 @@ function bindCredentialPanel(panel: HTMLElement): void {
   };
   panel.oninput = (event) => {
     const target = event.target as HTMLInputElement | HTMLSelectElement | null; if (!target) return;
+    if (target.closest('[data-executor-sub]')) return;
     const form = target.closest?.<HTMLElement>('.credential-editor-form'); if (!form) return;
     const editionChanged = target.name === 'extra' && target.tagName === 'SELECT';
     if (editionChanged) refreshCredentialEnvironmentLinks(form, target.value, { clearAddressOnEndpointTypeChange: true });
@@ -1598,6 +1617,24 @@ function bindCredentialPanel(panel: HTMLElement): void {
     }
     updateCredentialEditorDirty(form);
   };
+  window.ExecutorSubscriptionUI?.bindContainer(panel, {
+    onUserUpdated: (saved) => {
+      storeCredentialUser(saved);
+      if (state.currentUser && Number(state.currentUser.id) === Number(saved.id)) state.currentUser = saved;
+      renderCredentialPanel();
+    },
+    onSwitchTab: (key, tab) => {
+      const ui = credentialUI();
+      ui.subTabs = { ...(ui.subTabs || {}), [key]: tab };
+      const row = panel.querySelector<HTMLElement>(`[data-credential-row="${key}"]`);
+      const kind = credentialKind(key);
+      const editorInner = row?.querySelector<HTMLElement>('.credential-editor-inner');
+      if (row && kind && editorInner) {
+        editorInner.innerHTML = credentialEditorHTML(kind, credentialUser());
+        hydrateCredentialIcons(row);
+      }
+    },
+  });
 }
 // gotoCredential lands here for configured credentials.
 function revealCredentialRow(key: string): void {
@@ -1629,6 +1666,7 @@ interface CredentialWizardState {
   done: boolean;
   guide: Record<number, boolean>;
   githubMethod?: string;
+  subTab?: 'subscription' | 'api_key';
   connection?: { answer?: { connected?: boolean; error?: string; code?: string } } | null;
   returnFocus: Element | null;
 }
@@ -1649,7 +1687,7 @@ function openCredentialWizard(key?: string): void {
   const kind = preset || CREDENTIAL_RECOMMENDED.map(credentialKind).find((k): k is CredentialKindSpec => Boolean(k && !credentialConfigured(k, user))) || null;
   if (credentialWizard) closeCredentialWizard(true);
   credentialUI().open && toggleCredentialRow(credentialUI().open!, false);
-  credentialWizard = { step: preset ? 2 : 1, kind: kind?.key || null, direct: !!preset, secret: '', extra: credentialWizardDefaults(kind, user), baseUrl: String(credentialValue(user, kind?.baseURL) || ''), protocol: credentialProtocol(kind || {}, user), authMode: credentialAuthMode(kind, user), saving: false, error: '', done: false, guide: {}, returnFocus: document.activeElement };
+  credentialWizard = { step: preset ? 2 : 1, kind: kind?.key || null, direct: !!preset, secret: '', extra: credentialWizardDefaults(kind, user), baseUrl: String(credentialValue(user, kind?.baseURL) || ''), protocol: credentialProtocol(kind || {}, user), authMode: credentialAuthMode(kind, user), subTab: window.ExecutorSubscriptionUI?.providerForCredentialKey(kind?.key || '') ? 'subscription' : 'api_key', saving: false, error: '', done: false, guide: {}, returnFocus: document.activeElement };
   let scrim = $<CredentialWizardScrim>('#credentialWizard');
   if (scrim?.closeTimer) { clearTimeout(scrim.closeTimer); scrim.closeTimer = 0; }
   if (!scrim) {
@@ -1661,6 +1699,20 @@ function openCredentialWizard(key?: string): void {
     scrim.addEventListener('pointerdown', (event) => { if (event.target === scrim) closeCredentialWizard(); });
     scrim.addEventListener('click', credentialWizardClick);
     scrim.addEventListener('input', credentialWizardInput);
+    window.ExecutorSubscriptionUI?.bindContainer(scrim, {
+      onUserUpdated: (saved) => {
+        storeCredentialUser(saved);
+        if (state.currentUser && Number(state.currentUser.id) === Number(saved.id)) state.currentUser = saved;
+        renderCredentialPanel();
+        if (credentialWizard) paintCredentialWizard(0);
+      },
+      onSwitchTab: (key, tab) => {
+        if (!credentialWizard || credentialWizard.kind !== key) return;
+        credentialWizard.subTab = tab;
+        paintCredentialWizard(0);
+        setTimeout(focusCredentialWizard, 60);
+      },
+    });
   }
   document.removeEventListener('keydown', credentialWizardKeydown, true);
   document.addEventListener('keydown', credentialWizardKeydown, true);
@@ -1673,6 +1725,7 @@ function openCredentialWizard(key?: string): void {
 function closeCredentialWizard(immediate = false): void {
   const wizard = credentialWizard, scrim = $<CredentialWizardScrim>('#credentialWizard');
   if (!wizard || (wizard.saving && !immediate)) return;
+  window.ExecutorSubscriptionUI?.cancelPolls();
   credentialWizard = null;
   document.removeEventListener?.('keydown', credentialWizardKeydown, true);
   $('#personalSettingsContent')?.classList.remove('credential-wizard-open');
@@ -1721,6 +1774,18 @@ function credentialWizardStepTwoHTML(kind: CredentialKindSpec): string {
   const manual = wizard.githubMethod === 'manual';
   const methods = github ? `<div class="github-methods" role="tablist" aria-label="GitHub 连接方式"><button type="button" role="tab" data-github-method="oauth" aria-selected="${!manual}">GitHub 授权</button><button type="button" role="tab" data-github-method="manual" aria-selected="${manual}">访问令牌</button></div>` : '';
   if (github && !manual) return `<div class="credential-question">${credentialLogo(kind, 'is-mini')}<span>连接 GitHub</span><small class="credential-description">连接后可选择仓库，用于克隆代码、创建分支和推送交付产物。</small></div>${methods}${credentialOAuthHTML('用工蜂授权', '')}`;
+  const subUI = window.ExecutorSubscriptionUI;
+  const subProvider = subUI?.providerForCredentialKey(kind.key) || '';
+  const subTab = wizard.subTab || (subProvider ? 'subscription' : 'api_key');
+  const subTabs = subProvider ? subUI!.renderAuthTabs(kind.key, subTab) : '';
+  if (subProvider && subTab === 'subscription') {
+    const subPane = subUI!.renderPane(kind.key, credentialUser(), { hasApiKey: credentialHasAPIKey(kind, credentialUser()) });
+    if (isDirectExecutorForm(wizard)) {
+      return `<div class="credential-direct-heading">${credentialLogo(kind)}<h3>${escapeHTML(credentialAddExecutorTitle(kind))}</h3><button type="button" class="credential-btn ghost" data-wizard-choose-executor${wizard.saving ? ' disabled' : ''}>${lfT('更换执行器', 'Change executor')}</button></div>
+        ${subTabs}${subPane}`;
+    }
+    return `<div class="credential-question">${credentialLogo(kind, 'is-mini')}<span>${escapeHTML(lfT('配置 ', 'Configure ') + kind.name)}</span><small class="credential-description">${escapeHTML(kind.description)}</small></div>${subTabs}${subPane}`;
+  }
   const validity = credentialWizardValid();
   const { text: secretHint, tone: secretTone } = credentialWizardSecretHint(kind, wizard, validity);
   const secretField = credentialFieldHTML({ label: github ? '个人访问令牌（PAT）' : kind.secretLabel || kind.short, name: 'secret', id: 'credentialWizardSecret', placeholder: kind.placeholder, hint: secretHint, hintTone: secretTone });
@@ -1739,11 +1804,11 @@ function credentialWizardStepTwoHTML(kind: CredentialKindSpec): string {
   if (isDirectExecutorForm(wizard)) {
     const error = wizard.error ? `<p class="credential-vline is-err" role="alert">${escapeHTML(wizard.error)}</p>` : '';
     return `<div class="credential-direct-heading">${credentialLogo(kind)}<h3>${escapeHTML(credentialAddExecutorTitle(kind))}</h3><button type="button" class="credential-btn ghost" data-wizard-choose-executor${wizard.saving ? ' disabled' : ''}>${lfT('更换执行器', 'Change executor')}</button></div>
-      ${runtimeNotice || credentialRuntimeStatus(kind)}
+      ${subTabs}${runtimeNotice || credentialRuntimeStatus(kind)}
       <fieldset class="credential-fields"${wizard.saving ? ' disabled' : ''}>${fields}</fieldset>
       <details class="credential-direct-help"><summary>如何获取密钥</summary><ol class="credential-guide">${guide}</ol></details>${error}`;
   }
-  return `<div class="credential-question">${credentialLogo(kind, 'is-mini')}<span>${github ? '使用访问令牌' : '配置 ' + escapeHTML(kind.short)}</span><small class="credential-description">${escapeHTML(kind.description)}</small></div>${runtimeNotice}${methods}<ol class="credential-guide">${guide}</ol><div class="credential-fields">
+  return `<div class="credential-question">${credentialLogo(kind, 'is-mini')}<span>${github ? '使用访问令牌' : '配置 ' + escapeHTML(kind.short)}</span><small class="credential-description">${escapeHTML(kind.description)}</small></div>${subTabs}${runtimeNotice}${methods}<ol class="credential-guide">${guide}</ol><div class="credential-fields">
     ${fields}
   </div>`;
 }
@@ -1762,6 +1827,16 @@ function credentialWizardStepThreeHTML(kind: CredentialKindSpec): string {
 }
 function credentialWizardFootHTML(): string {
   const wizard = credentialWizard!;
+  const subProvider = window.ExecutorSubscriptionUI?.providerForCredentialKey(wizard.kind || '') || '';
+  if (wizard.step === 2 && subProvider && (wizard.subTab || 'subscription') === 'subscription') {
+    const back = wizard.direct
+      ? `<span class="credential-kbd"><kbd>Esc</kbd> ${lfT('关闭', 'Close')}</span>`
+      : `<button type="button" class="credential-btn ghost credential-ink" data-wizard-back${wizard.saving ? ' disabled' : ''}><span class="credential-nudge is-left">${credentialGlyph('arrow-left', 13)}</span>${lfT('上一步', 'Back')}</button>`;
+    const done = window.ExecutorSubscriptionUI?.isConnected(credentialUser(), wizard.kind || '')
+      ? `<button type="button" class="credential-btn primary credential-ink" data-wizard-done>${lfT('完成', 'Done')}</button>`
+      : `<span class="credential-kbd"><kbd>Esc</kbd> ${lfT('关闭', 'Close')}</span>`;
+    return wizard.direct ? done : `${back}${done}`;
+  }
   if (isDirectExecutorForm(wizard)) return `<button type="button" class="credential-btn secondary" data-wizard-close${wizard.saving ? ' disabled' : ''}>取消</button><button type="button" class="credential-btn primary" data-wizard-next${!credentialWizardValid().ok || wizard.saving ? ' disabled' : ''}>${wizard.saving ? lfT('保存中…', 'Saving…') : lfT('保存执行器', 'Save executor')}</button>`;
   if (wizard.step === 2 && wizard.kind === 'gitToken' && wizard.githubMethod !== 'manual') return '<span class="credential-kbd"><kbd>Esc</kbd> 关闭</span><span class="github-private-note">仅为当前账号授权</span>';
   if (wizard.done) return `<span></span><button type="button" class="credential-btn primary credential-ink" data-wizard-done>完成</button>`;
@@ -1912,12 +1987,13 @@ function credentialWizardKeydown(event: KeyboardEvent): void {
     return;
   }
   const target = event.target as Element | null;
-  if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && target?.matches?.('#credentialWizard .credential-pane input')) { event.preventDefault(); void advanceCredentialWizard(); }
+  if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && target?.matches?.('#credentialWizard .credential-pane input') && !target.closest('[data-executor-sub]')) { event.preventDefault(); void advanceCredentialWizard(); }
 }
 function selectCredentialWizardKind(key: string): void {
   const wizard = credentialWizard; if (!wizard || wizard.kind === key) return;
   // A secret typed for one kind must never be submitted as another kind's credential.
   wizard.kind = key; wizard.secret = ''; wizard.guide = {}; wizard.error = ''; wizard.connection = null;
+  wizard.subTab = window.ExecutorSubscriptionUI?.providerForCredentialKey(key) ? 'subscription' : 'api_key';
   const kind = credentialKind(key);
   wizard.extra = credentialWizardDefaults(kind, credentialUser());
   wizard.baseUrl = String(credentialValue(credentialUser(), kind?.baseURL) || '');
