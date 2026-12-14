@@ -216,6 +216,8 @@ export function credentialFieldConfigured(
   field: string,
 ): boolean {
   if (field === "executors") return EXECUTORS.some(({ id }) => personalEngineConfigured(user, id));
+  if (field === "codexApiKey") return personalEngineConfigured(user, "codex");
+  if (field === "claudeCodeApiKey") return personalEngineConfigured(user, "claude-code");
   if (field.startsWith("agentCli.")) return personalEngineConfigured(user, field.slice("agentCli.".length));
   return Boolean(user?.[`${field}Configured`]);
 }
@@ -224,10 +226,10 @@ const RULES: Array<[string, RegExp]> = [
   ["executors", /配置至少一个 CLI 的凭据|选择已配置个人凭据的执行器/],
   ...agentCLIFields.map(([field, name]): [string, RegExp] => [
     field,
-    new RegExp(`\\b${name}[^。\\n]{0,20}API Key`, "i"),
+    new RegExp(`\\b${name}[^。\\n]{0,32}API Key`, "i"),
   ]),
   ["codexApiKey", /Codex[^。\n]{0,64}(?:API Key|\b40[13]\b)|\b40[13]\b[^。\n]{0,64}Codex/i],
-  ["claudeCodeApiKey", /Claude Code[^。\n]{0,16}API Key/i],
+  ["claudeCodeApiKey", /Claude Code[^。\n]{0,32}API Key/i],
   [
     "codeBuddyApiKey",
     /CodeBuddy[^。\n]{0,20}(API Key|Key|凭据)/i,

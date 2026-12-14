@@ -38,6 +38,7 @@ export interface WizardUser extends ApiUserLike {
   codexApiKeyConfigured?: boolean;
   claudeCodeApiKeyConfigured?: boolean;
   agentCliCredentials?: Record<string, { apiKeyConfigured?: boolean } | undefined>;
+  executorLogins?: Record<string, { connected?: boolean; accountLabel?: string; authSource?: string; activeMode?: string } | undefined>;
 }
 
 export interface WizardProject extends ApiProjectLike {
