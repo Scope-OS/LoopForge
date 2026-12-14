@@ -12,6 +12,13 @@ interface BotTenantCandidate{
  receivedAt:string;
 }
 
+interface BotWebhookSettings{
+ displayHost?:string;
+ signingSecretConfigured?:boolean;
+ headerNames?:string[];
+ bodyTemplate?:string;
+}
+
 interface BotRecord{
  id?:string;
  projectId?:string;
@@ -19,6 +26,10 @@ interface BotRecord{
  name:string;
  channel?:string;
  botId:string;
+ botUsername?:string;
+ defaultLanguage?:string;
+ allowedChatIds?:string[];
+ webhook?:BotWebhookSettings|null;
  enabled:boolean;
  model?:string;
  interactionEnabled?:boolean;
@@ -38,6 +49,13 @@ interface BotRecord{
  _targetChanged?:boolean;
  _tenantKey?:string;
  _cardTemplateId?:string;
+ _webhookUrl?:string;
+ _signingSecret?:string;
+ _clearSigningSecret?:boolean;
+ _headersText?:string;
+ _clearHeaders?:boolean;
+ _bodyTemplate?:string;
+ _allowedChatIdsText?:string;
 }
 
 interface BotDeliveryRecord{
@@ -108,7 +126,7 @@ interface BotMotionBefore{
  error:string;
 }
 
-type BotChannelId='wecom'|'wecom_webhook'|'feishu'|'dingtalk';
+type BotChannelId='wecom'|'wecom_webhook'|'feishu'|'dingtalk'|'telegram'|'slack_webhook'|'discord_webhook'|'webhook';
 
 interface BotChannelMeta{
  name:string;
@@ -116,6 +134,11 @@ interface BotChannelMeta{
  secret:string;
  appHint:string;
  ready:boolean;
+ group:'global'|'china';
+ isWebhook:boolean;
+ needsTenant:boolean;
+ needsAppId:boolean;
+ supportsGroups:boolean;
 }
 
 interface BotUIState{
@@ -160,7 +183,16 @@ const BOT_TENANT_STEPS:Array<[number,string]>=[[1,'填写凭据'],[2,'企业确�
 // target selection with enterprise confirmation followed by a bound member
 // who passed a trial proactive send. The WeCom group webhook only sends to
 // its own group and is the one channel that can remind (@) members.
-const BOT_CHANNELS:Record<BotChannelId,BotChannelMeta>={wecom:{name:'企业微信',app:'Bot ID',secret:'Secret',appHint:'企业微信智能机器人 Bot ID',ready:true},wecom_webhook:{name:'企业微信群机器人',app:'',secret:'Webhook 地址',appHint:'',ready:true},feishu:{name:'飞书',app:'App ID',secret:'App Secret',appHint:'飞书企业自建应用 App ID（cli_ 开头）',ready:true},dingtalk:{name:'钉钉',app:'Client ID',secret:'Client Secret',appHint:'钉钉企业内部应用 Client ID（AppKey）',ready:true}};
+const BOT_CHANNELS:Record<BotChannelId,BotChannelMeta>={
+ telegram:{name:'Telegram',app:'',secret:'Bot Token',appHint:'',ready:true,group:'global',isWebhook:false,needsTenant:false,needsAppId:false,supportsGroups:true},
+ slack_webhook:{name:'Slack Webhook',app:'',secret:'Webhook URL',appHint:'',ready:true,group:'global',isWebhook:true,needsTenant:false,needsAppId:false,supportsGroups:false},
+ discord_webhook:{name:'Discord Webhook',app:'',secret:'Webhook URL',appHint:'',ready:true,group:'global',isWebhook:true,needsTenant:false,needsAppId:false,supportsGroups:false},
+ webhook:{name:'Generic Webhook',app:'',secret:'Target URL',appHint:'',ready:true,group:'global',isWebhook:true,needsTenant:false,needsAppId:false,supportsGroups:false},
+ wecom:{name:'企业微信',app:'Bot ID',secret:'Secret',appHint:'企业微信智能机器人 Bot ID',ready:true,group:'china',isWebhook:false,needsTenant:false,needsAppId:true,supportsGroups:true},
+ wecom_webhook:{name:'企业微信群机器人',app:'',secret:'Webhook 地址',appHint:'',ready:true,group:'china',isWebhook:true,needsTenant:false,needsAppId:false,supportsGroups:false},
+ feishu:{name:'飞书',app:'App ID',secret:'App Secret',appHint:'飞书企业自建应用 App ID（cli_ 开头）',ready:true,group:'china',isWebhook:false,needsTenant:true,needsAppId:true,supportsGroups:false},
+ dingtalk:{name:'钉钉',app:'Client ID',secret:'Client Secret',appHint:'钉钉企业内部应用 Client ID（AppKey）',ready:true,group:'china',isWebhook:false,needsTenant:true,needsAppId:true,supportsGroups:false},
+};
 const BOT_TENANT:Record<string,[string,string]>={awaiting_confirmation:['企业待确认','warn'],locked:['企业已确认','success'],conflict:['企业冲突','error']};
 function botChannel(bot:BotRecord|null|undefined):BotChannelId{
  const ch=bot?.channel;
@@ -169,11 +201,18 @@ function botChannel(bot:BotRecord|null|undefined):BotChannelId{
 function botChannelLabel(id:string|undefined):string{
  const key:BotChannelId=id&&id in BOT_CHANNELS?id as BotChannelId:'wecom';
  const c=BOT_CHANNELS[key];
- return lfT(c.name,{wecom:'WeCom',wecom_webhook:'WeCom group webhook',feishu:'Feishu',dingtalk:'DingTalk'}[key]);
+ return lfT(c.name,{wecom:'WeCom',wecom_webhook:'WeCom group webhook',feishu:'Feishu',dingtalk:'DingTalk',telegram:'Telegram',slack_webhook:'Slack Webhook',discord_webhook:'Discord Webhook',webhook:'Generic Webhook'}[key]);
 }
 function botChannelInfo(bot:BotRecord|null|undefined):BotChannelMeta{return BOT_CHANNELS[botChannel(bot)]}
-function botWebhook(bot:BotRecord|null|undefined):boolean{return botChannel(bot)==='wecom_webhook'}
-function botSteps(bot:BotRecord|null|undefined):Array<[number,string]>{return botWebhook(bot)?[[1,lfT('填写 Webhook','Enter the webhook')],[2,lfT('发送测试','Send a test')]]:botChannel(bot)==='wecom'?BOT_STEPS:BOT_TENANT_STEPS}
+function botWebhook(bot:BotRecord|null|undefined):boolean{return botChannelInfo(bot).isWebhook}
+function botNeedsTenant(bot:BotRecord|null|undefined):boolean{return botChannelInfo(bot).needsTenant}
+function botNeedsAppId(bot:BotRecord|null|undefined):boolean{return botChannelInfo(bot).needsAppId}
+function botSteps(bot:BotRecord|null|undefined):Array<[number,string]>{
+ if(botWebhook(bot))return [[1,lfT('填写 Webhook','Enter the webhook')],[2,lfT('发送测试','Send a test')]];
+ if(botChannel(bot)==='wecom')return BOT_STEPS;
+ if(botChannel(bot)==='telegram')return [[1,lfT('填写凭据','Credentials & Settings')],[2,lfT('通知接收目标','Notification Target')]];
+ return BOT_TENANT_STEPS;
+}
 function botNewKey():string{return (crypto.randomUUID?.()||String(Date.now())+Math.random().toString(16).slice(2)).replace(/-/g,'').slice(0,32)}
 // In-progress states breathe; terminal states stay still.
 const BOT_LIVE_STATES=['pending','sending','connecting','reconnecting','queued','running','ready'];
@@ -191,10 +230,23 @@ function canManageBot(bot:BotRecord|null|undefined):boolean{
  const user=Number(state.currentUser.id),project=currentProject();
  return Number(bot?.ownerId)===user||Number(project?.ownerId)===user||(project?.members||[]).some(m=>Number(m.userId)===user&&m.role==='maintainer');
 }
-function botStepAllowed(bot:BotRecord|null|undefined,step:number):boolean{if(botWebhook(bot))return step===1||(step===2&&!!bot?.id);if(botChannel(bot)!=='wecom')return step===1||(step===2&&!!bot?.id)||(step===3&&!!bot?.id&&bot?.tenantState==='locked');return step===1||(step===2&&!!bot?.id)||(step===3&&!!bot?.id&&!!bot?.target&&!bot._targetChanged)}
-function botStepDone(bot:BotRecord|null|undefined,step:number):boolean{if(botWebhook(bot))return step===1&&!!bot?.id;if(botChannel(bot)!=='wecom')return step===1?!!bot?.id:step===2?bot?.tenantState==='locked':step===3&&!!bot?.target?.verifiedAt&&!bot._targetChanged;return step===1?!!bot?.id:step===2?botStepAllowed(bot,3):false}
+function botStepAllowed(bot:BotRecord|null|undefined,step:number):boolean{
+ if(botWebhook(bot)||botChannel(bot)==='telegram')return step===1||(step===2&&!!bot?.id);
+ if(botNeedsTenant(bot))return step===1||(step===2&&!!bot?.id)||(step===3&&!!bot?.id&&bot?.tenantState==='locked');
+ return step===1||(step===2&&!!bot?.id)||(step===3&&!!bot?.id&&!!bot?.target&&!bot._targetChanged);
+}
+function botStepDone(bot:BotRecord|null|undefined,step:number):boolean{
+ if(botWebhook(bot))return step===1&&!!bot?.id;
+ if(botChannel(bot)==='telegram')return step===1?!!bot?.id:step===2&&!!bot?.target?.verifiedAt&&!bot._targetChanged;
+ if(botNeedsTenant(bot))return step===1?!!bot?.id:step===2?bot?.tenantState==='locked':step===3&&!!bot?.target?.verifiedAt&&!bot._targetChanged;
+ return step===1?!!bot?.id:step===2?botStepAllowed(bot,3):false;
+}
 function botStoredBot(bot:BotRecord|null|undefined):BotRecord|null|undefined{return bot?.id?botUI.items.find(b=>b.id===bot.id):null}
-function botCredentialsDirty(bot:BotRecord|null|undefined):boolean{const stored=botStoredBot(bot);if(!stored)return !!bot;if(!bot)return false;const modelID=(value:string|undefined)=>(value||'').replace(/^codebuddy:/,'');return !!bot._secret||(bot.name||'')!==(stored.name||'')||(bot.botId||'')!==(stored.botId||'')||modelID(bot.model)!==modelID(stored.model)||!!bot.enabled!==!!stored.enabled||!!bot.interactionEnabled!==!!stored.interactionEnabled||botWriteApproval(bot)!==botWriteApproval(stored)||(bot._tenantKey!==undefined&&bot._tenantKey.trim()!==(stored.tenantExpected||''))||(bot._cardTemplateId!==undefined&&bot._cardTemplateId.trim()!==(stored.cardTemplateId||''))}
+function botCredentialsDirty(bot:BotRecord|null|undefined):boolean{
+ const stored=botStoredBot(bot);if(!stored)return !!bot;if(!bot)return false;
+ const modelID=(value:string|undefined)=>(value||'').replace(/^codebuddy:/,'');
+ return !!bot._secret||!!bot._webhookUrl||!!bot._signingSecret||!!bot._clearSigningSecret||!!bot._headersText||!!bot._clearHeaders||(bot._bodyTemplate!==undefined&&bot._bodyTemplate!==(stored.webhook?.bodyTemplate||''))||(bot._allowedChatIdsText!==undefined&&bot._allowedChatIdsText!==(stored.allowedChatIds||[]).join('\n'))||(bot.defaultLanguage||'')!==(stored.defaultLanguage||'')||(bot.name||'')!==(stored.name||'')||(bot.botId||'')!==(stored.botId||'')||modelID(bot.model)!==modelID(stored.model)||!!bot.enabled!==!!stored.enabled||!!bot.interactionEnabled!==!!stored.interactionEnabled||botWriteApproval(bot)!==botWriteApproval(stored)||(bot._tenantKey!==undefined&&bot._tenantKey.trim()!==(stored.tenantExpected||''))||(bot._cardTemplateId!==undefined&&bot._cardTemplateId.trim()!==(stored.cardTemplateId||''));
+}
 // Legacy WeCom records without the field keep automatic execution.
 function botWriteApproval(bot:BotRecord|null|undefined):string{return bot?.writeApproval||(botChannel(bot)==='wecom'&&bot?.id?'auto':'readonly')}
 
@@ -232,10 +284,10 @@ function botPanelHeadHTML():string{
 }
 function botTargetHTML(target:BotTargetRecord|null|undefined):string{return target?`<span class="bot-target"><span class="bot-chip">${botTypeLabel(target.type)}</span><span class="bot-target-name">${escapeHTML(target.name)}</span></span>`:'<span class="bot-target is-empty">尚未选择接收会话</span>'}
 function botRowHTML(bot:BotRecord):string{
- const id=escapeHTML(bot.id),name=escapeHTML(bot.name),manage=canManageBot(bot),wecom=botChannel(bot)==='wecom';
- const target=wecom||bot.target?botTargetHTML(bot.target):`<span class="bot-target">${botTenantBadge(bot.tenantState)}</span>`;
+ const id=escapeHTML(bot.id),name=escapeHTML(bot.name),manage=canManageBot(bot),ch=botChannel(bot),wecom=ch==='wecom';
+ const target=wecom||!botNeedsTenant(bot)||bot.target?botTargetHTML(bot.target):`<span class="bot-target">${botTenantBadge(bot.tenantState)}</span>`;
  const model=globalThis.AgentFlowAssistantModels?.concreteModelId(bot.model)??bot.model;
- const sub=[wecom?'':escapeHTML(botChannelLabel(bot.channel)),escapeHTML(model||''),bot.interactionEnabled?({readonly:'已启用对话（只读）',confirm:'已启用对话（网页确认）'}[botWriteApproval(bot)]||'已启用对话'):''].filter(Boolean).join(' · ');
+ const sub=[wecom?'':escapeHTML(botChannelLabel(bot.channel)),bot.botUsername?'@'+escapeHTML(bot.botUsername):'',escapeHTML(model||''),bot.interactionEnabled?({readonly:'已启用对话（只读）',confirm:'已启用对话（网页确认）'}[botWriteApproval(bot)]||'已启用对话'):''].filter(Boolean).join(' · ');
  return `<tr data-bot-row="${id}"><td><div class="bot-row-main"><span class="bot-glyph">${botIcon('robot')}</span><span class="bot-row-text"><b class="bot-row-name">${name}</b><small class="bot-row-sub">${sub}</small><small class="bot-row-target">${target}</small></span></div></td><td class="bot-col-target">${target}</td><td>${botEnabledBadge(bot.enabled)}</td><td class="bot-col-sub">${botHealthBadge(bot.health)}</td><td class="bot-col-actions"><div class="bot-row-actions"><button type="button" class="hui-icon-btn" data-bot-edit="${id}" aria-label="编辑 ${name}" title="编辑">${botIcon('edit')}</button>${manage?`<button type="button" class="hui-icon-btn is-danger" data-bot-delete="${id}" aria-label="删除 ${name}" title="删除">${botIcon('trash')}</button>`:''}</div></td></tr>`;
 }
 function botListHTML(items:BotRecord[]|null|undefined):string{
@@ -244,8 +296,8 @@ function botListHTML(items:BotRecord[]|null|undefined):string{
 }
 function botGuideHTML():string{
  const project=typeof currentProject==='function'?currentProject():null;
- const steps=[['① 填写凭据','名称、Bot ID 与 Secret'],['② 选择接收会话','绑定单聊或群聊'],['③ 发送测试','确认消息能送达']];
- return `<div class="bot-guide"><div class="bot-guide-icon">${botIcon('robot')}</div><h2>让任务进展抵达企业微信</h2><p class="muted">还没有机器人。三步完成配置，随后在 LOOP 设置或 AI 定时任务中选择这个 Bot。</p><ol>${steps.map(([title,text],i)=>`<li style="--i:${i}"><b>${title}</b><span>${text}</span></li>`).join('')}</ol>${project?.name?`<p class="muted">当前项目：${escapeHTML(project.name)}</p>`:''}<button type="button" class="button primary" data-bot-new ${canCreateBot()?'':'disabled'}>${botIcon('plus')}开始添加</button></div>`;
+ const steps=[[lfT('① 填写凭据','① Configure channel'),lfT('选择渠道并填写令牌或 Webhook','Pick a channel and enter your token or webhook')],[lfT('② 选择接收目标','② Pick notification target'),lfT('绑定单聊、群聊或频道','Link a DM, group, or channel')],[lfT('③ 发送测试','③ Send a test'),lfT('确认消息能送达','Verify delivery end-to-end')]];
+ return `<div class="bot-guide"><div class="bot-guide-icon">${botIcon('robot')}</div><h2>${lfT('连接消息通知与对话渠道','Connect a messaging channel')}</h2><p class="muted">${lfT('还没有机器人。配置 Telegram、Slack/Discord Webhook、企业微信、飞书或钉钉后，即可在 LOOP 设置或 AI 定时任务中使用。','No bots configured yet. Connect Telegram, Slack/Discord webhooks, WeCom, Feishu, or DingTalk to receive LOOP updates or chat with your projects.')}</p><ol>${steps.map(([title,text],i)=>`<li style="--i:${i}"><b>${title}</b><span>${text}</span></li>`).join('')}</ol>${project?.name?`<p class="muted">当前项目：${escapeHTML(project.name)}</p>`:''}<button type="button" class="button primary" data-bot-new ${canCreateBot()?'':'disabled'}>${botIcon('plus')}开始添加</button></div>`;
 }
 function botStepsHTML(bot:BotRecord,step:number):string{
  const steps=botSteps(bot);
@@ -254,32 +306,77 @@ function botStepsHTML(bot:BotRecord,step:number):string{
 function botEditTabHTML(bot:BotRecord|null):string{
  if(!bot)return botListHTML(botUI.items);
  const manage=!bot.id||canManageBot(bot),step=botUI.step;
- const wecom=botChannel(bot)==='wecom',webhook=botWebhook(bot);
- const pane=step===2?(webhook?botTestPaneHTML(bot,manage):wecom?botTargetPaneHTML(bot,manage):botTenantPaneHTML(bot,manage)):step===3?(wecom?botTestPaneHTML(bot,manage):botPushTargetPaneHTML(bot,manage)):botCredentialPaneHTML(bot,manage);
+ const ch=botChannel(bot),wecom=ch==='wecom',webhook=botWebhook(bot);
+ const pane=step===2?(webhook?botTestPaneHTML(bot,manage):wecom?botTargetPaneHTML(bot,manage):ch==='telegram'?botPushTargetPaneHTML(bot,manage):botTenantPaneHTML(bot,manage)):step===3?(wecom?botTestPaneHTML(bot,manage):botPushTargetPaneHTML(bot,manage)):botCredentialPaneHTML(bot,manage);
  return `<div class="bot-editor">${botStepsHTML(bot,step)}<div class="bot-step-fold"><div class="bot-step-pane" data-bot-pane="${step}">${pane}</div></div>${!manage?'<p class="muted bot-hint">仅创建者或项目管理员可修改凭据和接收目标。</p>':''}</div>`;
 }
 function botChannelFieldHTML(bot:BotRecord):string{
  if(bot.id)return `<label>${lfT('渠道','Channel')}<span class="bot-channel-fixed"><span class="bot-chip">${escapeHTML(botChannelLabel(bot.channel))}</span><small class="muted">创建后不可修改</small></span></label>`;
- return `<label>${lfT('渠道','Channel')}<select class="select" name="channel">${Object.entries(BOT_CHANNELS).map(([id,c])=>`<option value="${id}" ${botChannel(bot)===id?'selected':''} ${c.ready?'':'disabled'}>${escapeHTML(botChannelLabel(id))}${c.ready?'':'（开发中）'}</option>`).join('')}</select></label>`;
+ const entries=Object.entries(BOT_CHANNELS);
+ const opt=([id,c]:[string,BotChannelMeta])=>`<option value="${id}" ${botChannel(bot)===id?'selected':''} ${c.ready?'':'disabled'}>${escapeHTML(botChannelLabel(id))}${c.ready?'':'（开发中）'}</option>`;
+ const globalOpts=entries.filter(([,c])=>c.group==='global').map(opt).join('');
+ const chinaOpts=entries.filter(([,c])=>c.group==='china').map(opt).join('');
+ return `<label>${lfT('渠道','Channel')}<select class="select" name="channel"><optgroup label="${lfT('国际 / 社区渠道','Global / Community')}">${globalOpts}</optgroup><optgroup label="${lfT('国内企业渠道','China Enterprise')}">${chinaOpts}</optgroup></select></label>`;
 }
 function botWriteFieldHTML(bot:BotRecord):string{
  const mode=botWriteApproval(bot);
- // Feishu and DingTalk: writes only through web confirmation.
  if(botChannel(bot)!=='wecom')return `<label>${lfT('执行权限','Permissions')}<select class="select" name="writeApproval"><option value="readonly" ${mode==='readonly'?'selected':''}>${lfT('只读查询（写操作到平台页面完成）','Read-only queries')}</option><option value="confirm" ${mode==='confirm'?'selected':''}>${lfT('网页确认（发送者在平台页面确认后执行）','Confirm on the web (the sender confirms on the platform first)')}</option></select></label>`;
  return `<label>${lfT('执行权限','Permissions')}<select class="select" name="writeApproval"><option value="readonly" ${mode==='readonly'?'selected':''}>${lfT('只读查询（写操作到平台页面完成）','Read-only queries')}</option><option value="confirm" ${mode==='confirm'?'selected':''}>${lfT('网页确认（发送者在平台页面确认后执行）','Confirm on the web (the sender confirms on the platform first)')}</option><option value="auto" ${mode==='auto'?'selected':''}>${lfT('自动执行（沿用发送者权限直接写入）','Run automatically (writes with the sender’s access)')}</option></select></label>`;
 }
+function botSecretPlaceholder(bot:BotRecord,c:BotChannelMeta):string{
+ if(bot.secretConfigured)return lfT('已配置 · 留空保留，填写则替换','Configured. Leave blank to keep it, or enter a replacement.');
+ const ch=botChannel(bot);
+ if(ch==='slack_webhook')return 'https://hooks.slack.com/services/T000/B000/XXX';
+ if(ch==='discord_webhook')return 'https://discord.com/api/webhooks/123456789/token';
+ if(ch==='wecom_webhook')return 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…';
+ if(ch==='telegram')return '123456789:ABCdefGHIjklMNOpqrsTUVwxyz';
+ return lfT('填写'+c.secret,'Enter '+c.secret);
+}
+function botGenericWebhookFieldsHTML(bot:BotRecord):string{
+ const wh=bot.webhook||{};
+ const urlVal=escapeHTML(bot._webhookUrl||'');
+ const sigVal=escapeHTML(bot._signingSecret||'');
+ const headersVal=escapeHTML(bot._headersText||'');
+ const tplVal=escapeHTML(bot._bodyTemplate??wh.bodyTemplate??'');
+ const urlPh=wh.displayHost?lfT(`已配置（${wh.displayHost}）· 留空保留，填写则替换`,`Configured (${wh.displayHost}). Leave blank to keep or enter replacement.`):'https://hooks.example.com/ingest';
+ const sigPh=wh.signingSecretConfigured?lfT('已配置 · 留空保留，填写则替换','Configured. Leave blank to keep or enter replacement.'):lfT('可选 · 用于生成 X-LoopForge-Signature','Optional · HMAC-SHA256 signing secret');
+ const hdrHint=wh.headerNames?.length?lfT(`已配置请求头：${wh.headerNames.join(', ')}（每行 Name: Value，留空保留原值）`,`Configured headers: ${wh.headerNames.join(', ')} (one "Name: Value" per line)`):lfT('每行一个请求头，例如 Authorization: Bearer ...','One header per line, e.g. Authorization: Bearer ...');
+ return `<label>${lfT('Webhook 目标地址','Webhook target URL')}<input class="input" id="botWebhookUrl" name="webhookUrl" type="url" value="${urlVal}" maxlength="512" ${bot.id?'':'required'} autocomplete="off" placeholder="${escapeHTML(urlPh)}"></label><label>${lfT('签名密钥（可选）','Signing secret (optional)')}<input class="input" name="webhookSigningSecret" type="password" value="${sigVal}" maxlength="512" autocomplete="new-password" placeholder="${escapeHTML(sigPh)}"></label>${wh.signingSecretConfigured?`<label class="bot-check"><input name="webhookClearSigningSecret" type="checkbox" ${bot._clearSigningSecret?'checked':''}>${lfT('清除已有签名密钥','Clear existing signing secret')}</label>`:''}<label>${lfT('自定义请求头（可选）','Custom headers (optional)')}<textarea class="input" name="webhookHeaders" rows="2" placeholder="${escapeHTML(hdrHint)}">${headersVal}</textarea></label>${wh.headerNames?.length?`<label class="bot-check"><input name="webhookClearHeaders" type="checkbox" ${bot._clearHeaders?'checked':''}>${lfT('清除已有自定义请求头','Clear existing custom headers')}</label>`:''}<label>${lfT('自定义 JSON 请求体模板（可选）','Custom JSON body template (optional)')}<textarea class="input" name="webhookBodyTemplate" rows="3" placeholder='{"text": {{toJson .Text}}, "event": {{toJson .Event}}}'>${tplVal}</textarea><small class="muted">${lfT('可用变量：.Event .DeliveryID .Timestamp .Bot.Name .Project.Name .Run.SourceName .Text .Markdown .DetailsURL .Mentions；函数：toJson, truncate, join, default, upper, lower','Variables: .Event .DeliveryID .Timestamp .Bot.Name .Project.Name .Run.SourceName .Text .Markdown .DetailsURL .Mentions; helpers: toJson, truncate, join, default, upper, lower')}</small></label>`;
+}
+function botTelegramFieldsHTML(bot:BotRecord):string{
+ const allowed=escapeHTML(bot._allowedChatIdsText??(bot.allowedChatIds||[]).join('\n'));
+ const lang=bot.defaultLanguage||'';
+ return `${bot.botUsername?`<div class="bot-summary"><span class="muted">${lfT('Bot 用户名','Bot username')}</span><span><code>@${escapeHTML(bot.botUsername)}</code></span></div>`:''}<label>${lfT('允许的聊天 / 用户 ID（可选）','Allowed chat / user IDs (optional)')}<textarea class="input" name="allowedChatIds" rows="2" placeholder="${lfT('留空则所有绑定用户可用；每行或逗号分隔，如 -1001234567890','Leave empty for any bound member; one chat ID per line or comma-separated, e.g. -1001234567890')}">${allowed}</textarea></label><label>${lfT('Bot 默认语言','Bot default language')}<select class="select" name="defaultLanguage"><option value="" ${lang===''?'selected':''}>${lfT('自动（按渠道和消息）','Auto (channel & message)')}</option><option value="en" ${lang==='en'?'selected':''}>English</option><option value="zh" ${lang==='zh'?'selected':''}>中文</option></select></label>`;
+}
 function botCredentialPaneHTML(bot:BotRecord,manage:boolean):string{
- const c=botChannelInfo(bot),plaintext=bot.credentialFormat==='plaintext',webhook=botWebhook(bot);
- return (bot.id?'':botCredentialPreparationHTML(bot))+`<form id="botForm" novalidate><fieldset ${!manage||botUI.busy?'disabled':''}><div class="bot-fields"><label>名称<input class="input" name="name" required maxlength="80" value="${escapeHTML(bot.name)}" placeholder="例如：研发进展通知"></label>${botChannelFieldHTML(bot)}${webhook?'':`<label>${escapeHTML(c.app)}<input class="input" name="botId" required maxlength="191" value="${escapeHTML(bot.botId)}" autocomplete="off" placeholder="${escapeHTML(c.appHint)}" ${bot.id&&botChannel(bot)!=='wecom'?'readonly':''}></label>`}<label>${webhook?lfT('Webhook 地址','Webhook address'):escapeHTML(c.secret)}<input class="input" name="secret" type="password" value="${escapeHTML(bot._secret||'')}" maxlength="512" ${bot.id?'':'required'} autocomplete="new-password" placeholder="${escapeHTML(bot.secretConfigured?lfT('已配置 · 留空保留，填写则替换','Configured. Leave blank to keep it, or enter a replacement.'):webhook?'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…':lfT('填写'+c.secret,'Enter '+c.secret))}">${plaintext?'<small class="bot-record-error">Secret 仍为旧格式存储，等待管理员执行加密迁移。</small>':''}</label>${botCorpFieldHTML(bot)}<div class="bot-model-field"><span>执行器与模型</span>${botModelPickerHTML()}<small class="muted">${lfT('Bot 回答对话和生成完成汇报时使用；对话使用发送者绑定的平台账号凭据，LOOP 汇报使用本次执行者凭据。','Used for chat replies and completion reports. Chats use the credentials of the sender’s linked platform account; LOOP reports use the credentials of whoever ran it.')}</small></div>${webhook?'':botWriteFieldHTML(bot)}<label class="bot-check"><input name="enabled" type="checkbox" role="switch" ${bot.enabled?'checked':''}>${lfT('启用此 Bot','Enable this bot')}</label>${webhook?'':`<label class="bot-check"><input name="interactionEnabled" type="checkbox" role="switch" ${bot.interactionEnabled?'checked':''}>${lfT('启用对话','Enable chat')}</label>`}</div><p class="muted bot-hint">${webhook?lfT('群机器人只能向所在群发送通知，不接收消息、不能对话；它是唯一能在通知里 @ 成员的渠道。要 @ 谁不在这里设置：在 LOOP 或定时任务的通知设置里选中这个 Bot，再填写要提醒的成员。','A group webhook only posts notifications to its group. It receives no messages and can’t chat, but it is the only channel that can @ members in notifications. Members aren’t set here: pick this Bot in a LOOP or scheduled job’s notification settings and enter who to remind there.'):botChannel(bot)==='wecom'?lfT('首次对话请按 Bot 提示关联平台账号；新单聊和群聊会自动建立上下文。发送 /new 或“开启新会话”开始新的对话。','On the first chat, follow the bot’s prompt to link your platform account. New direct and group chats get their own context. Send /new to start a new conversation.'):botChannel(bot)==='dingtalk'?lfT('处理单聊和群聊中 @ Bot 的文字消息。保存时会校验凭据；首条消息的企业与 CorpId 一致时自动确认企业。','Handles text messages that @ the bot in direct and group chats. Saving checks the credentials; the organization is confirmed automatically when the first message matches the CorpId.'):lfT('处理单聊和群聊中 @ Bot 的文字消息。保存时会校验凭据；首次收到消息后，需在第②步确认所属企业。','Handles text messages that @ the bot in direct and group chats. Saving checks the credentials; after the first message arrives, confirm the organization in step 2.')}</p><div class="bot-save-row"><button type="submit" class="button primary">${botBusyLabel('save','',lfT('保存并下一步','Save and continue'),'保存中…')}</button></div></fieldset></form>`;
+ const c=botChannelInfo(bot),plaintext=bot.credentialFormat==='plaintext',webhook=botWebhook(bot),ch=botChannel(bot);
+ const appField=botNeedsAppId(bot)?`<label>${escapeHTML(c.app)}<input class="input" name="botId" required maxlength="191" value="${escapeHTML(bot.botId)}" autocomplete="off" placeholder="${escapeHTML(c.appHint)}" ${bot.id&&ch!=='wecom'?'readonly':''}></label>`:'';
+ const secretField=ch==='webhook'?botGenericWebhookFieldsHTML(bot):`<label>${webhook&&ch==='wecom_webhook'?lfT('Webhook 地址','Webhook address'):escapeHTML(c.secret)}<input class="input" name="secret" type="password" value="${escapeHTML(bot._secret||'')}" maxlength="512" ${bot.id?'':'required'} autocomplete="new-password" placeholder="${escapeHTML(botSecretPlaceholder(bot,c))}">${plaintext?'<small class="bot-record-error">Secret 仍为旧格式存储，等待管理员执行加密迁移。</small>':''}</label>`;
+ const extraFields=ch==='telegram'?botTelegramFieldsHTML(bot):botCorpFieldHTML(bot);
+ const hint=webhook
+  ?lfT('Webhook 渠道只能发送通知，不接收消息、不能对话；可在 LOOP 或定时任务的通知设置里配置提醒成员。','A webhook channel only sends notifications and cannot receive messages. Configure @mentions in each LOOP or scheduled job’s notification settings.')
+  :ch==='telegram'
+  ?lfT('支持私聊和群聊 @ Bot 对话、内联按钮审批和网页确认。保存时通过 getMe 校验令牌并自动读取 Bot 用户名。','Supports DMs and group @mentions, inline-button approvals, and web confirmations. Saving verifies the token via getMe.')
+  :ch==='wecom'
+  ?lfT('首次对话请按 Bot 提示关联平台账号；新单聊和群聊会自动建立上下文。发送 /new 或“开启新会话”开始新的对话。','On the first chat, follow the bot’s prompt to link your platform account. New direct and group chats get their own context. Send /new to start a new conversation.')
+  :ch==='dingtalk'
+  ?lfT('处理单聊和群聊中 @ Bot 的文字消息。保存时会校验凭据；首条消息的企业与 CorpId 一致时自动确认企业。','Handles text messages that @ the bot in direct and group chats. Saving checks the credentials; the organization is confirmed automatically when the first message matches the CorpId.')
+  :lfT('处理单聊和群聊中 @ Bot 的文字消息。保存时会校验凭据；首次收到消息后，需在第②步确认所属企业。','Handles text messages that @ the bot in direct and group chats. Saving checks the credentials; after the first message arrives, confirm the organization in step 2.');
+ return (bot.id?'':botCredentialPreparationHTML(bot))+`<form id="botForm" novalidate><fieldset ${!manage||botUI.busy?'disabled':''}><div class="bot-fields"><label>${lfT('名称','Name')}<input class="input" name="name" required maxlength="80" value="${escapeHTML(bot.name)}" placeholder="${lfT('例如：研发进展通知','e.g. Release Alerts')}"></label>${botChannelFieldHTML(bot)}${appField}${secretField}${extraFields}<div class="bot-model-field"><span>${lfT('执行器与模型','Executor & model')}</span>${botModelPickerHTML()}<small class="muted">${lfT('Bot 回答对话和生成完成汇报时使用；对话使用发送者绑定的平台账号凭据，LOOP 汇报使用本次执行者凭据。','Used for chat replies and completion reports. Chats use the credentials of the sender’s linked platform account; LOOP reports use the credentials of whoever ran it.')}</small></div>${webhook?'':botWriteFieldHTML(bot)}<label class="bot-check"><input name="enabled" type="checkbox" role="switch" ${bot.enabled?'checked':''}>${lfT('启用此 Bot','Enable this bot')}</label>${webhook?'':`<label class="bot-check"><input name="interactionEnabled" type="checkbox" role="switch" ${bot.interactionEnabled?'checked':''}>${lfT('启用对话','Enable chat')}</label>`}</div><p class="muted bot-hint">${hint}</p><div class="bot-save-row"><button type="submit" class="button primary">${botBusyLabel('save','',lfT('保存并下一步','Save and continue'),lfT('保存中…','Saving…'))}</button></div></fieldset></form>`;
 }
 function botCredentialPreparationHTML(bot:BotRecord):string{
  const instructions:Record<BotChannelId,string>={
+  telegram:lfT('在 Telegram 向 @BotFather 发送 /newbot 创建机器人并复制 Bot Token。群聊使用时请关闭 Privacy Mode 或在群里 @ Bot。','Message @BotFather on Telegram to create a bot and copy its Bot Token. For group chats, @mention the bot or adjust /setprivacy.'),
+  slack_webhook:lfT('在 Slack App 设置中启用 Incoming Webhooks，选择目标频道并复制 Webhook URL。','In your Slack App settings, enable Incoming Webhooks for the target channel and copy the webhook URL.'),
+  discord_webhook:lfT('在 Discord 频道设置 → 整合 → Webhooks 中创建 Webhook 并复制链接。','In Discord Channel Settings → Integrations → Webhooks, create a webhook and copy its URL.'),
+  webhook:lfT('填写任意 HTTPS 接收地址（自建内网服务需管理员配置 AGENTFLOW_WEBHOOK_ALLOWED_HOSTS），可选配置 HMAC-SHA256 签名密钥、自定义请求头与 JSON 模板。','Enter any HTTPS endpoint (self-hosted internal URLs require AGENTFLOW_WEBHOOK_ALLOWED_HOSTS), plus optional HMAC-SHA256 secret, custom headers, and JSON template.'),
   wecom:lfT('在企业微信管理后台创建智能机器人，选择 API 模式并启用长连接，然后复制 Bot ID 和 Secret。','In WeCom administration, create an intelligent bot, enable the API long connection, and copy its Bot ID and Secret.'),
-  wecom_webhook:lfT('在企业微信群聊中添加群机器人（消息推送），复制它的 Webhook 地址。智能机器人不能在主动通知里 @ 成员，需要 @ 时用群机器人。','In a WeCom group chat, add a group bot (message push) and copy its webhook address. Intelligent bots can’t @ members in notifications, so use a group bot when you need that.'),
+  wecom_webhook:lfT('在企业微信群聊中添加群机器人（消息推送），复制它的 Webhook 地址。智能机器人不能在主动通知里 @ 人，需要 @ 时用群机器人。','In a WeCom group chat, add a group bot (message push) and copy its webhook address. Intelligent bots can’t @ members in notifications, so use a group bot when you need that.'),
   feishu:lfT('在飞书开放平台创建企业自建应用，添加机器人能力，从「凭证与基础信息」复制 App ID 和 App Secret。','In Feishu Open Platform, create a self-built enterprise app, add the bot capability, and copy its App ID and App Secret from Credentials & Basic Info.'),
   dingtalk:lfT('在钉钉开放平台创建企业内部应用，启用机器人的 Stream 模式，准备 Client ID、Client Secret 和企业 CorpId。','In DingTalk Open Platform, create an internal enterprise app, enable the bot’s Stream mode, and prepare the Client ID, Client Secret, and CorpId.'),
  };
- return `<p class="muted bot-hint">${instructions[botChannel(bot)]} <a href="https://github.com/Tencent/LoopForge/blob/main/docs/im-channels.md" target="_blank" rel="noopener noreferrer">${lfT('查看接入手册','Setup guide')}</a></p>`;
+ const guideURL=botChannelInfo(bot).group==='global'?'https://github.com/Tencent/LoopForge/blob/main/docs/im-channels-global.md':'https://github.com/Tencent/LoopForge/blob/main/docs/im-channels.md';
+ return `<p class="muted bot-hint">${instructions[botChannel(bot)]} <a href="${guideURL}" target="_blank" rel="noopener noreferrer">${lfT('查看接入手册','Setup guide')}</a></p>`;
 }
 // DingTalk: the administrator enters the expected CorpId; it can be
 // corrected until the first matching message locks it.
@@ -317,10 +414,11 @@ function botTargetPaneHTML(bot:BotRecord,manage:boolean):string{
 // Feishu/DingTalk notifications go to a member who bound a platform account
 // in a private chat with this Bot; saving sends a trial message first.
 function botPushTargetPaneHTML(bot:BotRecord,manage:boolean):string{
- const changed=!!bot._targetChanged,verified=!!bot.target?.verifiedAt&&!changed,name=botChannelInfo(bot).name;
- const current=bot.target?`${lfT('当前接收人：','Current recipient: ')}<span data-i18n-skip>${escapeHTML(bot.target.name)}</span> ${verified?`<span class="bot-chip">${lfT('试发成功','Trial sent')}</span>`:`<span class="bot-record-error">${lfT('未验证或已解绑，请重新试发','Not verified or unlinked. Send a trial again.')}</span>`}<button type="button" class="button ghost small" id="botClearTarget">清除</button>`:'尚未选择通知接收人';
+ const changed=!!bot._targetChanged,verified=!!bot.target?.verifiedAt&&!changed,name=botChannelInfo(bot).name,tg=botChannel(bot)==='telegram';
+ const current=bot.target?`${lfT('当前接收目标：','Current recipient: ')}<span data-i18n-skip>${escapeHTML(bot.target.name)}</span> ${verified?`<span class="bot-chip">${lfT('试发成功','Trial sent')}</span>`:`<span class="bot-record-error">${lfT('未验证或已解绑，请重新试发','Not verified or unlinked. Send a trial again.')}</span>`}<button type="button" class="button ghost small" id="botClearTarget">清除</button>`:lfT('尚未选择通知接收人','No notification target selected');
  const result=botUI.testResult?`<div class="bot-result-fold"><div class="bot-result" role="status">${botIcon('check-draw')}<span>${lfT(`试发消息已发送到 ${escapeHTML(botUI.testResult)}，可在「记录 → 发送记录」查看。`,`Trial message sent to ${escapeHTML(botUI.testResult)}. Check Records → Deliveries.`)}</span></div></div>`:'';
- return `<fieldset ${!manage||botUI.busy?'disabled':''}><div class="bot-bar"><b>通知接收人</b><button type="button" class="button ghost small" id="botRefreshSessions" ${bot.id?'':'disabled'}>${botBusyLabel('sessions','refresh','刷新成员列表','刷新中…')}</button></div><p class="muted bot-hint">${lfT(`只列出在${escapeHTML(name)}中与本 Bot 单聊并完成账号绑定的成员。保存时先向该成员发送一条试发消息，平台确认送达后才会保存；LOOP 的完成、失败和待处理通知会以单聊发送给他。关闭“启用对话”后通知仍可发送。`,`Only members who have a direct chat with this bot in ${escapeHTML(botChannelLabel(bot.channel))} and have linked their account are listed. Saving first sends them a trial message and saves once the platform confirms delivery. LOOP completion, failure and pending notifications go to them as direct messages. Notifications still send when chat is turned off.`)}</p><div class="bot-current">${current}</div><input class="input" id="botSessionSearch" type="search" placeholder="搜索成员" value="${escapeHTML(botUI.query)}"><div id="botSessionList" class="bot-sessions">${botSessionHTML()}</div>${result}<div class="bot-save-row"><button type="button" class="button primary" id="botSaveTarget" ${changed?'':'disabled'}>${bot.target?botBusyLabel('target','send','试发并保存','试发中…'):botBusyLabel('target','','保存','保存中…')}</button><button type="button" class="button ghost" id="botSendTest" ${verified&&bot.enabled&&!botUI.busy?'':'disabled'}>${botBusyLabel('test','send','重新试发','发送中…')}</button><button type="button" class="button ghost" data-bot-back ${botUI.busy?'disabled':''}>${lfT('返回列表','Back to list')}</button></div></fieldset>`;
+ const manualGroup=tg?`<div class="bot-manual-group"><label>${lfT('或手动填写 Telegram 群组 Chat ID','Or enter a Telegram group chat ID manually')}<input class="input" id="botManualGroupId" placeholder="-1001234567890" autocomplete="off"></label><label>${lfT('群组显示名称（可选）','Group label (optional)')}<input class="input" id="botManualGroupName" placeholder="${lfT('例如：发布通知群','e.g. Release Alerts')}" autocomplete="off"></label><div class="bot-save-row"><button type="button" class="button ghost" id="botVerifyManualGroup">${botBusyLabel('target','send',lfT('试发并保存群组','Test & Save Group'),lfT('试发中…','Testing…'))}</button></div></div>`:'';
+ return `<fieldset ${!manage||botUI.busy?'disabled':''}><div class="bot-bar"><b>${tg?lfT('通知接收目标','Notification target'):'通知接收人'}</b><button type="button" class="button ghost small" id="botRefreshSessions" ${bot.id?'':'disabled'}>${botBusyLabel('sessions','refresh',tg?lfT('刷新列表','Refresh list'):'刷新成员列表','刷新中…')}</button></div><p class="muted bot-hint">${tg?lfT('可选择已绑定账号的成员单聊、已发现的群组，或在下方手动填写群组 Chat ID。保存前会先发送一条试发消息确认送达。','Pick a linked user DM, a discovered Telegram group, or enter a numeric group chat ID below. A trial message is sent before saving.'):lfT(`只列出在${escapeHTML(name)}中与本 Bot 单聊并完成账号绑定的成员。保存时先向该成员发送一条试发消息，平台确认送达后才会保存；LOOP 的完成、失败和待处理通知会以单聊发送给他。关闭“启用对话”后通知仍可发送。`,`Only members who have a direct chat with this bot in ${escapeHTML(botChannelLabel(bot.channel))} and have linked their account are listed. Saving first sends them a trial message and saves once the platform confirms delivery. LOOP completion, failure and pending notifications go to them as direct messages. Notifications still send when chat is turned off.`)}</p><div class="bot-current">${current}</div><input class="input" id="botSessionSearch" type="search" placeholder="${tg?lfT('搜索成员或群组','Search members or groups'):'搜索成员'}" value="${escapeHTML(botUI.query)}"><div id="botSessionList" class="bot-sessions">${botSessionHTML()}</div>${manualGroup}${result}<div class="bot-save-row"><button type="button" class="button primary" id="botSaveTarget" ${changed?'':'disabled'}>${bot.target?botBusyLabel('target','send','试发并保存','试发中…'):botBusyLabel('target','','保存','保存中…')}</button><button type="button" class="button ghost" id="botSendTest" ${verified&&bot.enabled&&!botUI.busy?'':'disabled'}>${botBusyLabel('test','send','重新试发','发送中…')}</button><button type="button" class="button ghost" data-bot-back ${botUI.busy?'disabled':''}>${lfT('返回列表','Back to list')}</button></div></fieldset>`;
 }
 function botTestPaneHTML(bot:BotRecord,manage:boolean):string{
  const ready=!!(bot.enabled&&bot.target);
@@ -551,13 +649,14 @@ function botSwitchTab(tab:string):void{
 }
 function botOpenEditor(bot:BotRecord|null):void{
  if(botUI.busy||(!bot&&!canCreateBot()))return;
- botUI.selected=bot?structuredClone(bot):{name:'',botId:'',channel:'wecom',writeApproval:'readonly',enabled:true,projectId:state.projectFilter};
+ const defCh:BotChannelId=typeof document!=='undefined'&&document.documentElement?.lang?.toLowerCase().startsWith('en')?'telegram':'wecom';
+ botUI.selected=bot?structuredClone(bot):{name:'',botId:'',channel:defCh,writeApproval:'readonly',enabled:true,projectId:state.projectFilter};
  Object.assign(botUI,{step:1,sessions:[],query:'',testResult:'',error:''});
  if(botUI.tab==='edit'){botMotion('tab',0);renderBots()}else botSwitchTab('edit');
 }
 function botGoStep(step:number,options:{render?:boolean}={}):boolean{
  const bot=botUI.selected;if(!bot||botUI.busy||step===botUI.step)return false;
- if(step===2&&botChannel(bot)!=='wecom'&&!botWebhook(bot)&&bot.id)loadBotTenant(bot.id);
+ if(step===2&&botNeedsTenant(bot)&&bot.id)loadBotTenant(bot.id);
  if(!botStepAllowed(bot,step)){toast(bot.id?'请先选择并保存接收会话':'请先保存凭据','warn');return false}
  if(botUI.step===1&&bot.id&&botCredentialsDirty(bot)){toast('凭据有未保存的修改，请先保存','warn');return false}
  botMotion('step',{dir:step>botUI.step?1:-1,from:botUI.step});botUI.step=step;botUI.testResult='';
@@ -605,6 +704,24 @@ function captureBotDraft(host:Element):void{
  const writeApprovalEl=botFormInput(form,'writeApproval');if(writeApprovalEl)bot.writeApproval=writeApprovalEl.value;
  const tenantKeyEl=botFormInput(form,'tenantKey');if(tenantKeyEl)bot._tenantKey=tenantKeyEl.value;
  const cardTemplateEl=botFormInput(form,'cardTemplateId');if(cardTemplateEl)bot._cardTemplateId=cardTemplateEl.value;
+ const whUrlEl=botFormInput(form,'webhookUrl');if(whUrlEl)bot._webhookUrl=whUrlEl.value;
+ const whSigEl=botFormInput(form,'webhookSigningSecret');if(whSigEl)bot._signingSecret=whSigEl.value;
+ const whClearSigEl=botFormInput(form,'webhookClearSigningSecret');if(whClearSigEl)bot._clearSigningSecret=!!whClearSigEl.checked;
+ const whHdrEl=form.elements.namedItem('webhookHeaders') as HTMLTextAreaElement|null;if(whHdrEl)bot._headersText=whHdrEl.value;
+ const whClearHdrEl=botFormInput(form,'webhookClearHeaders');if(whClearHdrEl)bot._clearHeaders=!!whClearHdrEl.checked;
+ const whTplEl=form.elements.namedItem('webhookBodyTemplate') as HTMLTextAreaElement|null;if(whTplEl)bot._bodyTemplate=whTplEl.value;
+ const allowedEl=form.elements.namedItem('allowedChatIds') as HTMLTextAreaElement|null;if(allowedEl)bot._allowedChatIdsText=allowedEl.value;
+ const langEl=form.elements.namedItem('defaultLanguage') as HTMLSelectElement|null;if(langEl)bot.defaultLanguage=langEl.value;
+}
+function parseBotWebhookHeaders(raw:string|undefined):Record<string,string>|undefined{
+ const lines=String(raw||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+ if(!lines.length)return undefined;
+ const out:Record<string,string>={};
+ for(const line of lines){const idx=line.indexOf(':');if(idx>0)out[line.slice(0,idx).trim()]=line.slice(idx+1).trim()}
+ return Object.keys(out).length?out:undefined;
+}
+function parseBotAllowedChatIDs(raw:string|undefined):string[]{
+ return String(raw||'').split(/[\s,]+/).map(s=>s.trim()).filter(Boolean);
 }
 function botSaveSelected(saved:BotRecord):void{const index=botUI.items.findIndex(b=>b.id===saved.id);if(index<0)botUI.items.push(saved);else botUI.items[index]=saved;botUI.selected=structuredClone(saved);botUI.error='';nodeBotCache.delete(botUI.projectId)}
 function bindBotEditor(host:Element):void{
@@ -625,14 +742,17 @@ function bindBotEditor(host:Element):void{
    if(!form.isConnected||botUI.busy||!botUI.selected)return;
    captureBotDraft(host);
    const bot=botUI.selected,projectId=botUI.projectId,revision=botUI.revision,creating=!bot.id;
-   const dingtalk=botChannel(bot)==='dingtalk';
-   const missing=['name','botId',...(creating?['secret']:[]),...(creating&&dingtalk?['tenantKey']:[])].map(name=>botFormInput(form,name)).filter((input):input is HTMLInputElement=>!!input&&!input.value.trim());
+   const ch=botChannel(bot),dingtalk=ch==='dingtalk',genericWH=ch==='webhook';
+   const requiredFields=['name',...(botNeedsAppId(bot)?['botId']:[]),...(creating?(genericWH?['webhookUrl']:['secret']):[]),...(creating&&dingtalk?['tenantKey']:[])];
+   const missing=requiredFields.map(name=>botFormInput(form,name)).filter((input):input is HTMLInputElement=>!!input&&!input.value.trim());
    if(missing.length){
     botShake(missing);
     const c=botChannelInfo(bot);
     const credentials=dingtalk?`${c.app}, ${c.secret}, and the organization’s CorpId`:`${c.app}, and ${c.secret}`;
     const message=botWebhook(bot)
      ?lfT(creating?'请填写名称和 Webhook 地址':'请填写名称',creating?'Enter a name and the webhook address.':'Enter a name.')
+     :!botNeedsAppId(bot)
+     ?lfT(creating?`请填写名称和 ${c.secret}`:'请填写名称',creating?`Enter a name and ${c.secret}.`:'Enter a name.')
      :creating
      ?lfT(`请填写名称、${c.app}、${c.secret}${dingtalk?' 和企业 CorpId':''}`,`Enter a credential name, ${credentials}.`)
      :lfT(`请填写名称和 ${c.app}`,`Enter a credential name and ${c.app}.`);
@@ -658,9 +778,27 @@ function bindBotEditor(host:Element):void{
     tenantKey?:string;
     cardTemplateId?:string;
     targetId?:string;
-   }={projectId,name:bot.name,channel:botChannel(bot),botId:bot.botId,enabled:bot.enabled,model:bot.model,interactionEnabled:bot.interactionEnabled,writeApproval:botWriteApproval(bot),secret:botFormInput(form,'secret')?.value||''};
+    defaultLanguage?:string;
+    allowedChatIds?:string[];
+    webhook?:{url?:string;signingSecret?:string;headers?:Record<string,string>;bodyTemplate?:string;clearSigningSecret?:boolean;clearHeaders?:boolean};
+   }={projectId,name:bot.name,channel:ch,botId:bot.botId,enabled:bot.enabled,model:bot.model,interactionEnabled:bot.interactionEnabled,writeApproval:botWriteApproval(bot),secret:botFormInput(form,'secret')?.value||''};
    if(stored)payload.configVersion=stored.configVersion;
    if(dingtalk){payload.tenantKey=(botFormInput(form,'tenantKey')?.value||'').trim();payload.cardTemplateId=(botFormInput(form,'cardTemplateId')?.value||'').trim()}
+   if(ch==='telegram'){
+    payload.defaultLanguage=bot.defaultLanguage||'';
+    if(bot._allowedChatIdsText!==undefined)payload.allowedChatIds=parseBotAllowedChatIDs(bot._allowedChatIdsText);
+   }
+   if(genericWH){
+    const headers=parseBotWebhookHeaders(bot._headersText);
+    payload.webhook={
+     url:(bot._webhookUrl||'').trim(),
+     signingSecret:(bot._signingSecret||'').trim(),
+     ...(headers?{headers}:{}),
+     bodyTemplate:bot._bodyTemplate??'',
+     clearSigningSecret:!!bot._clearSigningSecret,
+     clearHeaders:!!bot._clearHeaders,
+    };
+   }
    if(bot.id&&!payload.secret&&bot.botId===botStoredBot(bot)?.botId&&bot._targetChanged)payload.targetId=bot.target?.id||'';
    if(bot._targetChanged&&(payload.secret||!bot.id)){toast('请先保存凭据，再刷新并选择目标','warn');return}
    botUI.busy=true;botUI.busyAction='save';renderBots();
@@ -691,7 +829,7 @@ function bindBotEditor(host:Element):void{
   if(botCredentialsDirty(bot)){toast('请先保存凭据，再刷新并选择目标','warn');return}
   botUI.busy=true;botUI.busyAction='target';renderBots();
   let saved:BotRecord|null=null;const wecom=botChannel(stored)==='wecom';
-  const put=(pendingTargetAction:string)=>api<BotRecord>(`/api/notification-bots/${encodeURIComponent(bot.id||'')}`,{method:'PUT',body:JSON.stringify({projectId,name:stored.name,channel:botChannel(stored),botId:stored.botId,enabled:stored.enabled,model:stored.model,interactionEnabled:stored.interactionEnabled,writeApproval:botWriteApproval(stored),secret:'',targetId:bot.target?.id||'',configVersion:stored.configVersion,pendingTargetAction})});
+  const put=(pendingTargetAction:string)=>api<BotRecord>(`/api/notification-bots/${encodeURIComponent(bot.id||'')}`,{method:'PUT',body:JSON.stringify({projectId,name:stored.name,channel:botChannel(stored),botId:stored.botId,enabled:stored.enabled,model:stored.model,interactionEnabled:stored.interactionEnabled,writeApproval:botWriteApproval(stored),secret:'',targetId:bot.target?.id||'',targetType:bot.target?.type||'',targetName:bot.target?.name||'',configVersion:stored.configVersion,pendingTargetAction})});
   try{
    try{saved=await put('')}
    catch(e){
@@ -707,6 +845,21 @@ function bindBotEditor(host:Element):void{
    if(!wecom&&saved.target)botUI.testResult=saved.target.name;
   }catch(e){if(revision===botUI.revision)botUI.error=(e as Error).message}
   finally{botUI.busy=false;botUI.busyAction='';if(wecom&&saved?.target&&botUI.tab==='edit'&&botUI.selected?.id===saved.id&&botGoStep(3,{render:false}))botMotion('check',2);renderBots()}
+ });
+ host.querySelector('#botVerifyManualGroup')?.addEventListener('click',async()=>{
+  const bot=botUI.selected,stored=botStoredBot(bot);if(botUI.busy||!bot?.id||!stored)return;
+  const groupId=(host.querySelector<HTMLInputElement>('#botManualGroupId')?.value||'').trim();
+  const groupName=(host.querySelector<HTMLInputElement>('#botManualGroupName')?.value||'').trim();
+  if(!groupId){toast(lfT('请填写 Telegram 群组 Chat ID','Enter a Telegram group chat ID'),'warn');return}
+  const projectId=botUI.projectId,revision=botUI.revision;
+  botUI.busy=true;botUI.busyAction='target';renderBots();
+  try{
+   const saved=await api<BotRecord>(`/api/notification-bots/${encodeURIComponent(bot.id)}`,{method:'PUT',body:JSON.stringify({projectId,name:stored.name,channel:botChannel(stored),botId:stored.botId,enabled:stored.enabled,model:stored.model,interactionEnabled:stored.interactionEnabled,writeApproval:botWriteApproval(stored),secret:'',targetId:groupId,targetType:'group',targetName:groupName,configVersion:stored.configVersion})});
+   if(revision!==botUI.revision||projectId!==state.projectFilter)return;
+   botSaveSelected(saved);botUI.testResult=saved.target?.name||groupId;
+   toast(lfT(`试发成功，已保存群组 ${botUI.testResult}`,`Trial message sent. Saved group ${botUI.testResult}`),'ok',2600,{data:true});
+  }catch(e){if(revision===botUI.revision)botUI.error=(e as Error).message}
+  finally{botUI.busy=false;botUI.busyAction='';renderBots()}
  });
  host.querySelector('#botSendTest')?.addEventListener('click',async()=>{
   const bot=botUI.selected;if(botUI.busy||!bot?.id)return;
