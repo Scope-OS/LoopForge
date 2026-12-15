@@ -87,7 +87,7 @@ func (r *NotificationsRepo) decodeBots(rows []notificationBotRow) ([]domain.Noti
 			return nil, err
 		}
 		b.CredentialFormat = formats[row.ID]
-		if b.Target != nil && b.ChannelKind() != domain.BotChannelWeCom && !b.IsWebhook() {
+		if b.Target != nil && b.ChannelKind() != domain.BotChannelWeCom && !b.IsWebhook() && b.Target.Type != "group" {
 			// The verification lives on the target's binding: revocation
 			// or re-binding clears it, so read it instead of the snapshot.
 			target := *b.Target
@@ -846,8 +846,8 @@ func (r *NotificationsRepo) enqueueNotification(tx *gorm.DB, key string, binding
 	if item.WaitingPolicy == "" {
 		item.WaitingPolicy = "actionable"
 	}
-	if binding.Mentions != nil && bot.IsWebhook() {
-		mentions, err := domain.NormalizeBotMentions(*binding.Mentions)
+	if binding.Mentions != nil && bot.SupportsMentions() {
+		mentions, err := domain.NormalizeBotMentionsForChannel(bot.ChannelKind(), *binding.Mentions)
 		if err != nil {
 			return err
 		}
@@ -914,8 +914,13 @@ func (r *NotificationsRepo) validateNotificationBindings(db *gorm.DB, projectID 
 		if bot.Target == nil {
 			return fmt.Errorf("请先为通知 Bot 绑定接收会话")
 		}
-		if binding.Mentions != nil && !binding.Mentions.Empty() && !bot.IsWebhook() {
-			return fmt.Errorf("只有企业微信群机器人可以在通知里提醒成员")
+		if binding.Mentions != nil && !binding.Mentions.Empty() {
+			if !bot.SupportsMentions() {
+				return fmt.Errorf("只有支持提醒的 Webhook 渠道可以在通知里提醒成员")
+			}
+			if _, err := domain.NormalizeBotMentionsForChannel(bot.ChannelKind(), *binding.Mentions); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
