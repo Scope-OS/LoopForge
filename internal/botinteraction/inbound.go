@@ -22,7 +22,8 @@ const (
 	// The first message of an unlocked configuration only discovers the
 	// candidate enterprise; it is not processed. Say what unblocks it, so the
 	// sender is not left waiting for a retry that cannot succeed.
-	noticeTenantPending = "机器人正在完成企业确认：请 Bot 管理员在平台「项目 → 机器人」打开本 Bot，到第②步「企业确认」点击“确认企业”，然后重发消息。"
+	noticeTenantPending   = "机器人正在完成企业确认：请 Bot 管理员在平台「项目 → 机器人」打开本 Bot，到第②步「企业确认」点击“确认企业”，然后重发消息。"
+	noticeTenantPendingEN = "Workspace/server confirmation is pending: ask a bot admin to open Project → Bots in LoopForge and confirm the workspace/server, then resend your message."
 	noticeUnsupported   = "目前只支持文字消息，请发送文字。"
 	noticeTooLong       = "消息超过 8000 字，请精简后重新发送。"
 )
@@ -387,7 +388,7 @@ func (s *Service) tenantGate(bot domain.NotificationBot, ev InboundEvent) (strin
 		}
 		return "", true, nil
 	}
-	return noticeTenantPending, true, nil
+	return bot.EffectiveLocale(ev.Text).Text(noticeTenantPending, noticeTenantPendingEN), true, nil
 }
 
 // enqueueNotice persists a fixed reply for an event the model must not see.

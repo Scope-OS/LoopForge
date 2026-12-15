@@ -84,6 +84,33 @@ var channelSpecs = map[string]ChannelSpec{
 		ImmutableBotID:       true,
 		DefaultLocale:        "en",
 	},
+	BotChannelSlack: {
+		Kind:                 BotChannelSlack,
+		SupportsInteraction:  true,
+		RequiresTenantLock:   true,
+		SupportsCards:        true,
+		SupportsGroupTargets: true,
+		ImmutableBotID:       true,
+		DefaultLocale:        "en",
+	},
+	BotChannelDiscord: {
+		Kind:                 BotChannelDiscord,
+		SupportsInteraction:  true,
+		RequiresTenantLock:   true,
+		SupportsCards:        true,
+		SupportsGroupTargets: true,
+		ImmutableBotID:       true,
+		DefaultLocale:        "en",
+	},
+	BotChannelCustomBridge: {
+		Kind:                 BotChannelCustomBridge,
+		SupportsInteraction:  true,
+		RequiresTenantLock:   false,
+		SupportsCards:        true,
+		SupportsGroupTargets: true,
+		ImmutableBotID:       true,
+		DefaultLocale:        "en",
+	},
 }
 
 // KnownChannelKind reports whether kind is a registered Bot channel identifier.

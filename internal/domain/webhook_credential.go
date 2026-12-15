@@ -53,33 +53,40 @@ func MergeWebhookCredential(existing, patch WebhookCredential, clearSigningSecre
 	case out.SigningSecret == "":
 		out.SigningSecret = existing.SigningSecret
 	}
+	out.Headers = mergeHeaders(existing.Headers, patch.Headers, clearHeaders)
+	return out
+}
+
+func mergeHeaders(existing, patch map[string]string, clear bool) map[string]string {
 	switch {
-	case clearHeaders:
-		out.Headers = nil
-	case patch.Headers == nil:
-		if len(existing.Headers) > 0 {
-			out.Headers = make(map[string]string, len(existing.Headers))
-			for k, v := range existing.Headers {
-				out.Headers[k] = v
-			}
+	case clear:
+		return nil
+	case patch == nil:
+		if len(existing) == 0 {
+			return nil
 		}
+		out := make(map[string]string, len(existing))
+		for k, v := range existing {
+			out[k] = v
+		}
+		return out
 	default:
-		out.Headers = make(map[string]string, len(patch.Headers))
-		for k, v := range patch.Headers {
+		out := make(map[string]string, len(patch))
+		for k, v := range patch {
 			key := strings.TrimSpace(k)
 			if key == "" {
 				continue
 			}
 			if v == "" {
-				if prev, ok := lookupHeaderCaseInsensitive(existing.Headers, key); ok {
-					out.Headers[key] = prev
+				if prev, ok := lookupHeaderCaseInsensitive(existing, key); ok {
+					out[key] = prev
 					continue
 				}
 			}
-			out.Headers[key] = v
+			out[key] = v
 		}
+		return out
 	}
-	return out
 }
 
 func lookupHeaderCaseInsensitive(m map[string]string, target string) (string, bool) {

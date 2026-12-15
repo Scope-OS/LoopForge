@@ -80,10 +80,44 @@ func (s *Service) checkPushTarget(bot domain.NotificationBot, sender string, req
 	return binding, nil
 }
 
-var telegramGroupIDPattern = regexp.MustCompile(`^-?[0-9]{5,25}$`)
+var (
+	telegramGroupIDPattern = regexp.MustCompile(`^-?[0-9]{5,25}$`)
+	slackChannelIDPattern  = regexp.MustCompile(`^[CG][A-Z0-9]{6,32}$`)
+	discordChannelPattern  = regexp.MustCompile(`^[0-9]{15,25}$`)
+)
 
-// VerifyGroupPushTarget verifies a group chat target (such as a Telegram group)
-// with a live trial message before saving it on the Bot configuration.
+func validateGroupTargetID(bot domain.NotificationBot, chatID string) (string, error) {
+	switch bot.ChannelKind() {
+	case domain.BotChannelTelegram:
+		if !telegramGroupIDPattern.MatchString(chatID) {
+			return "", errors.New("enter a valid numeric group chat ID (e.g. -1001234567890)")
+		}
+		return "Telegram group " + chatID, nil
+	case domain.BotChannelSlack:
+		if !slackChannelIDPattern.MatchString(chatID) {
+			return "", errors.New("enter a valid Slack channel ID (e.g. C012AB3CD)")
+		}
+		return "Slack channel " + chatID, nil
+	case domain.BotChannelDiscord:
+		if !discordChannelPattern.MatchString(chatID) {
+			return "", errors.New("enter a valid Discord channel ID (snowflake)")
+		}
+		return "Discord channel " + chatID, nil
+	case domain.BotChannelCustomBridge:
+		if chatID == "" || len(chatID) > 191 || strings.ContainsAny(chatID, " \t\r\n") {
+			return "", errors.New("enter a valid bridge target room/channel ID")
+		}
+		return "Bridge room " + chatID, nil
+	default:
+		if chatID == "" || len(chatID) > 191 {
+			return "", errors.New("enter a valid group chat ID")
+		}
+		return "Group " + chatID, nil
+	}
+}
+
+// VerifyGroupPushTarget verifies a group chat target (such as a Telegram group
+// or Slack/Discord channel) with a live trial message before saving it on the Bot configuration.
 func (s *Service) VerifyGroupPushTarget(ctx context.Context, bot domain.NotificationBot, chatID, name string) (domain.BotChat, error) {
 	if !bot.SupportsGroupTargets() {
 		return domain.BotChat{}, errors.New("this channel does not support group notification targets")
@@ -92,12 +126,13 @@ func (s *Service) VerifyGroupPushTarget(ctx context.Context, bot domain.Notifica
 		return domain.BotChat{}, errors.New("机器人已停用")
 	}
 	chatID = strings.TrimSpace(chatID)
-	if !telegramGroupIDPattern.MatchString(chatID) {
-		return domain.BotChat{}, errors.New("enter a valid numeric group chat ID (e.g. -1001234567890)")
+	defaultLabel, err := validateGroupTargetID(bot, chatID)
+	if err != nil {
+		return domain.BotChat{}, err
 	}
 	label := strings.TrimSpace(name)
 	if label == "" {
-		label = "Telegram group " + chatID
+		label = defaultLabel
 	}
 	target := domain.BotChat{ID: chatID, Name: label, Type: "group"}
 	now := time.Now().UTC()

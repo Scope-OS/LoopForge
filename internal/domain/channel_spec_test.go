@@ -15,6 +15,9 @@ func TestChannelSpecRegistryAndLengthConstraint(t *testing.T) {
 		BotChannelSlackWebhook,
 		BotChannelDiscordWebhook,
 		BotChannelWebhook,
+		BotChannelSlack,
+		BotChannelDiscord,
+		BotChannelCustomBridge,
 	}
 	for _, kind := range all {
 		if len(kind) == 0 || len(kind) > 16 {
@@ -46,6 +49,19 @@ func TestChannelSpecRegistryAndLengthConstraint(t *testing.T) {
 	if !(NotificationBot{Channel: BotChannelWeComWebhook}).MentionUsesMobiles() {
 		t.Fatal("wecom_webhook must allow mobile mentions")
 	}
+
+	slack := NotificationBot{Channel: BotChannelSlack}
+	if slack.IsWebhook() || !slack.RequiresTenantLock() || !slack.SupportsInteraction() || !slack.SupportsCards() || !slack.SupportsGroupTargets() {
+		t.Fatalf("unexpected slack spec: %+v", slack.Spec())
+	}
+	discord := NotificationBot{Channel: BotChannelDiscord}
+	if discord.IsWebhook() || !discord.RequiresTenantLock() || !discord.SupportsInteraction() || !discord.SupportsCards() || !discord.SupportsGroupTargets() {
+		t.Fatalf("unexpected discord spec: %+v", discord.Spec())
+	}
+	bridge := NotificationBot{Channel: BotChannelCustomBridge}
+	if bridge.IsWebhook() || bridge.RequiresTenantLock() || !bridge.SupportsInteraction() || !bridge.SupportsCards() || !bridge.SupportsGroupTargets() {
+		t.Fatalf("unexpected custom_bridge spec: %+v", bridge.Spec())
+	}
 }
 
 func TestEffectiveLocaleResolution(t *testing.T) {
@@ -67,5 +83,11 @@ func TestEffectiveLocaleResolution(t *testing.T) {
 	feishu := NotificationBot{Channel: BotChannelFeishu}
 	if got := feishu.EffectiveLocale(""); got != locale.Chinese {
 		t.Fatalf("feishu default = %q, want zh", got)
+	}
+	for _, ch := range []string{BotChannelSlack, BotChannelDiscord, BotChannelCustomBridge} {
+		bot := NotificationBot{Channel: ch}
+		if got := bot.EffectiveLocale(""); got != locale.English {
+			t.Fatalf("%s default = %q, want en", ch, got)
+		}
 	}
 }
