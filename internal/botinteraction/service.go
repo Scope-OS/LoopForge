@@ -68,6 +68,7 @@ func New(store *repo.Store) *Service {
 	s.channels[ChannelTelegram] = newTelegramChannel(s)
 	s.channels[ChannelSlack] = newSlackChannel(s)
 	s.channels[ChannelDiscord] = newDiscordChannel(s)
+	s.channels[ChannelCustomBridge] = newBridgeChannel(s)
 	return s
 }
 

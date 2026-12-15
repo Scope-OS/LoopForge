@@ -155,6 +155,14 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 			BotToken string `json:"botToken"`
 			AppToken string `json:"appToken"`
 		} `json:"slack"`
+		Bridge *struct {
+			OutboundURL         string            `json:"outboundUrl"`
+			OutboundSecret      string            `json:"outboundSecret"`
+			InboundSecret       string            `json:"inboundSecret"`
+			Headers             map[string]string `json:"headers"`
+			ClearOutboundSecret bool              `json:"clearOutboundSecret"`
+			ClearHeaders        bool              `json:"clearHeaders"`
+		} `json:"bridge"`
 		// TenantKey is the DingTalk CorpId entered by the administrator.
 		TenantKey *string `json:"tenantKey"`
 		// CardTemplateID is the DingTalk interactive card template for
@@ -314,6 +322,19 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 				req.BotID = "discord-pending"
 			}
 		}
+	} else if channel == domain.BotChannelCustomBridge {
+		if old != nil {
+			req.BotID = old.BotID
+		} else {
+			rawURL := strings.TrimSpace(req.Secret)
+			if req.Bridge != nil && strings.TrimSpace(req.Bridge.OutboundURL) != "" {
+				rawURL = strings.TrimSpace(req.Bridge.OutboundURL)
+			}
+			if rawURL != "" {
+				sum := sha256.Sum256([]byte(rawURL))
+				req.BotID = "bridge-" + hex.EncodeToString(sum[:8])
+			}
+		}
 	}
 	maxSecretLen := 512
 	if channel == domain.BotChannelWebhook || channel == domain.BotChannelSlack || channel == domain.BotChannelCustomBridge {
@@ -432,6 +453,53 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 		secretChanged := old == nil || (req.Webhook != nil && (strings.TrimSpace(req.Webhook.URL) != "" || strings.TrimSpace(req.Webhook.SigningSecret) != "" || req.Webhook.Headers != nil || req.Webhook.ClearSigningSecret || req.Webhook.ClearHeaders)) || req.Secret != ""
 		if secretChanged {
 			encoded, err := domain.EncodeWebhookCredential(merged)
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+			req.Secret = encoded
+		}
+	} else if channel == domain.BotChannelCustomBridge {
+		var existing domain.BridgeCredential
+		if old != nil {
+			if rawOld, err := h.repo.BotCredential(old.ID); err == nil && rawOld != "" {
+				existing, _ = domain.DecodeBridgeCredential(rawOld)
+			}
+		}
+		patch := domain.BridgeCredential{}
+		if req.Bridge != nil {
+			patch.OutboundURL = req.Bridge.OutboundURL
+			patch.OutboundSecret = req.Bridge.OutboundSecret
+			patch.InboundSecret = req.Bridge.InboundSecret
+			patch.Headers = req.Bridge.Headers
+		} else if req.Secret != "" {
+			if decoded, err := domain.DecodeBridgeCredential(req.Secret); err == nil {
+				patch = decoded
+			}
+		}
+		clearSig := req.Bridge != nil && req.Bridge.ClearOutboundSecret
+		clearHeaders := req.Bridge != nil && req.Bridge.ClearHeaders
+		merged := domain.MergeBridgeCredential(existing, patch, clearSig, clearHeaders)
+		validURL, err := botinteraction.ValidateGenericWebhookURL(merged.OutboundURL, os.Getenv("AGENTFLOW_WEBHOOK_ALLOWED_HOSTS"))
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+			return
+		}
+		merged.OutboundURL = validURL
+		validHeaders, err := domain.ValidateWebhookHeaders(merged.Headers)
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+			return
+		}
+		merged.Headers = validHeaders
+		if len(strings.TrimSpace(merged.InboundSecret)) < 16 {
+			c.JSON(400, gin.H{"error": "bridge inbound signing secret must be at least 16 characters", "code": "credential_invalid"})
+			return
+		}
+		bot.Bridge = domain.SanitizeBridgeSettings(bot.ID, merged)
+		secretChanged := old == nil || (req.Bridge != nil && (strings.TrimSpace(req.Bridge.OutboundURL) != "" || strings.TrimSpace(req.Bridge.OutboundSecret) != "" || strings.TrimSpace(req.Bridge.InboundSecret) != "" || req.Bridge.Headers != nil || req.Bridge.ClearOutboundSecret || req.Bridge.ClearHeaders)) || req.Secret != ""
+		if secretChanged {
+			encoded, err := domain.EncodeBridgeCredential(merged)
 			if err != nil {
 				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
 				return
