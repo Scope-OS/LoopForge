@@ -67,6 +67,7 @@ func New(store *repo.Store) *Service {
 	s.channels[ChannelWebhook] = newGenericWebhookChannel()
 	s.channels[ChannelTelegram] = newTelegramChannel(s)
 	s.channels[ChannelSlack] = newSlackChannel(s)
+	s.channels[ChannelDiscord] = newDiscordChannel(s)
 	return s
 }
 

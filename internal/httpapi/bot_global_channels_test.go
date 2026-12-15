@@ -210,4 +210,36 @@ func TestGlobalChannelsSaveMergeAndSecretIsolation(t *testing.T) {
 	if err != nil || mergedSlack.BotToken != slackBotTok || mergedSlack.AppToken != newAppTok {
 		t.Fatalf("merged slack cred = %+v, err=%v", mergedSlack, err)
 	}
+
+	// 5. Create interactive Discord bot with optional Guild ID and verify secret isolation.
+	nh.service.Interactions.RegisterChannel(&fakeGlobalChannel{
+		kind: domain.BotChannelDiscord,
+		verify: botinteraction.Verification{
+			BotID:       "111222333444555666",
+			BotUsername: "loopforge_dc",
+		},
+	})
+	dcTok := "MTIzNDU2Nzg5MDEyMzQ1Njc4." + "AbCdEf." + "GhIjKlMnOpQrStUvWxYz0123456789"
+	recDC := cvBDirectHandlerRequest(t, f, http.MethodPost, "/api/notification-bots", map[string]any{
+		"projectId":          "platform",
+		"name":               "Discord Bot",
+		"channel":            "discord",
+		"secret":             dcTok,
+		"tenantKey":          "999000111222333444",
+		"enabled":            true,
+		"interactionEnabled": true,
+	}, nh.bots, nil, true)
+	if recDC.Code != 200 {
+		t.Fatalf("create discord bot status=%d body=%s", recDC.Code, recDC.Body.String())
+	}
+	var createdDC domain.NotificationBot
+	if err := json.Unmarshal(recDC.Body.Bytes(), &createdDC); err != nil {
+		t.Fatal(err)
+	}
+	if createdDC.BotID != "111222333444555666" || createdDC.BotUsername != "loopforge_dc" || createdDC.TenantExpected != "999000111222333444" {
+		t.Fatalf("created discord = %+v", createdDC)
+	}
+	if strings.Contains(recDC.Body.String(), "GhIjKlMnOpQrStUvWxYz0123456789") {
+		t.Fatalf("discord response leaked token: %s", recDC.Body.String())
+	}
 }

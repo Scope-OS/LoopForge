@@ -298,6 +298,22 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 				req.BotID = "slack-pending"
 			}
 		}
+	} else if channel == domain.BotChannelDiscord {
+		if req.Secret != "" {
+			tok, err := botinteraction.ValidateDiscordToken(req.Secret)
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+			req.Secret = tok
+		}
+		if req.BotID == "" {
+			if old != nil {
+				req.BotID = old.BotID
+			} else {
+				req.BotID = "discord-pending"
+			}
+		}
 	}
 	maxSecretLen := 512
 	if channel == domain.BotChannelWebhook || channel == domain.BotChannelSlack || channel == domain.BotChannelCustomBridge {
@@ -451,6 +467,27 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 				return
 			}
 			bot.CardTemplateID = tpl
+		}
+	} else if (channel == domain.BotChannelSlack || channel == domain.BotChannelDiscord) && req.TenantKey != nil {
+		tk := strings.TrimSpace(*req.TenantKey)
+		switch {
+		case tk == "":
+			if old != nil && old.TenantState == domain.BotTenantLocked && old.TenantKey != "" {
+				c.JSON(400, gin.H{"error": "组织/工作区已确认，更换请新建配置", "code": "immutable_field"})
+				return
+			}
+			bot.TenantExpected = ""
+		case len(tk) > 191 || strings.ContainsAny(tk, " \t\r\n"):
+			c.JSON(400, gin.H{"error": "组织/服务器 ID 格式无效"})
+			return
+		case old != nil && old.TenantState == domain.BotTenantLocked && tk != old.TenantKey:
+			c.JSON(400, gin.H{"error": "组织/服务器已确认，更换请新建配置", "code": "immutable_field"})
+			return
+		default:
+			bot.TenantExpected = tk
+			if user, ok := h.requestUser(c.Request, true); ok && user != nil {
+				bot.TenantExpectedBy = user.ID
+			}
 		}
 	}
 	if req.Model != nil {

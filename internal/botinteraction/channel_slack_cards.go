@@ -235,7 +235,11 @@ func slackCardBlocks(card *PushCard, lang locale.Language) []map[string]any {
 }
 
 func decodeSlackCardAction(actionID, value, selectedValue string) (action, deliveryID, option string, ok bool) {
-	parts := strings.SplitN(strings.TrimSpace(actionID), "|", 4)
+	return decodeCompactCardAction(actionID, value, selectedValue)
+}
+
+func decodeCompactCardAction(encodedID, value, selectedValue string) (action, deliveryID, option string, ok bool) {
+	parts := strings.SplitN(strings.TrimSpace(encodedID), "|", 4)
 	if len(parts) < 3 {
 		return "", "", "", false
 	}
