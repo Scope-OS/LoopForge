@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -105,26 +106,37 @@ func (s *Service) accept(ctx context.Context, connected domain.NotificationBot, 
 			// node question it asked in this group.
 			return s.ignore(ev, "group_not_mentioned"), nil
 		}
-		notice, gated, err := s.tenantGate(bot, ev)
-		if err != nil {
-			return InboundAck{}, err
+		if !allowedChatGate(bot, ev) {
+			return s.ignore(ev, "chat_not_allowed"), nil
 		}
-		if gated {
-			if notice == "" {
-				return s.ignore(ev, "tenant_mismatch"), nil
+		if bot.RequiresTenantLock() {
+			notice, gated, err := s.tenantGate(bot, ev)
+			if err != nil {
+				return InboundAck{}, err
 			}
-			return s.enqueueNotice(item, ev, notice)
+			if gated {
+				if notice == "" {
+					return s.ignore(ev, "tenant_mismatch"), nil
+				}
+				return s.enqueueNotice(item, ev, notice)
+			}
 		}
 		if ev.Action != "" {
 			return s.acceptCardAction(bot, item, ev)
 		}
+		lang := bot.EffectiveLocale(ev.Text)
 		switch {
 		case ev.MsgType != "text":
-			return s.enqueueNotice(item, ev, noticeUnsupported)
+			return s.enqueueNotice(item, ev, lang.Text(noticeUnsupported, "Only text messages are supported right now. Please send text."))
 		case item.ContentLength > channelTextLimit:
-			return s.enqueueNotice(item, ev, noticeTooLong)
+			return s.enqueueNotice(item, ev, lang.Text(noticeTooLong, "Message exceeds 8000 characters. Please shorten it and try again."))
 		case strings.TrimSpace(ev.Text) == "":
 			return s.ignore(ev, "empty"), nil
+		}
+		if bot.ChannelKind() == ChannelTelegram && ev.ChatType == "single" && (strings.TrimSpace(ev.Text) == "/start" || strings.HasPrefix(strings.TrimSpace(ev.Text), "/start ")) {
+			if _, bindErr := s.Store.BotUserBinding(bot.IdentityScope(), ev.SenderID); bindErr == nil {
+				return s.enqueueNotice(item, ev, lang.Text("机器人已连接，直接发送问题即可开始对话；发送 /unbind 可解除绑定。", "Bot connected. Send any question to start chatting, or /unbind to unlink your account."))
+			}
 		}
 	}
 	if bot.ChannelKind() == domain.BotChannelWeCom && (DraftAction(ev.Action) || ClarifyAction(ev.Action)) {
@@ -293,24 +305,26 @@ func (s *Service) acceptDraftAction(bot domain.NotificationBot, item domain.BotI
 		}
 	}
 	if ev.Action == DraftActionSOP {
-		picked, err := s.Store.SetBotPendingDraftChoice(draft.ID, bot.ID, ev.SenderID, strings.TrimSpace(ev.Option), now)
+		choice := resolveDraftSelectChoice(s.draftCardByID(draft), DraftActionSOP, ev.Option)
+		picked, err := s.Store.SetBotPendingDraftChoice(draft.ID, bot.ID, ev.SenderID, choice, now)
 		if errors.Is(err, repo.ErrBotDraftNotPending) {
-			return InboundAck{Ignored: "sop_refused", Toast: "这个 LOOP 不可选", Card: s.draftCardByID(draft)}, nil
+			return InboundAck{Ignored: "sop_refused", Toast: bot.EffectiveLocale("").Text("这个 LOOP 不可选", "This LOOP is not selectable"), Card: s.draftCardByID(draft)}, nil
 		}
 		if err != nil {
 			return InboundAck{}, err
 		}
-		return InboundAck{Toast: "已选择 LOOP", Card: s.draftCardByID(picked)}, nil
+		return InboundAck{Toast: bot.EffectiveLocale("").Text("已选择 LOOP", "LOOP selected"), Card: s.draftCardByID(picked)}, nil
 	}
 	if ev.Action == DraftActionRepo {
-		picked, err := s.Store.SetBotPendingDraftRepository(draft.ID, bot.ID, ev.SenderID, strings.TrimSpace(ev.Option), now)
+		choice := resolveDraftSelectChoice(s.draftCardByID(draft), DraftActionRepo, ev.Option)
+		picked, err := s.Store.SetBotPendingDraftRepository(draft.ID, bot.ID, ev.SenderID, choice, now)
 		if errors.Is(err, repo.ErrBotDraftNotPending) {
-			return InboundAck{Ignored: "repo_refused", Toast: "这个仓库不可选", Card: s.draftCardByID(draft)}, nil
+			return InboundAck{Ignored: "repo_refused", Toast: bot.EffectiveLocale("").Text("这个仓库不可选", "This repository is not selectable"), Card: s.draftCardByID(draft)}, nil
 		}
 		if err != nil {
 			return InboundAck{}, err
 		}
-		return InboundAck{Toast: "已选择仓库", Card: s.draftCardByID(picked)}, nil
+		return InboundAck{Toast: bot.EffectiveLocale("").Text("已选择仓库", "Repository selected"), Card: s.draftCardByID(picked)}, nil
 	}
 	// Answer where the request was made: its conversation, threaded under
 	// the card (or the request when the card's message is unknown).
@@ -399,4 +413,37 @@ func channelLabel(kind string) string {
 		return ChannelWeCom
 	}
 	return kind
+}
+
+func allowedChatGate(bot domain.NotificationBot, ev InboundEvent) bool {
+	if len(bot.AllowedChatIDs) == 0 {
+		return true
+	}
+	for _, raw := range bot.AllowedChatIDs {
+		allowed := strings.TrimSpace(raw)
+		if allowed == "" {
+			continue
+		}
+		if allowed == ev.ChatID || (ev.ChatType == "single" && allowed == ev.SenderID) {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveDraftSelectChoice(card *PushCard, key, option string) string {
+	trimmed := strings.TrimSpace(option)
+	if !strings.HasPrefix(trimmed, "#") || card == nil {
+		return trimmed
+	}
+	idx, err := strconv.Atoi(strings.TrimPrefix(trimmed, "#"))
+	if err != nil || idx < 0 {
+		return trimmed
+	}
+	for _, sel := range card.Selects {
+		if sel.Key == key && idx < len(sel.Options) {
+			return sel.Options[idx].Value
+		}
+	}
+	return trimmed
 }

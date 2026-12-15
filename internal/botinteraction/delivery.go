@@ -23,7 +23,7 @@ const sendTimeout = 10 * time.Second
 // with the persisted key. WeCom and DingTalk have no verified idempotency:
 // unknown outcomes stop at reply_unknown for manual review.
 func sendPolicy(bot domain.NotificationBot) repo.BotSendPolicy {
-	return repo.BotSendPolicy{Idempotent: bot.ChannelKind() == domain.BotChannelFeishu}
+	return repo.BotSendPolicy{Idempotent: bot.PushIdempotent()}
 }
 
 // replyRoute rebuilds the routing data persisted with the interaction. A

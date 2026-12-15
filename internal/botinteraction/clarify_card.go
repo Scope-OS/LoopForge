@@ -177,8 +177,10 @@ func (s *Service) acceptClarifyAction(bot domain.NotificationBot, item domain.Bo
 	case ClarifyActionYes, ClarifyActionNo:
 		var pending *domain.BotClarifyPending
 		for i := range sess.Pending {
-			if sess.Pending[i].ID == ev.Option {
+			if sess.Pending[i].ID == ev.Option || (ev.Option != "" && strings.HasPrefix(sess.Pending[i].ID, ev.Option)) {
 				pending = &sess.Pending[i]
+				ev.Option = sess.Pending[i].ID
+				break
 			}
 		}
 		if pending == nil {
@@ -189,6 +191,11 @@ func (s *Service) acceptClarifyAction(bot domain.NotificationBot, item domain.Bo
 		}
 		card = clarifyConfirmCard(lang, sess.ID, *pending)
 	default:
+		if ev.Option == "" && ev.Route.MessageID != "" {
+			if found, ok := s.Store.BotInteractionByPlatformMessage(bot.ID, ev.ChatID+":"+ev.Route.MessageID); ok {
+				ev.Option = found.ID
+			}
+		}
 		post, err := s.Store.BotInteraction(ev.Option)
 		if err != nil || post.Action != ActionClarifyPost || post.DeliveryID != sess.ID {
 			return InboundAck{Ignored: "clarify_unknown", Toast: lang.Text("这张卡片已失效", "This card has expired.")}, nil

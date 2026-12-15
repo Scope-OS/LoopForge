@@ -14,7 +14,11 @@ const (
 	ChannelFeishu   = "feishu"
 	ChannelDingTalk = "dingtalk"
 	// ChannelWeComWebhook only sends; it never connects.
-	ChannelWeComWebhook = "wecom_webhook"
+	ChannelWeComWebhook   = "wecom_webhook"
+	ChannelTelegram       = domain.BotChannelTelegram
+	ChannelSlackWebhook   = domain.BotChannelSlackWebhook
+	ChannelDiscordWebhook = domain.BotChannelDiscordWebhook
+	ChannelWebhook        = domain.BotChannelWebhook
 )
 
 // ErrChannelNotReady is returned for a channel kind without a registered or
@@ -29,8 +33,10 @@ type Credential struct {
 // Verification is what an adapter learns while checking credentials. Tenant
 // fields are informational; tenant locking happens in the confirmation flow.
 type Verification struct {
-	TenantKey  string
-	TenantName string
+	TenantKey   string
+	TenantName  string
+	BotID       string
+	BotUsername string
 }
 
 // ReplyRoute holds the channel-specific data needed to answer in the original
@@ -102,6 +108,20 @@ type InboundAck struct {
 // stored and the adapter must negative-acknowledge so the platform redelivers.
 type InboundSink func(context.Context, InboundEvent) (InboundAck, error)
 
+// WebhookMeta carries structured notification metadata for webhook envelopes and Discord embeds.
+type WebhookMeta struct {
+	Event       string
+	BotID       string
+	BotName     string
+	ProjectID   string
+	ProjectName string
+	RunID       string
+	SourceType  string
+	SourceName  string
+	DetailsURL  string
+	Title       string
+}
+
 // OutboundMessage is one reply or push. Text is final user-visible content.
 type OutboundMessage struct {
 	InteractionID string // interaction or delivery id
@@ -116,8 +136,9 @@ type OutboundMessage struct {
 	Card *PushCard
 	// Markdown is the WeCom Markdown original of Text and Mentions the
 	// members to remind; only the WeCom group webhook uses them.
-	Markdown string
-	Mentions domain.BotMentions
+	Markdown    string
+	Mentions    domain.BotMentions
+	WebhookMeta *WebhookMeta
 }
 
 // SendOutcome classifies a send by delivery evidence, not by error type.

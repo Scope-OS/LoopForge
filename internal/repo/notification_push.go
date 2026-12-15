@@ -58,6 +58,30 @@ func (r *NotificationsRepo) BotPushTarget(bot domain.NotificationBot, sender str
 	return binding, nil
 }
 
+// BotGroupTargets lists group conversations observed by a channel supporting group targets.
+func (r *NotificationsRepo) BotGroupTargets(bot domain.NotificationBot) ([]domain.BotChat, error) {
+	if !bot.SupportsGroupTargets() {
+		return nil, nil
+	}
+	var rows []domain.BotConversation
+	if err := r.DB.Where("bot_id = ? AND chat_type = ?", bot.ID, "group").Order("updated_at DESC").Limit(200).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.BotChat, 0, len(rows))
+	for _, row := range rows {
+		label := "Telegram group " + row.ChatID
+		var verifiedAt *time.Time
+		if bot.Target != nil && bot.Target.ID == row.ChatID && bot.Target.Type == "group" {
+			if strings.TrimSpace(bot.Target.Name) != "" {
+				label = bot.Target.Name
+			}
+			verifiedAt = bot.Target.VerifiedAt
+		}
+		out = append(out, domain.BotChat{ID: row.ChatID, Name: label, Type: "group", VerifiedAt: verifiedAt})
+	}
+	return out, nil
+}
+
 // MarkBotPushTargetVerified records a successful trial send. The binding
 // must still belong to the same platform user (revocation clears it).
 func (r *NotificationsRepo) MarkBotPushTargetVerified(bot domain.NotificationBot, sender string, userID int64, at time.Time) error {

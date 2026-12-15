@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -136,8 +137,20 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 		Model              *string `json:"model"`
 		InteractionEnabled *bool   `json:"interactionEnabled"`
 		TargetID           *string `json:"targetId"`
+		TargetType         string  `json:"targetType"`
+		TargetName         string  `json:"targetName"`
 		WriteApproval      *string `json:"writeApproval"`
 		ConfigVersion      *int64  `json:"configVersion"`
+		DefaultLanguage    *string `json:"defaultLanguage"`
+		AllowedChatIDs     *[]string `json:"allowedChatIds"`
+		Webhook            *struct {
+			URL                string            `json:"url"`
+			SigningSecret      string            `json:"signingSecret"`
+			Headers            map[string]string `json:"headers"`
+			BodyTemplate       *string           `json:"bodyTemplate"`
+			ClearSigningSecret bool              `json:"clearSigningSecret"`
+			ClearHeaders       bool              `json:"clearHeaders"`
+		} `json:"webhook"`
 		// TenantKey is the DingTalk CorpId entered by the administrator.
 		TenantKey *string `json:"tenantKey"`
 		// CardTemplateID is the DingTalk interactive card template for
@@ -159,7 +172,11 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 		c.JSON(400, gin.H{"error": "不支持的渠道"})
 		return
 	}
-	if channel == domain.BotChannelWeComWebhook || (old != nil && old.IsWebhook()) {
+	if !botChannelOpen(channel) {
+		c.JSON(409, gin.H{"error": "该渠道尚未开放", "code": "channel_not_ready"})
+		return
+	}
+	if channel == domain.BotChannelWeComWebhook || (old != nil && old.ChannelKind() == domain.BotChannelWeComWebhook) {
 		// The webhook key is the secret; the application identity is a
 		// fixed, non-secret reference derived from the first key.
 		if req.Secret != "" {
@@ -176,6 +193,63 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 		case req.Secret != "":
 			sum := sha256.Sum256([]byte(req.Secret))
 			req.BotID = "webhook-" + hex.EncodeToString(sum[:8])
+		}
+	} else if channel == domain.BotChannelSlackWebhook || channel == domain.BotChannelDiscordWebhook {
+		if req.Secret != "" {
+			var norm string
+			var err error
+			if channel == domain.BotChannelSlackWebhook {
+				norm, err = botinteraction.SlackWebhookURL(req.Secret)
+			} else {
+				norm, err = botinteraction.DiscordWebhookURL(req.Secret)
+			}
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+			req.Secret = norm
+		}
+		switch {
+		case old != nil:
+			req.BotID = old.BotID
+		case req.Secret != "":
+			sum := sha256.Sum256([]byte(req.Secret))
+			prefix := "slack-wh-"
+			if channel == domain.BotChannelDiscordWebhook {
+				prefix = "discord-wh-"
+			}
+			req.BotID = prefix + hex.EncodeToString(sum[:8])
+		}
+	} else if channel == domain.BotChannelWebhook {
+		if old != nil {
+			req.BotID = old.BotID
+		} else {
+			rawURL := strings.TrimSpace(req.Secret)
+			if req.Webhook != nil && strings.TrimSpace(req.Webhook.URL) != "" {
+				rawURL = strings.TrimSpace(req.Webhook.URL)
+			}
+			if rawURL != "" {
+				sum := sha256.Sum256([]byte(rawURL))
+				req.BotID = "webhook-" + hex.EncodeToString(sum[:8])
+			}
+		}
+	} else if channel == domain.BotChannelTelegram {
+		if req.Secret != "" {
+			tok, err := botinteraction.ValidateTelegramToken(req.Secret)
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+			req.Secret = tok
+		}
+		if req.BotID == "" {
+			if old != nil {
+				req.BotID = old.BotID
+			} else if req.Secret != "" {
+				if idx := strings.IndexByte(req.Secret, ':'); idx > 0 {
+					req.BotID = req.Secret[:idx]
+				}
+			}
 		}
 	}
 	if req.Name == "" || len([]rune(req.Name)) > 80 || req.BotID == "" || len(req.BotID) > 191 || len(req.Secret) > 512 {
@@ -227,9 +301,76 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 	if req.InteractionEnabled != nil {
 		bot.InteractionEnabled = *req.InteractionEnabled
 	}
-	if channel == domain.BotChannelWeComWebhook && bot.InteractionEnabled {
-		c.JSON(400, gin.H{"error": "企业微信群机器人只能发送通知，不能启用对话"})
+	if bot.IsWebhook() && bot.InteractionEnabled {
+		c.JSON(400, gin.H{"error": "Webhook 渠道只能发送通知，不能启用对话"})
 		return
+	}
+	if req.DefaultLanguage != nil {
+		dl := strings.TrimSpace(*req.DefaultLanguage)
+		if dl != "" && dl != string(locale.English) && dl != string(locale.Chinese) {
+			c.JSON(400, gin.H{"error": "defaultLanguage must be empty, en, or zh"})
+			return
+		}
+		bot.DefaultLanguage = dl
+	}
+	if req.AllowedChatIDs != nil {
+		bot.AllowedChatIDs = normalizeAllowedChatIDs(*req.AllowedChatIDs)
+	}
+	if channel == domain.BotChannelWebhook {
+		var existing domain.WebhookCredential
+		if old != nil {
+			if rawOld, err := h.repo.BotCredential(old.ID); err == nil && rawOld != "" {
+				existing, _ = domain.DecodeWebhookCredential(rawOld)
+			}
+		}
+		patch := domain.WebhookCredential{}
+		if req.Webhook != nil {
+			patch.URL = req.Webhook.URL
+			patch.SigningSecret = req.Webhook.SigningSecret
+			patch.Headers = req.Webhook.Headers
+		} else if req.Secret != "" {
+			if decoded, err := domain.DecodeWebhookCredential(req.Secret); err == nil {
+				patch = decoded
+			} else {
+				patch.URL = req.Secret
+			}
+		}
+		clearSig := req.Webhook != nil && req.Webhook.ClearSigningSecret
+		clearHeaders := req.Webhook != nil && req.Webhook.ClearHeaders
+		merged := domain.MergeWebhookCredential(existing, patch, clearSig, clearHeaders)
+		validURL, err := botinteraction.ValidateGenericWebhookURL(merged.URL, os.Getenv("AGENTFLOW_WEBHOOK_ALLOWED_HOSTS"))
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+			return
+		}
+		merged.URL = validURL
+		validHeaders, err := domain.ValidateWebhookHeaders(merged.Headers)
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+			return
+		}
+		merged.Headers = validHeaders
+		tpl := ""
+		if old != nil && old.Webhook != nil {
+			tpl = old.Webhook.BodyTemplate
+		}
+		if req.Webhook != nil && req.Webhook.BodyTemplate != nil {
+			tpl = *req.Webhook.BodyTemplate
+		}
+		if err := botinteraction.ValidateGenericWebhookTemplate(tpl); err != nil {
+			c.JSON(400, gin.H{"error": err.Error(), "code": "invalid_template"})
+			return
+		}
+		bot.Webhook = domain.SanitizeWebhookSettings(merged, tpl)
+		secretChanged := old == nil || (req.Webhook != nil && (strings.TrimSpace(req.Webhook.URL) != "" || strings.TrimSpace(req.Webhook.SigningSecret) != "" || req.Webhook.Headers != nil || req.Webhook.ClearSigningSecret || req.Webhook.ClearHeaders)) || req.Secret != ""
+		if secretChanged {
+			encoded, err := domain.EncodeWebhookCredential(merged)
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+			req.Secret = encoded
+		}
 	}
 	if channel == domain.BotChannelDingTalk {
 		corp := ""
@@ -314,6 +455,18 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 			if verified.TenantName != "" {
 				bot.TenantName = verified.TenantName
 			}
+			if channel == domain.BotChannelTelegram {
+				if verified.BotID != "" {
+					if old != nil && old.BotID != "" && verified.BotID != old.BotID {
+						c.JSON(400, gin.H{"error": "Telegram Bot Token belongs to a different bot", "code": "immutable_field"})
+						return
+					}
+					bot.BotID = verified.BotID
+				}
+				if verified.BotUsername != "" {
+					bot.BotUsername = verified.BotUsername
+				}
+			}
 		}
 	}
 	// A target is accepted only after refreshing the real provider list. Never trust a posted name/type.
@@ -324,20 +477,19 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 		}
 	}
 	var switchedTarget *domain.BotChat
-	if channel == domain.BotChannelWeComWebhook {
-		target := domain.WeComWebhookTarget()
+	if bot.IsWebhook() {
+		target := bot.FixedWebhookTarget(bot.EffectiveLocale(""))
 		bot.Target = &target
 	} else if req.TargetID != nil {
 		if *req.TargetID == "" {
 			bot.Target = nil
 		} else if channel != domain.BotChannelWeCom {
-			// Feishu/DingTalk: a bound private-chat sender of this
-			// configuration, accepted only after a trial send succeeded.
+			// Bound private-chat sender or verified group chat target.
 			if old == nil || req.Secret != "" {
 				c.JSON(400, gin.H{"error": "请先保存凭据，再选择通知接收人"})
 				return
 			}
-			unchanged := old.Target != nil && old.Target.ID == *req.TargetID && old.Target.VerifiedAt != nil
+			unchanged := old.Target != nil && old.Target.ID == *req.TargetID && old.Target.VerifiedAt != nil && (req.TargetType == "" || req.TargetType == old.Target.Type)
 			if !unchanged {
 				if !bot.Enabled {
 					c.JSON(409, gin.H{"error": "请先启用此 Bot，再试发并选择通知接收人"})
@@ -350,7 +502,13 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 					c.JSON(409, gin.H{"error": fmt.Sprintf("原接收人还有 %d 条待发通知，请选择取消或改发到新接收人", pending), "code": "pending_deliveries", "pending": pending})
 					return
 				}
-				target, err := h.service.VerifyPushTarget(c.Request.Context(), bot, *req.TargetID)
+				var target domain.BotChat
+				var err error
+				if strings.TrimSpace(req.TargetType) == "group" && bot.SupportsGroupTargets() {
+					target, err = h.service.VerifyGroupPushTarget(c.Request.Context(), bot, *req.TargetID, req.TargetName)
+				} else {
+					target, err = h.service.VerifyPushTarget(c.Request.Context(), bot, *req.TargetID)
+				}
 				if err != nil {
 					var failed *notification.PushTargetError
 					switch {
@@ -415,7 +573,24 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 
 // botChannelOpen reports the channels configurable in this release.
 func botChannelOpen(channel string) bool {
-	return channel == domain.BotChannelWeCom || channel == domain.BotChannelFeishu || channel == domain.BotChannelDingTalk || channel == domain.BotChannelWeComWebhook
+	return domain.KnownChannelKind(channel)
+}
+
+func normalizeAllowedChatIDs(raw []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, item := range raw {
+		id := strings.TrimSpace(item)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+		if len(out) >= 100 {
+			break
+		}
+	}
+	return out
 }
 
 func botSaveError(c *gin.Context, err error) {
@@ -441,7 +616,7 @@ func (h *notificationHandlers) tenant(c *gin.Context) {
 		return
 	}
 	adapter, err := h.service.Interactions.Channel(bot)
-	if err != nil || bot.ChannelKind() == domain.BotChannelWeCom || bot.IsWebhook() {
+	if err != nil || !bot.RequiresTenantLock() {
 		c.JSON(409, gin.H{"error": "该渠道没有企业确认", "code": "channel_not_ready"})
 		return
 	}
@@ -614,12 +789,20 @@ func (h *notificationHandlers) verifyTarget(c *gin.Context) {
 		return
 	}
 	var req struct {
-		TargetID string `json:"targetId"`
+		TargetID   string `json:"targetId"`
+		TargetType string `json:"targetType"`
+		TargetName string `json:"targetName"`
 	}
 	if !decode(c, &req) {
 		return
 	}
-	target, err := h.service.VerifyPushTarget(c.Request.Context(), bot, strings.TrimSpace(req.TargetID))
+	var target domain.BotChat
+	var err error
+	if strings.TrimSpace(req.TargetType) == "group" && bot.SupportsGroupTargets() {
+		target, err = h.service.VerifyGroupPushTarget(c.Request.Context(), bot, strings.TrimSpace(req.TargetID), req.TargetName)
+	} else {
+		target, err = h.service.VerifyPushTarget(c.Request.Context(), bot, strings.TrimSpace(req.TargetID))
+	}
 	var failed *notification.PushTargetError
 	switch {
 	case errors.As(err, &failed):

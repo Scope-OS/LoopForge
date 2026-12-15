@@ -98,7 +98,7 @@ func TestWebhookNotificationChoosesItsOwnMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	reminder := []domain.NotificationBinding{{BotID: other.ID, Events: []string{"failed"}, Mentions: &domain.BotMentions{UserIDs: []string{"lisi"}}}}
-	if err := svc.Store.ValidateNotificationBindings("p", reminder, true); err == nil || !strings.Contains(err.Error(), "企业微信群机器人") {
+	if err := svc.Store.ValidateNotificationBindings("p", reminder, true); err == nil || !strings.Contains(err.Error(), "支持提醒的 Webhook") {
 		t.Fatalf("feishu binding with members = %v", err)
 	}
 	reminder[0].BotID = bot.ID

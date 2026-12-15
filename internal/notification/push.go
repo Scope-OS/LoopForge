@@ -39,21 +39,32 @@ func pushChannel(bot domain.NotificationBot) bool {
 	return bot.ChannelKind() != domain.BotChannelWeCom
 }
 
-// pushTargets lists bound senders for Feishu/DingTalk configurations, or the
-// group of a WeCom group webhook.
+// pushTargets lists bound senders and (where supported) discovered group targets,
+// or the fixed target of a send-only webhook.
 func (s *Service) pushTargets(bot domain.NotificationBot) ([]domain.BotChat, error) {
 	if bot.IsWebhook() {
-		return []domain.BotChat{domain.WeComWebhookTarget()}, nil
+		return []domain.BotChat{bot.FixedWebhookTarget(bot.EffectiveLocale(""))}, nil
 	}
-	if bot.TenantState != domain.BotTenantLocked {
+	if bot.RequiresTenantLock() && bot.TenantState != domain.BotTenantLocked {
 		return nil, errors.New("企业尚未确认，暂时不能选择通知接收人")
 	}
-	return s.Store.BotPushTargets(bot)
+	targets, err := s.Store.BotPushTargets(bot)
+	if err != nil {
+		return nil, err
+	}
+	if bot.SupportsGroupTargets() {
+		groups, err := s.Store.BotGroupTargets(bot)
+		if err != nil {
+			return nil, err
+		}
+		targets = append(targets, groups...)
+	}
+	return targets, nil
 }
 
 // checkPushTarget re-reads the target binding before every send.
 func (s *Service) checkPushTarget(bot domain.NotificationBot, sender string, requireVerified bool) (domain.BotUserBinding, error) {
-	if bot.TenantState != domain.BotTenantLocked {
+	if bot.RequiresTenantLock() && bot.TenantState != domain.BotTenantLocked {
 		return domain.BotUserBinding{}, errors.New("企业尚未确认")
 	}
 	binding, err := s.Store.BotPushTarget(bot, sender)
@@ -67,6 +78,60 @@ func (s *Service) checkPushTarget(bot domain.NotificationBot, sender string, req
 		return binding, errors.New("接收成员的平台账号已没有该项目的权限")
 	}
 	return binding, nil
+}
+
+var telegramGroupIDPattern = regexp.MustCompile(`^-?[0-9]{5,25}$`)
+
+// VerifyGroupPushTarget verifies a group chat target (such as a Telegram group)
+// with a live trial message before saving it on the Bot configuration.
+func (s *Service) VerifyGroupPushTarget(ctx context.Context, bot domain.NotificationBot, chatID, name string) (domain.BotChat, error) {
+	if !bot.SupportsGroupTargets() {
+		return domain.BotChat{}, errors.New("this channel does not support group notification targets")
+	}
+	if !bot.Enabled {
+		return domain.BotChat{}, errors.New("机器人已停用")
+	}
+	chatID = strings.TrimSpace(chatID)
+	if !telegramGroupIDPattern.MatchString(chatID) {
+		return domain.BotChat{}, errors.New("enter a valid numeric group chat ID (e.g. -1001234567890)")
+	}
+	label := strings.TrimSpace(name)
+	if label == "" {
+		label = "Telegram group " + chatID
+	}
+	target := domain.BotChat{ID: chatID, Name: label, Type: "group"}
+	now := time.Now().UTC()
+	lang := bot.EffectiveLocale("")
+	content := lang.Text(
+		"平台通知测试\n机器人："+bot.Name+"\n这是一条试发消息，用于确认可以向该群发送项目通知，不代表实际任务状态。",
+		"LoopForge notification test\nBot: "+bot.Name+"\nThis trial message confirms project notifications can be delivered to this group.",
+	)
+	item := domain.NotificationDelivery{ID: "test-" + randomToken(), ProjectID: bot.ProjectID, BotID: bot.ID, EventType: "test", TargetID: target.ID, TargetName: target.Name, TargetType: "group", Content: content, Status: "sending", Attempts: 1, LeaseToken: randomToken(), CreatedAt: now, NextAttemptAt: now}
+	until := now.Add(2 * time.Minute)
+	item.LeaseUntil = &until
+	if err := s.Store.CreateNotificationDelivery(item); err != nil {
+		return target, err
+	}
+	begun, _, _, err := s.Store.BeginNotificationPush(item)
+	if err != nil {
+		return target, err
+	}
+	res := s.Interactions.Push(ctx, bot, botinteraction.OutboundMessage{InteractionID: item.ID, ChatID: target.ID, ChatType: "group", Text: content, SendKey: begun.SendKey})
+	finish := repo.NotificationPushResult{Status: "failed", Detail: res.SafeDetail, Next: now}
+	switch res.Outcome {
+	case botinteraction.Delivered:
+		finish = repo.NotificationPushResult{Status: "sent", Next: now, PlatformMessageID: res.PlatformMessageID}
+	case botinteraction.Unknown:
+		finish.Status = "send_unknown"
+	}
+	if err := s.Store.FinishNotificationPush(item, finish); err != nil {
+		return target, err
+	}
+	if res.Outcome != botinteraction.Delivered {
+		return target, &PushTargetError{Result: res}
+	}
+	target.VerifiedAt = &now
+	return target, nil
 }
 
 // VerifyPushTarget sends a trial message to a bound sender and, on a
@@ -94,7 +159,11 @@ func (s *Service) VerifyPushTarget(ctx context.Context, bot domain.NotificationB
 		return target, ErrPushTargetUnverified
 	}
 	now := time.Now().UTC()
-	content := "平台通知测试\n机器人：" + bot.Name + "\n这是一条试发消息，用于确认可以向你发送项目通知，不代表实际任务状态。"
+	lang := bot.EffectiveLocale("")
+	content := lang.Text(
+		"平台通知测试\n机器人："+bot.Name+"\n这是一条试发消息，用于确认可以向你发送项目通知，不代表实际任务状态。",
+		"LoopForge notification test\nBot: "+bot.Name+"\nThis trial message confirms project notifications can be delivered to you.",
+	)
 	item := domain.NotificationDelivery{ID: "test-" + randomToken(), ProjectID: bot.ProjectID, BotID: bot.ID, EventType: "test", TargetID: target.ID, TargetName: target.Name, TargetType: target.Type, Content: content, Status: "sending", Attempts: 1, LeaseToken: randomToken(), CreatedAt: now, NextAttemptAt: now}
 	until := now.Add(2 * time.Minute)
 	item.LeaseUntil = &until
@@ -126,15 +195,19 @@ func (s *Service) VerifyPushTarget(ctx context.Context, bot domain.NotificationB
 	return target, nil
 }
 
-// SendWebhookTest posts a test message to the group of a WeCom group webhook
+// SendWebhookTest posts a test message to the fixed endpoint of a send-only webhook
 // and records it as a test delivery.
 func (s *Service) SendWebhookTest(ctx context.Context, bot domain.NotificationBot) (domain.BotChat, error) {
-	target := domain.WeComWebhookTarget()
+	lang := bot.EffectiveLocale("")
+	target := bot.FixedWebhookTarget(lang)
 	if !bot.Enabled {
 		return target, errors.New("机器人已停用")
 	}
 	now := time.Now().UTC()
-	content := "### 平台通知测试\n机器人：" + bot.Name + "\n这是一条测试通知，不代表实际任务状态。"
+	content := lang.Text(
+		"### 平台通知测试\n机器人："+bot.Name+"\n这是一条测试通知，不代表实际任务状态。",
+		"### LoopForge Notification Test\nBot: "+bot.Name+"\nThis is a test notification and does not reflect an active run.",
+	)
 	item := domain.NotificationDelivery{ID: "test-" + randomToken(), ProjectID: bot.ProjectID, BotID: bot.ID, EventType: "test", TargetID: target.ID, TargetName: target.Name, TargetType: target.Type, Content: content, Status: "sending", Attempts: 1, LeaseToken: randomToken(), CreatedAt: now, NextAttemptAt: now}
 	until := now.Add(2 * time.Minute)
 	item.LeaseUntil = &until
@@ -145,7 +218,16 @@ func (s *Service) SendWebhookTest(ctx context.Context, bot domain.NotificationBo
 	if err != nil {
 		return target, err
 	}
-	res := s.Interactions.Push(ctx, bot, botinteraction.OutboundMessage{InteractionID: item.ID, ChatID: target.ID, ChatType: target.Type, Text: plainNotificationText(content), Markdown: content, SendKey: begun.SendKey})
+	msg := botinteraction.OutboundMessage{
+		InteractionID: item.ID,
+		ChatID:        target.ID,
+		ChatType:      target.Type,
+		Text:          plainNotificationText(content),
+		Markdown:      content,
+		SendKey:       begun.SendKey,
+		WebhookMeta:   s.webhookMetaFor(bot, item),
+	}
+	res := s.Interactions.Push(ctx, bot, msg)
 	finish := repo.NotificationPushResult{Status: "failed", Detail: res.SafeDetail, Next: now}
 	switch res.Outcome {
 	case botinteraction.Delivered:
@@ -193,8 +275,11 @@ func (s *Service) processPush(ctx context.Context, item *domain.NotificationDeli
 	if item.TargetType == "group" {
 		msg.ChatType = "group"
 	}
-	if bot.IsWebhook() {
+	if bot.SupportsMentions() {
 		msg.Markdown, msg.Mentions = content, domain.DeliveryMentions(*item)
+	}
+	if bot.IsWebhook() {
+		msg.WebhookMeta = s.webhookMetaFor(bot, *item)
 	}
 	// Waiting and failed nodes get an action card when the Bot receives
 	// messages (the click comes back on its connection).
@@ -238,16 +323,43 @@ func (s *Service) processPush(ctx context.Context, item *domain.NotificationDeli
 // back to the chat a run was started from need no trial send: a private
 // origin must still be a bound sender with access to the project; a group
 // origin needs the confirmed enterprise.
+func (s *Service) webhookMetaFor(bot domain.NotificationBot, item domain.NotificationDelivery) *botinteraction.WebhookMeta {
+	projName := ""
+	if s.Store != nil {
+		if proj, ok := s.Store.Project(bot.ProjectID); ok {
+			projName = proj.Name
+		}
+	}
+	title := item.SourceName
+	if title == "" {
+		title = bot.Name
+	}
+	return &botinteraction.WebhookMeta{
+		Event:       item.EventType,
+		BotID:       bot.ID,
+		BotName:     bot.Name,
+		ProjectID:   bot.ProjectID,
+		ProjectName: projName,
+		RunID:       item.RunID,
+		SourceType:  item.SourceType,
+		SourceName:  item.SourceName,
+		DetailsURL:  s.runURL(item.RunID),
+		Title:       title,
+	}
+}
+
 func (s *Service) checkDeliveryTarget(bot domain.NotificationBot, item domain.NotificationDelivery) (domain.BotUserBinding, error) {
 	if bot.IsWebhook() {
-		// The webhook only reaches its own group; there is no binding.
 		return domain.BotUserBinding{}, nil
 	}
 	if item.Origin != domain.NotificationOriginChat {
+		if item.TargetType == "group" && bot.SupportsGroupTargets() && bot.Target != nil && bot.Target.ID == item.TargetID && bot.Target.VerifiedAt != nil {
+			return domain.BotUserBinding{}, nil
+		}
 		return s.checkPushTarget(bot, item.TargetID, true)
 	}
 	if item.TargetType == "group" {
-		if bot.TenantState != domain.BotTenantLocked {
+		if bot.RequiresTenantLock() && bot.TenantState != domain.BotTenantLocked {
 			return domain.BotUserBinding{}, errors.New("企业尚未确认")
 		}
 		return domain.BotUserBinding{}, nil

@@ -61,11 +61,29 @@ function notificationMentionList(text: string | null | undefined): string[] {
   return String(text || '').split(/[\s,，;；、]+/).map((s) => s.trim()).filter(Boolean);
 }
 
-// Only a WeCom group webhook can @ members; each notification chooses its own.
+const MENTION_CAPABLE_CHANNELS = new Set(['wecom_webhook', 'slack_webhook', 'discord_webhook', 'webhook']);
+
 function notificationMentionsHTML(binding: { mentions?: NotificationMentions | null }, bot?: NotificationBot, hint?: string): string {
-  if (bot?.channel !== 'wecom_webhook') return '';
+  const ch = bot?.channel || '';
+  if (!MENTION_CAPABLE_CHANNELS.has(ch)) return '';
   const m = binding.mentions || {};
-  return `<fieldset class="notification-mentions" data-notification-mentions><legend>${lfT('提醒成员（选填）', 'Remind members (optional)')}</legend><label>${lfT('成员 UserID', 'Member user IDs')}<textarea class="input" rows="2" data-mention-user-ids placeholder="${lfT('每行一个，例如 zhangsan', 'One per line, e.g. zhangsan')}">${escapeHTML((m.userIds || []).join('\n'))}</textarea></label><label>${lfT('手机号', 'Phone numbers')}<textarea class="input" rows="2" data-mention-mobiles placeholder="${lfT('每行一个', 'One per line')}">${escapeHTML((m.mobiles || []).join('\n'))}</textarea></label><label class="bot-check"><input type="checkbox" data-mention-all ${m.all ? 'checked' : ''}>${lfT('提醒所有人（@所有人）', 'Remind everyone (@all)')}</label><p class="prop-hint">${hint || lfT('这条通知发出时 @ 这些成员，全部留空则不提醒任何人。', 'These members are @-mentioned when this notification is sent; leave everything empty to remind no one. ')}${lfT('UserID 是成员在企业微信通讯录里的账号：管理员在企业微信管理后台打开「通讯录」→ 成员详情，「账号」一栏就是 UserID；不知道账号时直接填手机号。', 'A user ID is the member’s account in the WeCom directory: in the WeCom admin console, open Contacts and then the member; the Account field is the user ID. If you don’t know it, enter a phone number instead.')}</p></fieldset>`;
+  const usesMobiles = ch === 'wecom_webhook';
+  const idPlaceholder = ch === 'slack_webhook'
+    ? lfT('每行一个 Slack User ID，例如 U012AB3CD', 'One Slack user ID per line, e.g. U012AB3CD')
+    : ch === 'discord_webhook'
+    ? lfT('每行一个 Discord User ID，例如 123456789012345678', 'One Discord user ID per line, e.g. 123456789012345678')
+    : ch === 'webhook'
+    ? lfT('每行一个成员 ID（传入 mentions.userIds）', 'One identifier per line (passed in mentions.userIds)')
+    : lfT('每行一个，例如 zhangsan', 'One per line, e.g. zhangsan');
+  const allLabel = ch === 'slack_webhook'
+    ? lfT('提醒频道成员（<!channel>）', 'Notify channel (<!channel>)')
+    : ch === 'discord_webhook'
+    ? lfT('提醒所有人（@everyone）', 'Remind everyone (@everyone)')
+    : lfT('提醒所有人（@所有人）', 'Remind everyone (@all)');
+  const defaultHint = ch === 'wecom_webhook'
+    ? lfT('这条通知发出时 @ 这些成员，全部留空则不提醒任何人。', 'These members are @-mentioned when this notification is sent; leave everything empty to remind no one. ') + lfT('UserID 是成员在企业微信通讯录里的账号：管理员在企业微信管理后台打开「通讯录」→ 成员详情，「账号」一栏就是 UserID；不知道账号时直接填手机号。', 'A user ID is the member’s account in the WeCom directory: in the WeCom admin console, open Contacts and then the member; the Account field is the user ID. If you don’t know it, enter a phone number instead.')
+    : lfT('这条通知发出时提醒这些成员，全部留空则不提醒任何人。', 'These members are mentioned when this notification is sent; leave empty to mention no one.');
+  return `<fieldset class="notification-mentions" data-notification-mentions><legend>${lfT('提醒成员（选填）', 'Remind members (optional)')}</legend><label>${lfT('成员 UserID', 'Member user IDs')}<textarea class="input" rows="2" data-mention-user-ids placeholder="${idPlaceholder}">${escapeHTML((m.userIds || []).join('\n'))}</textarea></label>${usesMobiles ? `<label>${lfT('手机号', 'Phone numbers')}<textarea class="input" rows="2" data-mention-mobiles placeholder="${lfT('每行一个', 'One per line')}">${escapeHTML((m.mobiles || []).join('\n'))}</textarea></label>` : ''}<label class="bot-check"><input type="checkbox" data-mention-all ${m.all ? 'checked' : ''}>${allLabel}</label><p class="prop-hint">${hint || defaultHint}</p></fieldset>`;
 }
 
 function bindNotificationMentions(scope: Element, binding: { mentions?: NotificationMentions | null }, onChange: () => void): void {

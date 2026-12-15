@@ -43,3 +43,13 @@ func TestDeliveryMentionsComeFromTheNotification(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeBotMentionsForChannelRejectsMobilesOutsideWeCom(t *testing.T) {
+	if _, err := NormalizeBotMentionsForChannel(BotChannelSlackWebhook, BotMentions{Mobiles: []string{"13800001111"}}); err == nil {
+		t.Fatal("expected slack_webhook to reject mobile mentions")
+	}
+	got, err := NormalizeBotMentionsForChannel(BotChannelDiscordWebhook, BotMentions{UserIDs: []string{"123456789012345678"}, All: true})
+	if err != nil || got == nil || len(got.UserIDs) != 1 || !got.All {
+		t.Fatalf("discord mentions = %+v, err=%v", got, err)
+	}
+}
