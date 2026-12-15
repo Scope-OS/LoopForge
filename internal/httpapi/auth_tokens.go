@@ -108,7 +108,7 @@ func protectedAccessPath(path string) bool {
 		return false
 	}
 	// Runner-agent endpoints carry their own bootstrap/session credentials.
-	if isRunnerAgentPath(path) {
+	if isRunnerAgentPath(path) || isBotBridgeInboundPath(path) {
 		return false
 	}
 	switch path {

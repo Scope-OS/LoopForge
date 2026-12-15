@@ -148,4 +148,98 @@ func TestGlobalChannelsSaveMergeAndSecretIsolation(t *testing.T) {
 	if recSlack.Code != 200 {
 		t.Fatalf("create slack webhook status=%d body=%s", recSlack.Code, recSlack.Body.String())
 	}
+
+	// 4. Create interactive Slack bot with dual-token bundle and update one token without wiping the other.
+	nh.service.Interactions.RegisterChannel(&fakeGlobalChannel{
+		kind: domain.BotChannelSlack,
+		verify: botinteraction.Verification{
+			TenantKey:   "T_ACME_1",
+			TenantName:  "Acme",
+			BotID:       "U_SLACK_BOT",
+			BotUsername: "loopforge_slack",
+		},
+	})
+	slackBotTok := "xoxb-" + "1234567890-" + "222222222222-" + "abcdefghijklmnopqrstuv"
+	slackAppTok := "xapp-" + "1-A1234567890-" + "333333333333-" + "uvwxyz0123456789abcdef"
+	recSlackBot := cvBDirectHandlerRequest(t, f, http.MethodPost, "/api/notification-bots", map[string]any{
+		"projectId":          "platform",
+		"name":               "Slack Bot",
+		"channel":            "slack",
+		"enabled":            true,
+		"interactionEnabled": true,
+		"slack": map[string]any{
+			"botToken": slackBotTok,
+			"appToken": slackAppTok,
+		},
+	}, nh.bots, nil, true)
+	if recSlackBot.Code != 200 {
+		t.Fatalf("create slack bot status=%d body=%s", recSlackBot.Code, recSlackBot.Body.String())
+	}
+	var createdSlack domain.NotificationBot
+	if err := json.Unmarshal(recSlackBot.Body.Bytes(), &createdSlack); err != nil {
+		t.Fatal(err)
+	}
+	if createdSlack.BotID != "U_SLACK_BOT" || createdSlack.BotUsername != "loopforge_slack" || createdSlack.TenantName != "Acme" {
+		t.Fatalf("created slack bot = %+v", createdSlack)
+	}
+	if strings.Contains(recSlackBot.Body.String(), "xoxb-") || strings.Contains(recSlackBot.Body.String(), "xapp-") {
+		t.Fatalf("slack response leaked secret: %s", recSlackBot.Body.String())
+	}
+	// Update only appToken while omitting botToken.
+	newAppTok := "xapp-" + "1-A9999999999-" + "444444444444-" + "fedcba9876543210zyxwvu"
+	recSlackUpd := cvBDirectHandlerRequest(t, f, http.MethodPut, "/api/notification-bots/"+createdSlack.ID, map[string]any{
+		"projectId":          "platform",
+		"name":               "Slack Bot Renamed",
+		"channel":            "slack",
+		"botId":              createdSlack.BotID,
+		"enabled":            true,
+		"interactionEnabled": true,
+		"configVersion":      createdSlack.ConfigVersion,
+		"slack": map[string]any{
+			"appToken": newAppTok,
+		},
+	}, nh.bot, map[string]string{"id": createdSlack.ID}, true)
+	if recSlackUpd.Code != 200 {
+		t.Fatalf("update slack bot status=%d body=%s", recSlackUpd.Code, recSlackUpd.Body.String())
+	}
+	rawSlackCred, err := f.s.BotCredential(createdSlack.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergedSlack, err := domain.DecodeSlackCredential(rawSlackCred)
+	if err != nil || mergedSlack.BotToken != slackBotTok || mergedSlack.AppToken != newAppTok {
+		t.Fatalf("merged slack cred = %+v, err=%v", mergedSlack, err)
+	}
+
+	// 5. Create interactive Discord bot with optional Guild ID and verify secret isolation.
+	nh.service.Interactions.RegisterChannel(&fakeGlobalChannel{
+		kind: domain.BotChannelDiscord,
+		verify: botinteraction.Verification{
+			BotID:       "111222333444555666",
+			BotUsername: "loopforge_dc",
+		},
+	})
+	dcTok := "MTIzNDU2Nzg5MDEyMzQ1Njc4." + "AbCdEf." + "GhIjKlMnOpQrStUvWxYz0123456789"
+	recDC := cvBDirectHandlerRequest(t, f, http.MethodPost, "/api/notification-bots", map[string]any{
+		"projectId":          "platform",
+		"name":               "Discord Bot",
+		"channel":            "discord",
+		"secret":             dcTok,
+		"tenantKey":          "999000111222333444",
+		"enabled":            true,
+		"interactionEnabled": true,
+	}, nh.bots, nil, true)
+	if recDC.Code != 200 {
+		t.Fatalf("create discord bot status=%d body=%s", recDC.Code, recDC.Body.String())
+	}
+	var createdDC domain.NotificationBot
+	if err := json.Unmarshal(recDC.Body.Bytes(), &createdDC); err != nil {
+		t.Fatal(err)
+	}
+	if createdDC.BotID != "111222333444555666" || createdDC.BotUsername != "loopforge_dc" || createdDC.TenantExpected != "999000111222333444" {
+		t.Fatalf("created discord = %+v", createdDC)
+	}
+	if strings.Contains(recDC.Body.String(), "GhIjKlMnOpQrStUvWxYz0123456789") {
+		t.Fatalf("discord response leaked token: %s", recDC.Body.String())
+	}
 }

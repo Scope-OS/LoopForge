@@ -19,6 +19,9 @@ const (
 	ChannelSlackWebhook   = domain.BotChannelSlackWebhook
 	ChannelDiscordWebhook = domain.BotChannelDiscordWebhook
 	ChannelWebhook        = domain.BotChannelWebhook
+	ChannelSlack          = domain.BotChannelSlack
+	ChannelDiscord        = domain.BotChannelDiscord
+	ChannelCustomBridge   = domain.BotChannelCustomBridge
 )
 
 // ErrChannelNotReady is returned for a channel kind without a registered or

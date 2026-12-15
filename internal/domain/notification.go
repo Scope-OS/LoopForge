@@ -69,6 +69,7 @@ type NotificationBot struct {
 	DefaultLanguage string           `json:"defaultLanguage,omitempty"`
 	AllowedChatIDs  []string         `json:"allowedChatIds,omitempty"`
 	Webhook         *WebhookSettings `json:"webhook,omitempty"`
+	Bridge          *BridgeSettings  `json:"bridge,omitempty"`
 }
 
 // WebhookSettings holds non-secret metadata and optional body template for generic webhooks.
@@ -77,6 +78,15 @@ type WebhookSettings struct {
 	SigningSecretConfigured bool     `json:"signingSecretConfigured,omitempty"`
 	HeaderNames             []string `json:"headerNames,omitempty"`
 	BodyTemplate            string   `json:"bodyTemplate,omitempty"`
+}
+
+// BridgeSettings holds non-secret metadata and inbound endpoint path for custom bridge bots.
+type BridgeSettings struct {
+	OutboundHost             string   `json:"outboundHost,omitempty"`
+	OutboundSecretConfigured bool     `json:"outboundSecretConfigured,omitempty"`
+	InboundSecretConfigured  bool     `json:"inboundSecretConfigured,omitempty"`
+	HeaderNames              []string `json:"headerNames,omitempty"`
+	InboundPath              string   `json:"inboundPath,omitempty"`
 }
 
 // BotMentions lists who a WeCom group webhook message reminds. UserIDs are
@@ -120,6 +130,9 @@ const (
 	BotChannelSlackWebhook   = "slack_webhook"
 	BotChannelDiscordWebhook = "discord_webhook"
 	BotChannelWebhook        = "webhook"
+	BotChannelSlack          = "slack"
+	BotChannelDiscord        = "discord"
+	BotChannelCustomBridge   = "custom_bridge"
 
 	BotWriteReadOnly = "readonly"
 	BotWriteAuto     = "auto"
@@ -149,6 +162,12 @@ func (b NotificationBot) ChannelKind() string {
 		return BotChannelDiscordWebhook
 	case BotChannelWebhook:
 		return BotChannelWebhook
+	case BotChannelSlack:
+		return BotChannelSlack
+	case BotChannelDiscord:
+		return BotChannelDiscord
+	case BotChannelCustomBridge:
+		return BotChannelCustomBridge
 	default:
 		return BotChannelWeCom
 	}

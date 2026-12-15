@@ -58,6 +58,20 @@ func botChannelName(bot domain.NotificationBot) string {
 		return "钉钉"
 	case domain.BotChannelWeComWebhook:
 		return "企业微信群机器人"
+	case domain.BotChannelTelegram:
+		return "Telegram"
+	case domain.BotChannelSlack:
+		return "Slack"
+	case domain.BotChannelDiscord:
+		return "Discord"
+	case domain.BotChannelCustomBridge:
+		return "Custom Bridge"
+	case domain.BotChannelSlackWebhook:
+		return "Slack Webhook"
+	case domain.BotChannelDiscordWebhook:
+		return "Discord Webhook"
+	case domain.BotChannelWebhook:
+		return "Generic Webhook"
 	default:
 		return "企业微信"
 	}

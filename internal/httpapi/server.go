@@ -260,6 +260,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.GET("/api/notification-deliveries", api.notifications.deliveries)
 	g.POST("/api/notification-deliveries/:deliveryId/retry", api.notifications.retry)
 	g.POST("/api/notification-deliveries/:deliveryId/confirm", api.notifications.retry)
+	g.POST("/api/bot-bridges/:id/inbound", api.notifications.bridgeInbound)
 
 	// --- auth & users ---
 	g.GET("/api/health", api.health)
@@ -1057,7 +1058,7 @@ func basicAuth(user, pass string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// The runner machine plane has its own bind/session authentication and
 		// must remain usable behind a gateway login or preview Basic Auth.
-		if c.Request.URL.Path == insightIngestPath || strings.HasPrefix(c.Request.URL.Path, "/runners/") || strings.HasPrefix(c.Request.URL.Path, "/internal/agent-tools/") {
+		if c.Request.URL.Path == insightIngestPath || strings.HasPrefix(c.Request.URL.Path, "/runners/") || strings.HasPrefix(c.Request.URL.Path, "/internal/agent-tools/") || isBotBridgeInboundPath(c.Request.URL.Path) {
 			c.Next()
 			return
 		}

@@ -151,6 +151,18 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 			ClearSigningSecret bool              `json:"clearSigningSecret"`
 			ClearHeaders       bool              `json:"clearHeaders"`
 		} `json:"webhook"`
+		Slack *struct {
+			BotToken string `json:"botToken"`
+			AppToken string `json:"appToken"`
+		} `json:"slack"`
+		Bridge *struct {
+			OutboundURL         string            `json:"outboundUrl"`
+			OutboundSecret      string            `json:"outboundSecret"`
+			InboundSecret       string            `json:"inboundSecret"`
+			Headers             map[string]string `json:"headers"`
+			ClearOutboundSecret bool              `json:"clearOutboundSecret"`
+			ClearHeaders        bool              `json:"clearHeaders"`
+		} `json:"bridge"`
 		// TenantKey is the DingTalk CorpId entered by the administrator.
 		TenantKey *string `json:"tenantKey"`
 		// CardTemplateID is the DingTalk interactive card template for
@@ -251,8 +263,84 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 				}
 			}
 		}
+	} else if channel == domain.BotChannelSlack {
+		var existing domain.SlackCredential
+		if old != nil {
+			if rawOld, err := h.repo.BotCredential(old.ID); err == nil && rawOld != "" {
+				existing, _ = domain.DecodeSlackCredential(rawOld)
+			}
+		}
+		patch := domain.SlackCredential{}
+		hasPatch := false
+		if req.Slack != nil {
+			patch.BotToken = req.Slack.BotToken
+			patch.AppToken = req.Slack.AppToken
+			hasPatch = strings.TrimSpace(patch.BotToken) != "" || strings.TrimSpace(patch.AppToken) != ""
+		} else if req.Secret != "" {
+			if decoded, err := domain.DecodeSlackCredential(req.Secret); err == nil {
+				patch = decoded
+				hasPatch = true
+			} else {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+		}
+		merged := domain.MergeSlackCredential(existing, patch)
+		validated, err := domain.ValidateSlackCredential(merged)
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+			return
+		}
+		if old == nil || hasPatch {
+			encoded, err := domain.EncodeSlackCredential(validated)
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+			req.Secret = encoded
+		}
+		if req.BotID == "" {
+			if old != nil {
+				req.BotID = old.BotID
+			} else {
+				req.BotID = "slack-pending"
+			}
+		}
+	} else if channel == domain.BotChannelDiscord {
+		if req.Secret != "" {
+			tok, err := botinteraction.ValidateDiscordToken(req.Secret)
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+			req.Secret = tok
+		}
+		if req.BotID == "" {
+			if old != nil {
+				req.BotID = old.BotID
+			} else {
+				req.BotID = "discord-pending"
+			}
+		}
+	} else if channel == domain.BotChannelCustomBridge {
+		if old != nil {
+			req.BotID = old.BotID
+		} else {
+			rawURL := strings.TrimSpace(req.Secret)
+			if req.Bridge != nil && strings.TrimSpace(req.Bridge.OutboundURL) != "" {
+				rawURL = strings.TrimSpace(req.Bridge.OutboundURL)
+			}
+			if rawURL != "" {
+				sum := sha256.Sum256([]byte(rawURL))
+				req.BotID = "bridge-" + hex.EncodeToString(sum[:8])
+			}
+		}
 	}
-	if req.Name == "" || len([]rune(req.Name)) > 80 || req.BotID == "" || len(req.BotID) > 191 || len(req.Secret) > 512 {
+	maxSecretLen := 512
+	if channel == domain.BotChannelWebhook || channel == domain.BotChannelSlack || channel == domain.BotChannelCustomBridge {
+		maxSecretLen = 4096
+	}
+	if req.Name == "" || len([]rune(req.Name)) > 80 || req.BotID == "" || len(req.BotID) > 191 || len(req.Secret) > maxSecretLen {
 		c.JSON(400, gin.H{"error": "请填写有效的名称、应用标识和 Secret"})
 		return
 	}
@@ -371,6 +459,53 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 			}
 			req.Secret = encoded
 		}
+	} else if channel == domain.BotChannelCustomBridge {
+		var existing domain.BridgeCredential
+		if old != nil {
+			if rawOld, err := h.repo.BotCredential(old.ID); err == nil && rawOld != "" {
+				existing, _ = domain.DecodeBridgeCredential(rawOld)
+			}
+		}
+		patch := domain.BridgeCredential{}
+		if req.Bridge != nil {
+			patch.OutboundURL = req.Bridge.OutboundURL
+			patch.OutboundSecret = req.Bridge.OutboundSecret
+			patch.InboundSecret = req.Bridge.InboundSecret
+			patch.Headers = req.Bridge.Headers
+		} else if req.Secret != "" {
+			if decoded, err := domain.DecodeBridgeCredential(req.Secret); err == nil {
+				patch = decoded
+			}
+		}
+		clearSig := req.Bridge != nil && req.Bridge.ClearOutboundSecret
+		clearHeaders := req.Bridge != nil && req.Bridge.ClearHeaders
+		merged := domain.MergeBridgeCredential(existing, patch, clearSig, clearHeaders)
+		validURL, err := botinteraction.ValidateGenericWebhookURL(merged.OutboundURL, os.Getenv("AGENTFLOW_WEBHOOK_ALLOWED_HOSTS"))
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+			return
+		}
+		merged.OutboundURL = validURL
+		validHeaders, err := domain.ValidateWebhookHeaders(merged.Headers)
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+			return
+		}
+		merged.Headers = validHeaders
+		if len(strings.TrimSpace(merged.InboundSecret)) < 16 {
+			c.JSON(400, gin.H{"error": "bridge inbound signing secret must be at least 16 characters", "code": "credential_invalid"})
+			return
+		}
+		bot.Bridge = domain.SanitizeBridgeSettings(bot.ID, merged)
+		secretChanged := old == nil || (req.Bridge != nil && (strings.TrimSpace(req.Bridge.OutboundURL) != "" || strings.TrimSpace(req.Bridge.OutboundSecret) != "" || strings.TrimSpace(req.Bridge.InboundSecret) != "" || req.Bridge.Headers != nil || req.Bridge.ClearOutboundSecret || req.Bridge.ClearHeaders)) || req.Secret != ""
+		if secretChanged {
+			encoded, err := domain.EncodeBridgeCredential(merged)
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error(), "code": "credential_invalid"})
+				return
+			}
+			req.Secret = encoded
+		}
 	}
 	if channel == domain.BotChannelDingTalk {
 		corp := ""
@@ -400,6 +535,27 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 				return
 			}
 			bot.CardTemplateID = tpl
+		}
+	} else if (channel == domain.BotChannelSlack || channel == domain.BotChannelDiscord) && req.TenantKey != nil {
+		tk := strings.TrimSpace(*req.TenantKey)
+		switch {
+		case tk == "":
+			if old != nil && old.TenantState == domain.BotTenantLocked && old.TenantKey != "" {
+				c.JSON(400, gin.H{"error": "组织/工作区已确认，更换请新建配置", "code": "immutable_field"})
+				return
+			}
+			bot.TenantExpected = ""
+		case len(tk) > 191 || strings.ContainsAny(tk, " \t\r\n"):
+			c.JSON(400, gin.H{"error": "组织/服务器 ID 格式无效"})
+			return
+		case old != nil && old.TenantState == domain.BotTenantLocked && tk != old.TenantKey:
+			c.JSON(400, gin.H{"error": "组织/服务器已确认，更换请新建配置", "code": "immutable_field"})
+			return
+		default:
+			bot.TenantExpected = tk
+			if user, ok := h.requestUser(c.Request, true); ok && user != nil {
+				bot.TenantExpectedBy = user.ID
+			}
 		}
 	}
 	if req.Model != nil {
@@ -455,10 +611,10 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 			if verified.TenantName != "" {
 				bot.TenantName = verified.TenantName
 			}
-			if channel == domain.BotChannelTelegram {
+			if channel == domain.BotChannelTelegram || channel == domain.BotChannelSlack || channel == domain.BotChannelDiscord {
 				if verified.BotID != "" {
-					if old != nil && old.BotID != "" && verified.BotID != old.BotID {
-						c.JSON(400, gin.H{"error": "Telegram Bot Token belongs to a different bot", "code": "immutable_field"})
+					if old != nil && old.BotID != "" && old.BotID != "slack-pending" && verified.BotID != old.BotID {
+						c.JSON(400, gin.H{"error": "Bot token belongs to a different bot", "code": "immutable_field"})
 						return
 					}
 					bot.BotID = verified.BotID

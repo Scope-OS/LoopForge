@@ -1,6 +1,6 @@
 # 企业 IM 渠道配置与联调手册
 
-本手册对应 `docs/proposals/enterprise-im.md`，记录国内企业 IM 渠道（**企业微信、飞书（单聊、群聊 @ Bot）、钉钉（单聊、群聊 @ Bot）**）的配置步骤、所需权限、上线顺序和真实环境验证方法；海外 / 国际渠道（**Telegram、Slack Webhook、Discord Webhook、Generic Webhook**）请参阅 [im-channels-global.md](im-channels-global.md)。各企业 IM 渠道都支持 LOOP 主动通知，写操作通过“网页确认”在平台确认后执行（企业微信另可选自动执行）。数据保留见第 9 节，升级与回退见第 2 节和第 10 节，最终测试记录见 [testing/im-final-test-record.md](testing/im-final-test-record.md)。
+本手册对应 `docs/proposals/enterprise-im.md`，记录国内企业 IM 渠道（**企业微信、飞书（单聊、群聊 @ Bot）、钉钉（单聊、群聊 @ Bot）**）的配置步骤、所需权限、上线顺序和真实环境验证方法；海外 / 国际与桥接渠道（**Telegram、Slack Socket Mode、Discord Gateway、Custom Bridge、Slack/Discord/Generic Webhook**）请参阅 [im-channels-global.md](im-channels-global.md)。各企业 IM 渠道都支持 LOOP 主动通知，写操作通过“网页确认”在平台确认后执行（企业微信另可选自动执行）。数据保留见第 9 节，升级与回退见第 2 节和第 10 节，最终测试记录见 [testing/im-final-test-record.md](testing/im-final-test-record.md)。
 
 ## 1. 平台侧前置条件
 
