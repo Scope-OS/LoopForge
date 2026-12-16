@@ -1667,6 +1667,7 @@ function bind(): void {
   }));
   const reqWorkflowEl = $('#reqWorkflow');
   if (reqWorkflowEl) reqWorkflowEl.onchange = () => { renderReqWorkflowPreview(); renderReqFooter(); persistRequirementComposer(); };
+  $('#reqExecutionRunner')?.addEventListener('change', persistRequirementComposer);
   $('#reqWorkflowPreview')?.addEventListener('toggle', renderReqWorkflowPreview);
   $('#reqBaseBranch')?.addEventListener('input', onReqBaseBranchInput);
   $('#reqTitle')!.addEventListener('input', onReqTitleInput);

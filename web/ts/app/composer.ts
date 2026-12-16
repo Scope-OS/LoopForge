@@ -170,6 +170,18 @@ function fillReqWorkflow(preferred?: string): void{
   if(selected)select.value=selected;
   window.enhanceSelect?.(select)?.refresh?.();
 }
+function fillReqRunners(draft?: { projectId?: unknown; executionRunnerId?: unknown } | null): void{
+  const select=$<HTMLSelectElement>('#reqExecutionRunner');
+  if(!select)return;
+  const projectId=currentProject()?.id||'';
+  select.dataset.projectId=projectId;
+  const selected=projectId&&draft?.projectId===projectId?String(draft.executionRunnerId||''):'';
+  void loadProjectRunnerOptions(select,projectId,selected,lfT('跟随 LOOP 绑定（默认）','Follow the LOOP binding (default)'));
+}
+function selectedReqRunnerId(): string{
+  const select=$<HTMLSelectElement>('#reqExecutionRunner');
+  return reqUsesSOP()&&select?.dataset.projectId===currentProject()?.id?select?.value||'':'';
+}
 function renderReqWorkflowPreview(): void{
   const preview=$<HTMLDetailsElement>('#reqWorkflowPreview');
   if(!preview)return;
@@ -294,8 +306,9 @@ function renderReqDelivery(): void{
   });
   const hint=$('#reqDeliverySOPHint');
   if(hint)hint.textContent=hasSOP?'按选定的 LOOP 流程跑，可手动或定时触发':'当前项目还没有可运行的 LOOP';
-  const field=$('#reqWorkflowField');
-  if(field)field.hidden=delivery!=='sop';
+  for(const field of [$('#reqWorkflowField'),$('#reqExecutionRunnerField')]){
+    if(field)field.hidden=delivery!=='sop';
+  }
   renderReqWorkflowPreview();
   renderReqBreakdownSummary();
   hydrateReqIcons($('#reqDelivery'));
@@ -501,6 +514,7 @@ function persistRequirementComposer(): void{
     repoIds:selectedReqRepositoryIds(),
     baseBranch:selectedReqBaseBranch(),
     workflowId:selectedReqWorkflowId(),
+    executionRunnerId:selectedReqRunnerId(),
     playbookId:selectedReqPlaybookId(),
     parentId:selectedReqParentId(),
     dependsOn:selectedReqDependsOn(),
@@ -540,6 +554,7 @@ function applyRequirementComposerDraft(raw: Record<string, unknown>): void{
   const baseBranch=$<HTMLInputElement>('#reqBaseBranch');if(baseBranch)baseBranch.value=baseBranch.disabled?'':String(raw.baseBranch||'');
   renderReqRepoChip();
   fillReqWorkflow(String(raw.workflowId||raw.playbookId||''));
+  fillReqRunners(raw);
   renderReqDelivery();
   const dependsOn=Array.isArray(raw.dependsOn)?raw.dependsOn.map(String):[];
   renderReqBreakdown({parentId:typeof raw.parentId==='string'?raw.parentId:'',dependsOn,autoDispatch:!!raw.autoDispatch});
@@ -562,6 +577,7 @@ function closeRequirementComposer(){
   if(requirementComposerBusy()){toast('正在建单，请稍候');return}
   $('#requirementModal')?.classList.remove('open');
   resetRequirementComposer();
+  fillReqRunners();
   clearRequirementComposer();
 }
 // parentId (from a requirement's detail page) starts a child requirement:
@@ -582,6 +598,7 @@ function openRequirementWizard(options?: { parentId?: string; parent?: IssueReco
     return;
   }
   resetRequirementComposer();
+  fillReqRunners();
   clearRequirementComposer();
   reqParentDetail=opts?.parent||null;
   if(parentId){
@@ -685,6 +702,7 @@ async function createIssueFromChat(targetArg?: unknown, mode?: string): Promise<
       kind:'requirement',
       sopMode:useSOP?'':'none',
       workflowId,
+      executionRunnerId:selectedReqRunnerId(),
       playbookId:selectedReqPlaybookId(),
       repositoryId:selectedReqRepositoryId(),
       repositoryIds:selectedReqRepositoryIds(),
