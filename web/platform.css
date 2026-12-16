@@ -909,10 +909,11 @@ a.conv-branch::after{content:" ↗";opacity:.7}
 .pa-icon-btn:hover{background:var(--pa-elevated);color:var(--text)}
 .pa-icon-btn.danger:hover{background:var(--pa-err-bg);color:var(--pa-err)}
 /* list level */
-.pa-ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:24px}
+.pa-ph{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 20px;margin-bottom:24px}
+.pa-ph>div:first-child{flex:1 1 280px;min-width:0}
 .pa-ph h1{margin:0}
 .pa-ph p{margin:6px 0 0}
-.pa-ph-act{display:flex;align-items:center;gap:8px}
+.pa-ph-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
 .pa-search{position:relative;display:block}
 .pa-search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted-2);pointer-events:none}
 .pa-search input{width:240px;height:34px;padding:0 10px 0 30px;border:1px solid var(--hui-border-strong);border-radius:8px;background:var(--pa-surface);color:var(--text);font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
@@ -2615,6 +2616,7 @@ html[data-theme="dark"] .credential-logo.monochrome img{filter:invert(1)}
 .credential-env-hint a{color:var(--cr-accent);text-decoration:none;white-space:nowrap}
 .credential-env-hint a:hover{text-decoration:underline}
 .credential-input select{width:100%;height:36px;margin:0;padding:0 32px 0 11px;border:1px solid var(--cr-line);border-radius:8px;background:var(--cr-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 11px center;color:var(--cr-text);font:inherit;font-size:13px;outline:none;appearance:none;-webkit-appearance:none;cursor:pointer;transition:border-color .16s,box-shadow .25s var(--cr-flow)}
+.credential-input select::picker-icon{display:none}
 .credential-input select:hover{border-color:var(--cr-line-strong)}
 .credential-input select:focus{border-color:color-mix(in srgb,var(--cr-accent) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--cr-accent) 12%,transparent)}
 .credential-input{position:relative;display:flex;align-items:center}

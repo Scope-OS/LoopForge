@@ -5515,6 +5515,19 @@ Object.assign(window.LF_I18N_EN, {
   "添加 HTML 原型": "Add HTML prototype",
   "需求附件": "Requirement attachments"
 });
+Object.assign(window.LF_I18N_EN, {
+  "绑定技能和 MCP": "Bound Skills & MCP",
+  "绑定的技能每轮都会交给 AI 助手，任务对得上时它会主动加载，不用每次 @。项目技能只在所属项目的对话里生效。": "Bound Skills are passed to the AI assistant on every turn so it loads them automatically when relevant without needing @ each time. Project Skills only apply to conversations in their project.",
+  "还没有可以绑定的技能，可以先到「能力资产 · 技能」创建或安装。": "No Skills available to bind yet. Create or install one under Capability assets · Skills.",
+  "MCP 无需单独绑定：当前项目接入的 HTTP MCP 和你在「能力资产 · MCP」添加的个人 MCP，会自动挂载到 AI 助手的每轮对话。": "MCP servers don't need separate binding: HTTP MCPs connected to the current project and personal MCPs you add under Capability assets · MCP are mounted automatically on every AI assistant turn.",
+  "管理 MCP": "Manage MCP",
+  "记忆": "Memory",
+  "打开后 AI 助手每轮都会带上这些记忆，并在你让它记住、或发现长期有用的偏好时自己更新，保存不需要确认。只对你本人生效，不会记录密钥和密码。": "When enabled, the AI assistant includes this memory on every turn and updates it automatically when you ask it to remember something or when it notices useful long-term preferences—no confirmation needed. Applies only to you; secrets and passwords are never saved.",
+  "跨会话记忆": "Cross-session memory",
+  "关闭后 AI 助手不再读取或更新记忆，已有内容会保留。": "When off, the AI assistant stops reading or updating memory while keeping existing notes.",
+  "记忆内容": "Memory content",
+  "例如：我主要维护 LoopForge 后端；提交信息用英文；PR 描述附上测试命令。": "e.g. I mostly maintain the LoopForge backend; write commit messages in English; include test commands in PR descriptions."
+});
 // Product labels added after v0.4.4. translate() still uses them on product chrome.
 // translateExact skips them, so a requirement or role titled the same way stays as typed.
 window.LF_I18N_PRODUCT_ONLY = {

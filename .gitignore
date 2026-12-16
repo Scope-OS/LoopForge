@@ -94,6 +94,7 @@ web/native-chat/
 /web/app/evolution-sop.js
 /web/app/workbench.js
 /web/app/runs.js
+/web/app/executor-login.js
 /web/extensions/agentflow-workspace/extension.js
 # Built from web/ts-tests/ by scripts/build-web.sh.
 /web/agent_gates_test.js
