@@ -267,6 +267,7 @@ interface RunnerRecord {
   ownerUserId?: number | string;
   runLimit?: number;
   canEditLimit?: boolean;
+  canUseForOwnRuns?: boolean;
   canUseInProject?: boolean;
   allowPrivilegedSandbox?: boolean;
   runnerVersion?: string;
@@ -545,6 +546,7 @@ interface RunRepositorySnapshot {
 
 interface RunRecord {
   id: string;
+  runnerControlDenied?: boolean;
   kind?: string;
   status?: string;
   admissionState?: string;
