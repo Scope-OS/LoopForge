@@ -28,9 +28,11 @@ interface WorkflowNode {
   knowledgeRefs?: KnowledgeRefInput[];
   metricStage?: string;
   runOnWorkspaceRebuild?: boolean;
+  keepProcesses?: boolean;
   notificationMentions?: NotificationMentions | null;
   position?: { x: number; y: number };
   rejectTo?: string;
+  reworkTargets?: string[];
   script?: string;
   taskPrompt?: string;
   approvers?: { userIds?: Array<number | string>; roles?: string[] };
