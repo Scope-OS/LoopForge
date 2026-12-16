@@ -231,8 +231,8 @@ function runnerRunLimitHTML(runner: RunnerRecord, platform = false): string {
         'Defaults to 10, shared by every project on the platform. Counts top-level LOOPs. '
       )
     : lfT(
-        '新绑定机器默认 10 条。按顶层 LOOP 计数，共享项目共用机器名额。',
-        "Newly bound machines default to 10. Counts top-level LOOPs; shared projects share the machine's slots. "
+        '新绑定机器默认 10 条。按顶层 LOOP 计数，共享项目共用机器名额。Runner 0.13.7 及以上版本的本机任务并发数也遵循此上限。',
+        'Defaults to 10 top-level LOOPs across all shared projects. Runner 0.13.7 and later use the same limit for concurrent local tasks. '
       );
   const tip =
     scope +
