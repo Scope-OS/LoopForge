@@ -258,6 +258,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.POST("/api/notification-bots/:id/targets/verify", api.notifications.verifyTarget)
 	g.POST("/api/notification-preview", api.notifications.preview)
 	g.GET("/api/notification-deliveries", api.notifications.deliveries)
+	g.GET("/api/notification-deliveries/summary", api.notifications.deliverySummary)
 	g.POST("/api/notification-deliveries/:deliveryId/retry", api.notifications.retry)
 	g.POST("/api/notification-deliveries/:deliveryId/confirm", api.notifications.retry)
 	g.POST("/api/bot-bridges/:id/inbound", api.notifications.bridgeInbound)
@@ -547,6 +548,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.DELETE("/api/mcp-servers", api.mcp.mcpServers)
 	g.POST("/api/mcp-servers/import", api.mcp.mcpImport)
 	g.POST("/api/mcp-servers/:id/probe", api.mcp.probeMCPServer)
+	g.POST("/api/mcp-servers/:id/probe-summary", api.mcp.probeMCPServer)
 	g.POST("/api/mcp-servers/:id/files", api.mcp.mcpFiles)
 	g.GET("/api/mcp-servers/:id/files/*path", api.mcp.mcpFile)
 	g.DELETE("/api/mcp-servers/:id/files/*path", api.mcp.mcpFile)
@@ -655,6 +657,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.GET("/api/runs/:id/workspace/log", api.runs.runWorkspace)
 	g.GET("/api/runs/:id/workspace/commit", api.runs.runWorkspace)
 	g.GET("/api/runs/:id/workspace/diff", api.runs.runWorkspace)
+	g.GET("/api/runs/:id/review-diff", api.runs.runWorkspace)
 	g.GET("/api/runs/:id/workspace/search", api.runs.runWorkspace)
 	g.POST("/api/runs/:id/signals", api.runs.run)
 	g.GET("/api/runs/:id/artifacts/:name", api.runs.run)
@@ -706,6 +709,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.GET("/api/schedule-job-executions/dashboard", api.schedule.scheduleJobExecutionDashboard)
 
 	// --- runner management plane ---
+	g.GET("/api/runners/discovery", api.runners.runnerDiscovery)
 	g.GET("/api/runners", api.runners.runners)
 	g.POST("/api/runners/register", api.runners.runnerRegister)
 	g.POST("/api/runners/deregister", api.runners.runnerDeregister)

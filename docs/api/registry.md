@@ -133,6 +133,10 @@ curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X PUT \
 
 返回 `MCPServerDefinition[]`，`200`。
 
+### 通过 MCP 测试已保存的服务
+
+用 `mcp_servers_list` 找到服务 ID，再调用 `mcp_servers_probe`，传入 `{"path":{"id":"example"}}`。工具使用当前账号已有的配置，仅初始化 HTTP MCP 并获取工具列表，权限与设置页的连接测试相同。成功时 `code=ok` 并返回 `toolCount`，即使为 0 也表示握手和列表查询成功。失败时按 `code`、`stage` 和错误分类定位问题。未调用业务工具，无法据此确认每个工具的执行权限。
+
 ### `PUT /api/mcp-servers`
 
 `id` 必填。`transport=http` 时要求 `http://` 或 `https://` URL；`transport=stdio` 或空时要求 `command`；`timeoutSec` 范围为 0–600。成功 `200 {"ok":true}`，并重新加载同步配置；校验失败 `400`。
@@ -169,11 +173,25 @@ curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X POST \
   "$AGENTFLOW_URL/api/mcp-servers/import"
 ```
 
+## 通过 MCP 选择执行机器
+
+调用 `runners_list`，传入 `{"query":{"projectId":"example"}}` 查看本项目可用的执行机器。省略项目时仅返回本人绑定的机器。项目默认策略见 `defaultMode` 和 `defaultRunnerId`。按 `os=darwin`、`status=online` 选择在线 Mac，核对 `runtimes` 和 `nativeSandboxAvailable`。
+
+`runLimit` 是 LOOP 并发上限，0 表示无限制。`load` 给出额度占用、运行和排队数量，`maxConcurrency` 是机器任务并发数。`sharingScope` 取值为 `owner`（本人）、`members`（指定成员）或 `project`（整项目）。`canUseForOwnRuns` 表示机主可手动使用，`canAutoAssign` 表示共享策略允许自动分配。仅当 `canUseInProject=true` 时才可给需求指定机器，在 `issues_save` 的 `body.executionRunnerId` 传机器 ID，空字符串取消指定。实际可用性以启动预检为准。
+
 ## 执行器
 
 ### `GET /api/executors`
 
 返回只读的内置 CLI 目录（CodeBuddy、Codex、Claude Code，以及 OpenCode、Cursor CLI、Antigravity、Kimi Code、Pi、DeepSeek Harness、ZCode）。CLI 不允许通过 API 新增或修改；模型在 Agent 中设置，API Key/Base URL 使用需求责任人（未指定时为项目 Owner）的个人配置。
+
+### 通过 MCP 核对项目机器人的模型和思考档位
+
+1. 用 `projects_list` 找到有权访问的项目。逐个项目调用 `notification_bots_list`，参数为 `{"query":{"projectId":"platform"}}`，将 `platform` 换成目标项目 ID。
+2. 记录 `name`、`channel`、`enabled`（启用）、`interactionEnabled`（对话开关）、`model`、`effort` 和接收会话的 `target.name`、`target.type`。没有 `target` 时标记为未配置，`health` 是上次记录的通道状态。通知绑定使用平台的 `id`，外部应用标识是 `botId`。
+3. 对同一项目调用 `executor_models_list`。例如 `model` 为 `codex:gpt-6.1-terra` 时，在 `codex.models` 中找到 `id` 为 `gpt-6.1-terra` 的条目，再查看该模型的 `efforts[].value`。
+
+`effort` 缺失或为空时显示「模型默认」，不要猜测具体档位。若显式档位未出现在查询人的模型目录，标记为「待核对」。实际执行账号的可选模型和档位可能不同，运行时不支持已保存档位会回退到默认档位。以上查询不会修改机器人或发送消息。
 
 ## Sandbox Profile
 

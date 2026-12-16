@@ -328,6 +328,7 @@ function runWriteProjectId(run?: RunRecord | null): string {
 }
 
 function runDecisionBlock(run?: RunRecord | null): string {
+  if (run?.runnerControlDenied) return 'runner';
   if (!state.authRequired) return '';
   const user = state.currentUser;
   if (!user) return '';
@@ -433,6 +434,7 @@ function runReadOnlyHTML(run: RunRecord | null | undefined, nodeId?: string): st
   const text =
     (
       {
+        runner: lfT('你没有这台执行机器的使用权限，请联系机主。', 'Ask the machine owner for access to this runner.'),
         guest: lfT('登录后才能审批或取消这次运行。', 'Sign in to approve or cancel this run.'),
         outsider: lfT('你不是该项目的成员，不能审批或取消这次运行。', 'You are not a member of this project, so you cannot approve or cancel this run.'),
         viewer: lfT('你是该项目的只读成员，不能审批或取消这次运行。', 'You are a read-only member of this project, so you cannot approve or cancel this run.'),
@@ -659,10 +661,45 @@ function isScriptWorkflowNode(node?: WorkflowNode | null): boolean {
 
 function cachedRun(runId: string): RunRecord | null {
   const id = String(runId || '');
-  const candidates = [state.activeRun, state.issueDetailData?.run, (state.data.runs || []).find((r) => r.id === id)].filter(
-    (r): r is RunRecord => !!r && r.id === id
-  );
-  return candidates.find((r) => r.workflowSnapshot?.nodes?.length) || candidates[0] || null;
+  const candidates = [
+    state.activeRun,
+    state.issueDetailData?.run,
+    ...(state.approvalItems || []),
+    (state.data.runs || []).find((r) => r.id === id),
+  ].filter((r): r is RunRecord => !!r && r.id === id);
+  const full = candidates.filter((r) => r.workflowSnapshot?.nodes?.length);
+  if (full.length) {
+    const withGate = full.find((r) => Object.values(r.nodes || {}).some((n) => n?.status === 'waiting_approval' && n?.gateResult));
+    if (withGate) return withGate;
+    return full[0];
+  }
+  return candidates[0] || null;
+}
+
+function mergeCachedApprovalRun(cached: RunRecord | null, summary: RunRecord | null): RunRecord | null {
+  if (!cached || !summary || cached.id !== summary.id) return null;
+  if (!cached.workflowSnapshot?.nodes?.length) return null;
+  if ((cached.updatedAt || '') !== (summary.updatedAt || '')) return null;
+  if ((cached.artifacts?.length || 0) !== (summary.artifactCount || 0)) return null;
+  if (cached.status !== summary.status || Boolean(cached.pauseRequested) !== Boolean(summary.pauseRequested)) return null;
+  const cachedNodes = cached.nodes || {};
+  const summaryNodes = summary.nodes || {};
+  for (const [nodeId, sumNode] of Object.entries(summaryNodes)) {
+    if (!sumNode) continue;
+    const cachedNode = cachedNodes[nodeId];
+    if (!cachedNode) return null;
+    if (
+      cachedNode.status !== sumNode.status ||
+      (cachedNode.attempt || 0) !== (sumNode.attempt || 0) ||
+      (cachedNode.reworkCount || 0) !== (sumNode.reworkCount || 0)
+    ) {
+      return null;
+    }
+    if (sumNode.status === 'waiting_approval' && !cachedNode.gateResult && /^agent requested human confirmation:/i.test(String(sumNode.error || ''))) {
+      return null;
+    }
+  }
+  return { ...cached, ...summary, workflowSnapshot: cached.workflowSnapshot, artifacts: cached.artifacts, nodes: cached.nodes };
 }
 
 function failedNodeDef(run: RunRecord | null | undefined): WorkflowNode | null {
@@ -1651,14 +1688,8 @@ async function renderApprovals(background = false): Promise<void> {
   const items = (
     await Promise.all(
       approvalItems().map(async (summary) => {
-        const cached = cachedRun(summary.id);
-        if (
-          cached?.workflowSnapshot?.id &&
-          (cached.artifacts?.length || 0) === (summary.artifactCount || 0) &&
-          (!summary.artifactCount || cached.updatedAt === summary.updatedAt)
-        ) {
-          return { ...cached, ...summary, workflowSnapshot: cached.workflowSnapshot, artifacts: cached.artifacts };
-        }
+        const cached = mergeCachedApprovalRun(cachedRun(summary.id), summary);
+        if (cached) return cached;
         try {
           const full = (await api(`/api/runs/${encodeURIComponent(summary.id)}`, { silent: true })) as RunRecord | null;
           if (full?.id) {

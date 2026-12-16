@@ -75,7 +75,7 @@ ctx.state={authRequired:false};
 
 const guide=ctx.botListHTML([]);
 assert.match(guide,/class="bot-guide"/);assert.ok(!guide.includes('<table'));
-assert.match(guide,/① 填写凭据/);assert.match(guide,/② 选择接收会话/);assert.match(guide,/③ 发送测试/);
+assert.match(guide,/① 填写凭据/);assert.match(guide,/② 选择接收目标/);assert.match(guide,/③ 发送测试/);
 assert.match(guide,/data-bot-new >/);assert.match(guide,/开始添加/);assert.match(guide,/当前项目：AgentFlow/);
 assert.equal((guide.match(/button primary/g)||[]).length,1,'the guide holds the only solid button');
 

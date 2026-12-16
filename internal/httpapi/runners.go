@@ -299,7 +299,7 @@ func (h *runnersHandlers) runnerDefault(c *gin.Context) {
 	if c.Query("conversation") == "1" {
 		defaults = h.repo.ResolveConversationRunnerDefaults(user.ID, projectID)
 	} else {
-		defaults = h.repo.ResolveRunnerDefaults(user.ID, projectID)
+		defaults = h.repo.ResolveManualRunnerDefaults(user.ID, projectID)
 	}
 	runner := defaults.Runner
 	platform, err := h.platformRunnerStatus(c.Request.Context(), projectID, h.isPlatformAdmin(c.Request))
@@ -358,7 +358,8 @@ func (h *runnersHandlers) runnerSharedProjectsSet(c *gin.Context) {
 		return
 	}
 	var input struct {
-		ProjectIDs []string `json:"projectIds"`
+		ProjectIDs     []string           `json:"projectIds"`
+		ProjectMembers map[string][]int64 `json:"projectMembers"`
 	}
 	if !decode(c, &input) {
 		return
@@ -368,9 +369,13 @@ func (h *runnersHandlers) runnerSharedProjectsSet(c *gin.Context) {
 		return
 	}
 	id := strings.TrimSpace(c.Param("id"))
-	if err := h.repo.SetRunnerSharedProjects(id, user.ID, input.ProjectIDs); err != nil {
+	if err := h.repo.SetRunnerSharing(id, user.ID, input.ProjectIDs, input.ProjectMembers); err != nil {
+		if errors.Is(err, repo.ErrRunnerSharingOutdated) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		if errors.Is(err, repo.ErrRunnerProjectDenied) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "只能共享给你有写权限的项目"})
+			c.JSON(http.StatusForbidden, gin.H{"error": "只能共享给你有写权限的项目及其中有写权限的成员，请检查共享范围和成员名单"})
 			return
 		}
 		runnerPreferenceError(c, err)
@@ -480,6 +485,11 @@ func (h *runnersHandlers) runnerRunLimitSet(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	// Wake the daemon to fetch the committed value. A missed notification is
+	// harmless because every periodic heartbeat also refreshes the limit.
+	if h.runnerControls != nil && runner.RunLimit != *input.RunLimit {
+		h.runnerControls.sendMessage(runner.ID, runnerControlMessage{Type: "heartbeat.request"})
+	}
 	if h.engine != nil && (*input.RunLimit == 0 || (runner.RunLimit > 0 && *input.RunLimit > runner.RunLimit)) {
 		h.engine.PromoteQueuedRunsAsync()
 	}
@@ -566,7 +576,7 @@ func (h *runnersHandlers) runnerDefaultSet(c *gin.Context) {
 			c.JSON(http.StatusForbidden, map[string]string{"error": "只能选择自己绑定的执行机器"})
 			return
 		}
-		if projectID != "" && !h.repo.CanUseRunner(runner, projectID, user.ID) {
+		if projectID != "" && !h.repo.CanUseConversationRunner(runner, projectID, user.ID) {
 			runnerPreferenceError(c, repo.ErrRunnerProjectDenied)
 			return
 		}
@@ -589,7 +599,7 @@ func (h *runnersHandlers) runnerDefaultSet(c *gin.Context) {
 		case runnerID == "":
 			message = "已清除此项目的默认执行机器"
 		}
-		defaults := h.repo.ResolveRunnerDefaults(user.ID, projectID)
+		defaults := h.repo.ResolveManualRunnerDefaults(user.ID, projectID)
 		c.JSON(http.StatusOK, gin.H{"runnerId": defaults.Runner.ID, "projectRunnerMode": defaults.ProjectRunnerMode, "message": message})
 		return
 	}
@@ -900,13 +910,22 @@ func (h *runnersHandlers) runnerRegister(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, map[string]any{
+	response := map[string]any{
 		"runnerId":          runner.ID,
 		"sessionToken":      plain,
 		"expiresAt":         expires,
 		"heartbeatInterval": 30 * time.Second,
 		"leaseTTL":          runnerTaskLeaseTTL,
-	})
+	}
+	// The platform quota is shared across machines. Only personal runners
+	// receive a per-machine task limit, including an explicit zero.
+	if owner > 0 {
+		response["runLimit"] = domain.DefaultRunnerRunLimit
+		if renew {
+			response["runLimit"] = existing.RunLimit
+		}
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func normalizeRunnerRuntimes(reported, existing []domain.RunnerRuntime) []domain.RunnerRuntime {
@@ -943,23 +962,21 @@ func (h *runnersHandlers) runnerHeartbeat(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input struct {
-		Status                 string                 `json:"status"`
-		RunningTasks           int                    `json:"runningTasks"`
-		Version                string                 `json:"version"`
-		Runtimes               []domain.RunnerRuntime `json:"runtimes"`
-		NativeSandboxAvailable bool                   `json:"nativeSandboxAvailable"`
-	}
+	var input domain.RunnerHeartbeat
 	if !decode(c, &input) {
 		return
 	}
 	now := time.Now().UTC()
 	expires := now.Add(runnerSessionTTL)
-	if err := h.repo.RunnerHeartbeat(runner.ID, input.Runtimes, strings.TrimSpace(input.Version), input.NativeSandboxAvailable, now, expires); err != nil {
+	if err := h.repo.RunnerHeartbeat(runner.ID, input, now, expires); err != nil {
 		c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, map[string]any{"ok": true, "serverTime": now, "expiresAt": expires})
+	response := map[string]any{"ok": true, "serverTime": now, "expiresAt": expires}
+	if runner.OwnerUserID > 0 {
+		response["runLimit"] = runner.RunLimit
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // ---------- task collection (management) ----------

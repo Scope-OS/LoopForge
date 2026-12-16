@@ -305,11 +305,50 @@ unset account_password
 
 Use `-admin` only when granting platform administration. Running the command again rotates that account's password. `-disable` and `-enable` change only whether an existing account can sign in. Password hashes use bcrypt. Browser sessions use signed HttpOnly, SameSite cookies and expire after seven days. No named person receives an implicit administrator role; additional administrators can be managed through the existing platform administration UI.
 
+## Sharing a runner with selected project members
+
+In **Execution machines → Shared projects**, select a project and choose
+**All writers** or **Selected members**. Only the machine owner can manage
+sharing. The owner and selected users must have write access to the project.
+Viewers are excluded. Sharing does not grant access to the owner's model login.
+
+Only the owner receives `sharedProjectMembers` in the project or personal
+runner list. Existing whole-project grants continue to use `sharedProjectIds`.
+The optional migration `058_runner_project_members.sql` adds a nullable JSON
+column. AutoMigrate also adds it. Upgrade all platform instances together
+before configuring subsets. No runner daemon upgrade is needed.
+
+A retry, approval, workspace edit or restore checks the current operator.
+Queued tasks are rechecked at lease and start. Revocation does not terminate a
+running process. A scheduled trigger uses the account that saved it and a
+manual trigger uses the caller. Dependency starts use the account that saved
+the requirement. Existing triggers without this information cannot borrow a
+member grant until saved again. Execution credentials stay with the assigned
+user. Both identities need machine access.
+
 ## Workers and runners
+
+For manual LOOPs, a project writer can use their own machine without sharing it.
+Choose a personal default or set a default for yourself in the project. An
+explicit platform or auto-assign preference still takes precedence. Project
+bindings, the automatic pool, scheduled starts and runs assigned by someone
+else still require sharing. Only the owner can continue an owner-only run.
+The runner list exposes `canUseForOwnRuns` separately from `canUseInProject`.
+This applies to manual room dispatches as well. Workspace writes, terminal
+access, restoration and continuation also require a current machine grant.
+Project administration alone does not authorize a personal machine. A
+mandatory approval without an eligible approver blocks the start. Conditional
+approval conflicts appear as preflight warnings.
 
 The upstream process roles remain `-role api`, `-role worker` and `-role all`. API and worker instances must share the MySQL database and configuration appropriate to their deployment. Set `AGENTFLOW_CONTROL_TOKEN`, `AGENTFLOW_CONTROL_URL` and `AGENTFLOW_WORKER_URL` when separating control and execution. Set `AGENTFLOW_PLATFORM_MCP_URL` to the actual platform URL reachable from execution containers.
 
 Personal runners are connected from the execution-machine page with a short-lived binding code. The installer is served at `/runners/install.sh`. `AGENTFLOW_RUNNER_BINARY` can point to binaries with `{os}` and `{arch}` substitutions. Container images bundle Linux/macOS amd64/arm64 runner and gate binaries. Native source installations can build on demand with Go.
+
+With Runner 0.13.7 or later and a matching server, **Max concurrent runs** on a personal machine also sets the number of tasks its Runner can execute at once. For example, a limit of 5 allows up to 5 top-level LOOPs and up to 5 concurrent tasks across their workspaces. One LOOP can issue multiple tasks. The default is 10. Entering 0 or leaving the field blank removes both limits, so choose a finite value to cap resource use.
+
+The Runner reads the setting on registration and at each heartbeat. Saving a change requests an immediate heartbeat. Lowering the limit leaves active tasks running until they finish. Existing services can keep their launch arguments and saved session after upgrading. Platform pool runners and runners connected to older servers still use `AGENTFLOW_RUNNER_CONCURRENCY` or the `-concurrency` flag (installer option `--concurrency`), with a default of 1.
+
+When resuming a saved session, the Runner waits for a successful heartbeat or renewed registration before claiming tasks. Failed heartbeats keep the last confirmed setting. If a server rollback removes the limit from a previously managed machine's heartbeat, the Runner immediately checks again. Two consecutive successful responses without the limit restore the local setting, including for tasks still waiting to be claimed.
 
 In **Execution machines → Connect a new machine**, enter an absolute workspace root to include `--workspace` in the connection command. The installer saves the initial root in the service arguments. A manually started Runner accepts `--workspace` or `AGENTFLOW_RUNNER_WORKSPACE`. The default is `~/.agentflow-runner/workspace` for the user running the service.
 

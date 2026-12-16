@@ -177,6 +177,7 @@ test('runner cards expose runtime controls and persist limits, defaults, and aut
   const limit = list.querySelector<HTMLInputElement>('[data-runner-run-limit]')!;
   assert.equal(limit.value, '10');
   assert.equal(limit.hasAttribute('max'), false);
+  assert.match(list.querySelector<HTMLElement>('.runner-tip')!.dataset.tip!, /本机任务并发数也遵循此上限/);
   assert.match(list.querySelector<HTMLElement>('.runner-tip')!.dataset.tip!, /失败、暂停、待确认.*空闲 1 小时.*释放名额.*自动恢复工作区/);
   assert.match(app.evaluate<string>(`runnerConcurrencyLabel(state.runners[0])`), /最多同时运行 10 条/);
   limit.value = '250';
@@ -257,7 +258,7 @@ test('runner sharing saves multiple projects and offers project defaults for eli
   assert.equal(app.document.querySelector<HTMLButtonElement>('[data-set-project-default="mine"]')!.disabled, true);
   await app.evaluate('refreshRunners()');
   app.document.querySelector<HTMLElement>('[data-runner-share="mine"]')!.click();
-  const projects = [...app.document.querySelectorAll<HTMLInputElement>('.runner-share-projects input')];
+  const projects = [...app.document.querySelectorAll<HTMLInputElement>('.runner-share-projects [data-share-project]')];
   assert.deepEqual(projects.map(box => box.value), ['one', 'two']);
   projects.forEach(box => box.click());
   app.document.querySelector<HTMLElement>('#confirmOkBtn')!.click();

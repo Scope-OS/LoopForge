@@ -272,7 +272,7 @@ function agentEffortItems(executorId: string): AgentPickerOption[] {
   const cat=executorModelCatalogs()[executorId]||{};
   const choice=$<HTMLInputElement>('#agentModelPicker [name="modelChoice"]')?.value,model=choice===AGENT_CUSTOM_MODEL?$<HTMLInputElement>('#agentModelCustomField input[name="model"]')?.value:choice;
   const selected=(cat.models||[]).find(item=>item.id===model),efforts=Array.isArray(selected?.efforts)?selected.efforts:(cat.efforts||[]);
-  return [{id:'',name:globalThis.lfT?.('默认','Default')||'默认',icon:false}].concat(efforts.map(e=>({id:e.value,name:e.label,icon:false})));
+  return [{id:'',name:globalThis.lfT?.('默认','Default')||'默认',icon:false}].concat(efforts.map(e=>typeof e==='string'?{id:e,name:e,icon:false}:{id:e.value,name:e.label,icon:false}));
 }
 function paintAgentPicker(pickerId: string, item: AgentPickerOption | undefined): void {
   const picker=$(pickerId);if(!picker)return;

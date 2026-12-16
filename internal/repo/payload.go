@@ -64,6 +64,9 @@ func upsert(db *gorm.DB, table string, values map[string]any) error {
 	}
 	sort.Strings(cols)
 	cl := clause.OnConflict{DoUpdates: clause.AssignmentColumns(cols)}
+	if db.Dialector.Name() == "postgres" {
+		cl.Columns = pkColumnsForTable(db, table)
+	}
 	if err := db.Table(table).Clauses(cl).Create(values).Error; err != nil {
 		return fmt.Errorf("%s write: %w", table, err)
 	}
@@ -73,6 +76,9 @@ func upsert(db *gorm.DB, table string, values map[string]any) error {
 // upsertColumns inserts a row and updates only the given columns on conflict.
 func upsertColumns(db *gorm.DB, table string, values map[string]any, updateCols []string) error {
 	cl := clause.OnConflict{DoUpdates: clause.AssignmentColumns(updateCols)}
+	if db.Dialector.Name() == "postgres" {
+		cl.Columns = pkColumnsForTable(db, table)
+	}
 	if err := db.Table(table).Clauses(cl).Create(values).Error; err != nil {
 		return fmt.Errorf("%s write: %w", table, err)
 	}
@@ -92,16 +98,24 @@ func insertIgnore(db *gorm.DB, table string, values map[string]any) (bool, error
 	cols := make([]string, len(names))
 	placeholders := make([]string, len(names))
 	args := make([]any, 0, len(names))
+	quote := "`"
+	if db.Dialector.Name() == "postgres" {
+		quote = `"`
+	}
 	for i, name := range names {
-		cols[i] = "`" + name + "`"
+		cols[i] = quote + name + quote
 		placeholders[i] = "?"
 		args = append(args, values[name])
 	}
-	verb := "INSERT OR IGNORE"
-	if db.Dialector.Name() == "mysql" {
-		verb = "INSERT IGNORE"
+	var stmt string
+	switch db.Dialector.Name() {
+	case "mysql":
+		stmt = fmt.Sprintf("INSERT IGNORE INTO %s (%s) VALUES (%s)", table, strings.Join(cols, ","), strings.Join(placeholders, ","))
+	case "postgres":
+		stmt = fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s) ON CONFLICT DO NOTHING", table, strings.Join(cols, ","), strings.Join(placeholders, ","))
+	default:
+		stmt = fmt.Sprintf("INSERT OR IGNORE INTO %s (%s) VALUES (%s)", table, strings.Join(cols, ","), strings.Join(placeholders, ","))
 	}
-	stmt := fmt.Sprintf("%s INTO %s (%s) VALUES (%s)", verb, table, strings.Join(cols, ","), strings.Join(placeholders, ","))
 	res := db.Exec(stmt, args...)
 	return res.RowsAffected > 0, res.Error
 }

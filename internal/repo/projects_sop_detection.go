@@ -15,7 +15,13 @@ func (r *ProjectsRepo) SOPDetectionProjects() ([]SOPDetectionProject, error) {
 	var rows []projectRow
 	// JSON true is returned as text on MySQL and an integer on SQLite.
 	enabled := r.sqlPayloadJSONText("sopDetection.enabled")
-	if err := r.DB.Select("id", "payload").Where(enabled+" = ? OR "+enabled+" = ?", "true", 1).Order("id").Find(&rows).Error; err != nil {
+	q := r.DB.Select("id", "payload")
+	if r.isPostgres() {
+		q = q.Where(enabled+" = ?", "true")
+	} else {
+		q = q.Where(enabled+" = ? OR "+enabled+" = ?", "true", 1)
+	}
+	if err := q.Order("id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]SOPDetectionProject, 0, len(rows))

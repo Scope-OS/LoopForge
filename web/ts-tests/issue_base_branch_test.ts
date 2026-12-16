@@ -27,15 +27,22 @@ interface FakeBranchEl {
 }
 interface BranchRequest {
   url: string;
+  multipart?: boolean;
   body: {
     title?: string;
     description?: string;
     baseBranch?: string;
+    executionRunnerId?: string;
     clarification?: unknown;
     url?: string;
     repositoryBranches?: Record<string, string>;
     [key: string]: unknown;
   };
+}
+interface FormDataMock {
+  entries: Record<string, unknown>;
+  issue?: string;
+  append: (key: string, value: unknown) => void;
 }
 interface BaseBranchCtx extends vm.Context {
   state: {
@@ -51,6 +58,9 @@ interface BaseBranchCtx extends vm.Context {
   };
   $: (selector: string) => FakeBranchEl;
   currentProject: () => { id: string; defaultRepositoryId: string };
+  lfT: (zh: string) => string;
+  FormData: new () => FormDataMock;
+  loadProjectRunnerOptions: (select: FakeBranchEl, projectId: string, value: string) => void;
   escapeHTML: (s: unknown) => string;
   requirementComposerOpen: () => boolean;
   requirementComposerBusy: () => boolean;
@@ -76,7 +86,9 @@ interface BaseBranchCtx extends vm.Context {
   openIssueDetail: (id: string, tab?: string) => void;
   openIssueInChat: (issue: { id: string }, opts?: { intent?: string }) => void;
   toast: (message: string) => void;
-  api: (url: string, init: { body: string }) => Promise<Record<string, unknown>>;
+  api: (url: string, init: { body: string | FormDataMock }) => Promise<Record<string, unknown>>;
+  fillReqRunners: (draft?: { projectId?: string; executionRunnerId?: string }) => void;
+  selectedReqRunnerId: () => string;
   renderReqRepositoryPicker: () => void;
   setReqRepositoryIds: (ids: string[]) => void;
   selectedReqRepositoryIds: () => string[];
@@ -108,7 +120,7 @@ function element(value = ""): FakeBranchEl {
 const elements: Record<string, FakeBranchEl> = {};
 for (const id of [
   "reqRepository", "reqBaseBranch", "reqBaseBranchHint", "requirementModal", "reqRepoChip", "reqRepoChipLabel",
-  "reqTitle", "chatInput", "reqComposerHint", "reqWorkflow",
+  "reqTitle", "chatInput", "reqComposerHint", "reqWorkflow", "reqExecutionRunner",
   "importTAPDModal", "importTAPDURL", "importTAPDWorkflow",
   "importTAPDRepository", "importTAPDBaseBranch", "importTAPDBaseBranchHint", "importTAPDRepositoryBranches", "confirmImportTAPD",
 ]) elements["#" + id] = element();
@@ -131,6 +143,19 @@ const ctx: BaseBranchCtx = {
   },
   $: (selector: string) => elements[selector],
   currentProject: () => ({id: "p", defaultRepositoryId: "r1"}),
+  lfT: (zh: string) => zh,
+  FormData: class FormDataMock implements FormDataMock {
+    entries: Record<string, unknown> = {};
+    issue?: string;
+    append(key: string, value: unknown) {
+      this.entries[key] = value;
+      if (key === "issue" && typeof value === "string") this.issue = value;
+    }
+  },
+  loadProjectRunnerOptions: (select: FakeBranchEl, projectId: string, value: string) => {
+    assert.equal(projectId, "p");
+    select.value = value;
+  },
   escapeHTML: (s: unknown) => String(s).replace(/[&<>"]/g, (c) => escMap[c] || c),
   requirementComposerOpen: () => true, requirementComposerBusy: () => false, requirementComposerDirty: () => true,
   selectedReqWorkflowId: () => elements["#reqWorkflow"].value, selectedReqPlaybookId: () => "", reqUsesSOP: () => true,
@@ -148,11 +173,14 @@ const ctx: BaseBranchCtx = {
   projectTAPDReady: () => true,
   renderIssues: () => {}, invalidateIssueSnapshots: () => {}, openIssueDetail: (id: string, tab?: string) => opened.push([id, tab || ""]), openIssueInChat: (issue: { id: string }, opts?: { intent?: string }) => chats.push([issue.id, opts?.intent || ""]),
   toast: (message: string) => notices.push(message),
-  api: async (url: string, init: { body: string }) => {
-    const body = JSON.parse(init.body) as BranchRequest["body"];
-    requests.push({url, body});
+  api: async (url: string, init: { body: string | FormDataMock }) => {
+    const rawBody = typeof init.body === "string" ? init.body : (init.body.issue || "");
+    const body = JSON.parse(rawBody) as BranchRequest["body"];
+    requests.push({url, body, multipart: typeof init.body !== "string"});
     return url.endsWith("/dispatch") ? {id: "task"} : {...body, id: "created", title: body.title || "TAPD 任务"};
   },
+  fillReqRunners: () => {},
+  selectedReqRunnerId: () => "",
   renderReqRepositoryPicker: () => {},
   setReqRepositoryIds: () => {},
   selectedReqRepositoryIds: () => [],
@@ -170,6 +198,8 @@ load(ctx, [
   "renderReqRepositoryPicker", "syncReqBaseBranch", "setReqRepositoryIds", "renderReqWorkflowPreview",
   "reqRepoNames", "renderReqRepoChip", "reqTitle", "reqDescription", "collectRequirementDraft",
   "persistRequirementComposer", "applyRequirementComposerDraft", "pushExistingIssueToTAPD",
+  "fillReqRunners", "selectedReqRunnerId",
+  "selectedReqParentId", "selectedReqDependsOn", "selectedReqAutoDispatch", "reqBreakdownPayload", "reqProjectIssues", "renderReqBreakdown", "renderReqBreakdownSummary",
   "createIssueFromChat", "rememberIssue", "clearRequirementComposer", "selectedImportTAPDRepositoryIds", "importTAPDStory",
   "selectedIssueRepositoryBranches", "renderIssueRepositoryBranchInputs", "renderImportTAPDRepositoryPicker", "setImportTAPDRepositoryIds",
 ]);
@@ -210,18 +240,25 @@ input.value = " feature/continue ";
 elements["#chatInput"].value = "继续开发已有分支";
 elements["#reqTitle"].value = "独立的标题";
 ctx.state.reqTarget = "tapd";
+const runner = elements["#reqExecutionRunner"];
+ctx.fillReqRunners({projectId: "other", executionRunnerId: "foreign"});
+assert.equal(runner.value, "", "a different project's machine must not be restored");
+runner.value = "ios-mac";
 ctx.persistRequirementComposer();
+runner.value = "";
 const draft = JSON.parse(storage.get("agentflow.requirementComposer")!) as Record<string, unknown>;
 assert.equal(draft.baseBranch, "feature/continue");
 assert.equal(draft.input, "继续开发已有分支");
 assert.equal(draft.title, "独立的标题");
 assert.equal(draft.target, "tapd");
+assert.equal(draft.executionRunnerId, "ios-mac");
 for (const gone of ["step", "history", "answers", "clarifyResult", "jobId"]) assert.ok(!(gone in draft), `the draft must not keep ${gone}`);
 input.value = "";
 elements["#chatInput"].value = "";
 elements["#reqTitle"].value = "";
 ctx.state.reqTarget = "local";
 ctx.applyRequirementComposerDraft(draft);
+assert.equal(runner.value, "ios-mac");
 assert.equal(elements["#reqTitle"].value, "独立的标题");
 assert.equal(input.value, "feature/continue");
 assert.equal(ctx.selectedReqRepositoryId(), "r1");
@@ -239,6 +276,12 @@ assert.equal(elements["#chatInput"].value, "继续开发已有分支");
   assert.equal(created.body.title, "个人主页增加徽章", "the title comes from the first line of the description");
   assert.equal(created.body.description, "个人主页增加徽章\n兼容现有成就体系");
   assert.equal(created.body.baseBranch, "feature/continue");
+  assert.equal(created.body.executionRunnerId, "ios-mac");
+  ctx.reqUsesSOP = () => false;
+  assert.equal(ctx.selectedReqRunnerId(), "", "a hidden machine is ignored without a LOOP");
+  ctx.reqUsesSOP = () => true;
+  ctx.fillReqRunners();
+  assert.equal(ctx.selectedReqRunnerId(), "", "a new requirement defaults to inherited scheduling");
   assert.equal(created.body.clarification, undefined, "creating no longer carries a clarification");
   assert.deepEqual(opened.at(-1), ["created", ""], "plain creation opens the issue detail without dispatching");
   assert.equal(chats.length, 0);
@@ -262,6 +305,14 @@ assert.equal(elements["#chatInput"].value, "继续开发已有分支");
   elements["#chatInput"].value = "空分支";
   await ctx.createIssueFromChat("local");
   assert.equal(requests.at(-1)!.body.baseBranch, "", "blank branch preserves server-side repository defaults");
+
+  runner.value = "ios-mac";
+  const attachments = vm.runInContext("reqAttachments", ctx) as Array<{ file: unknown; name: string }>;
+  attachments.push({file: {}, name: "design.md"});
+  await ctx.createIssueFromChat("local");
+  assert.equal(requests.at(-1)!.body.executionRunnerId, "ios-mac", "the multipart issue carries its machine");
+  assert.equal(requests.at(-1)!.multipart, true);
+  attachments.length = 0;
 
   const share = "【关闭套餐后清理付费队列】\nhttps://tapd.example.com/tapd_fe/10000000/task/detail/1010000000100001554";
   elements["#importTAPDURL"].value = share;

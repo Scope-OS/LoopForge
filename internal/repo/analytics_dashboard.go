@@ -237,8 +237,11 @@ func (r *AnalyticsRepo) analyticsDashboardDeliveries(filter domain.AnalyticsFilt
 		batch := ids[start:min(start+500, len(ids))]
 		var rows []runRow
 		snapshot := "json_object('collaborationMode', json_extract(snapshot, '$.collaborationMode')) AS snapshot"
-		if r.isMySQL() {
+		switch r.DB.Dialector.Name() {
+		case "mysql":
 			snapshot = "JSON_OBJECT('collaborationMode', JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.collaborationMode'))) AS snapshot"
+		case "postgres":
+			snapshot = "jsonb_build_object('collaborationMode', snapshot->>'collaborationMode') AS snapshot"
 		}
 		// No nodes, artifacts, logs or telemetry are needed to identify the route.
 		if err := r.DB.Select("id", "kind", "execution_context", snapshot, "created_at").

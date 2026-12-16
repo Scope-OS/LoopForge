@@ -65,9 +65,13 @@ type WorkflowNode struct {
 	// SOPWorkflowID is the referenced workflow when Type is "sop".
 	SOPWorkflowID string `json:"sopWorkflowId,omitempty"`
 	// RunOnWorkspaceRebuild replays this script when restoring an already-used environment.
-	RunOnWorkspaceRebuild bool   `json:"runOnWorkspaceRebuild,omitempty"`
-	ScriptLanguage        string `json:"scriptLanguage,omitempty"` // shell, python
-	Script                string `json:"script,omitempty"`
+	RunOnWorkspaceRebuild bool `json:"runOnWorkspaceRebuild,omitempty"`
+	// KeepProcesses keeps background processes the script started (e.g.
+	// acceptance-environment services) alive after the node completes
+	// instead of letting the sandbox reap the whole process tree.
+	KeepProcesses  bool   `json:"keepProcesses,omitempty"`
+	ScriptLanguage string `json:"scriptLanguage,omitempty"` // shell, python
+	Script         string `json:"script,omitempty"`
 	// CredentialEnv requests platform-managed credentials as environment
 	// variables for script and verification commands.
 	CredentialEnv   map[string]string  `json:"credentialEnv,omitempty"`
@@ -77,12 +81,15 @@ type WorkflowNode struct {
 	JoinRule        string             `json:"joinRule,omitempty"`
 	DefaultTarget   string             `json:"defaultTarget,omitempty"`
 	RejectTo        string             `json:"rejectTo,omitempty"`
-	OnFailure       string             `json:"onFailure,omitempty"`     // fail, reject
-	RetryStrategy   string             `json:"retryStrategy,omitempty"` // targeted_fix, full_redo
-	CarryOver       []string           `json:"carryOver,omitempty"`
-	MaxAttempts     int                `json:"maxAttempts"`
-	MaxReworks      int                `json:"maxReworks"`
-	Notifications   []NodeNotification `json:"notifications,omitempty"`
+	// ReworkTargets are the additional upstream nodes an agent may choose when
+	// it submits a "rework" decision. RejectTo stays the default target.
+	ReworkTargets []string           `json:"reworkTargets,omitempty"`
+	OnFailure     string             `json:"onFailure,omitempty"`     // fail, reject
+	RetryStrategy string             `json:"retryStrategy,omitempty"` // targeted_fix, full_redo
+	CarryOver     []string           `json:"carryOver,omitempty"`
+	MaxAttempts   int                `json:"maxAttempts"`
+	MaxReworks    int                `json:"maxReworks"`
+	Notifications []NodeNotification `json:"notifications,omitempty"`
 	// NotificationMentions are who this node's failure and waiting reminders
 	// @ through a WeCom group webhook; nil keeps the LOOP notification's members.
 	NotificationMentions *BotMentions `json:"notificationMentions,omitempty"`

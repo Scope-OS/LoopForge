@@ -49,7 +49,7 @@ func lockAdmissionGate(d *deps, tx *gorm.DB, key string) error {
 // every commit up to that lock, and avoids gap locks on missing run IDs.
 // sqlite serializes writers on its single test connection already.
 func (d *deps) admissionTxOptions() []*sql.TxOptions {
-	if d.isMySQL() {
+	if d.isMySQL() || d.isPostgres() {
 		return []*sql.TxOptions{{Isolation: sql.LevelReadCommitted}}
 	}
 	return nil

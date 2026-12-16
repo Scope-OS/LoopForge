@@ -31,8 +31,11 @@ func (r *AnalyticsRepo) analyticsSessionUsage(ids []string, visit func(string, [
 		projected := !noAnalyticsUsageProjection.Load()
 		if projected {
 			expr := `(SELECT json_group_array(json_object('index',CAST(m.key AS INTEGER),'createdAt',json_extract(m.value,'$.createdAt'),'startedAt',json_extract(m.value,'$.startedAt'),'usage',json_extract(m.value,'$.usage'))) FROM json_each(s.payload,'$.messages') m WHERE json_extract(m.value,'$.role')='assistant')`
-			if r.isMySQL() {
+			switch r.DB.Dialector.Name() {
+			case "mysql":
 				expr = `(SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('index',m.pos-1,'createdAt',JSON_EXTRACT(s.payload,CONCAT('$.messages[',m.pos-1,'].createdAt')),'startedAt',JSON_EXTRACT(s.payload,CONCAT('$.messages[',m.pos-1,'].startedAt')),'usage',JSON_EXTRACT(s.payload,CONCAT('$.messages[',m.pos-1,'].usage')))),JSON_ARRAY()) FROM JSON_TABLE(s.payload,'$.messages[*]' COLUMNS(pos FOR ORDINALITY,role VARCHAR(32) PATH '$.role')) m WHERE m.role='assistant')`
+			case "postgres":
+				expr = `COALESCE((SELECT jsonb_agg(jsonb_build_object('index',(m.ord-1)::int,'createdAt',m.elem->'createdAt','startedAt',m.elem->'startedAt','usage',m.elem->'usage')) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.payload->'messages') = 'array' THEN s.payload->'messages' ELSE '[]'::jsonb END) WITH ORDINALITY AS m(elem, ord) WHERE m.elem->>'role'='assistant'), '[]'::jsonb)`
 			}
 			err := r.DB.Table("assistant_sessions s").Select("s.id, "+expr+" AS messages").Where("s.id IN ?", batch).Scan(&rows).Error
 			if err != nil {
@@ -45,7 +48,11 @@ func (r *AnalyticsRepo) analyticsSessionUsage(ids []string, visit func(string, [
 		}
 		if !projected {
 			rows = nil
-			if err := r.DB.Table("assistant_sessions").Select("id, JSON_EXTRACT(payload,'$.messages') AS messages").Where("id IN ?", batch).Scan(&rows).Error; err != nil {
+			messagesExpr := "JSON_EXTRACT(payload,'$.messages') AS messages"
+			if r.isPostgres() {
+				messagesExpr = "payload->'messages' AS messages"
+			}
+			if err := r.DB.Table("assistant_sessions").Select("id, "+messagesExpr).Where("id IN ?", batch).Scan(&rows).Error; err != nil {
 				return err
 			}
 		}

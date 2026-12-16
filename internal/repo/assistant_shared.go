@@ -160,11 +160,18 @@ func ProjectSharedAssistantSession(s domain.AssistantSession) bool {
 
 const assistantSessionMetadataColumns = "id, user_id, project_id, title, model, source, task_id, created_at, updated_at, JSON_REMOVE(payload, '$.messages') AS payload"
 
+func (d *deps) assistantSessionMetadataColumnsSQL() string {
+	if d.isPostgres() {
+		return "id, user_id, project_id, title, model, source, task_id, created_at, updated_at, (payload - 'messages') AS payload"
+	}
+	return assistantSessionMetadataColumns
+}
+
 // AssistantSessionMetadata looks up a conversation without its transcript.
 // Callers authorize access using the returned owner and project.
 func (r *AssistantRepo) AssistantSessionMetadata(id string) (domain.AssistantSession, bool) {
 	var row assistantSessionRow
-	if r.DB.Select(assistantSessionMetadataColumns).Where("id = ?", assistantRecordID(id)).Take(&row).Error != nil {
+	if r.DB.Select(r.assistantSessionMetadataColumnsSQL()).Where("id = ?", assistantRecordID(id)).Take(&row).Error != nil {
 		return domain.AssistantSession{}, false
 	}
 	return decodeAssistantSession(row), true

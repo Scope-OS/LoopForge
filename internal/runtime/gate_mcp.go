@@ -191,6 +191,9 @@ func mockGateResult(agent domain.AgentDefinition, resultPath string) domain.Gate
 		ActionRequired: mockDirective(agent.Prompt, "action"),
 		Summary:        mockDirective(agent.Prompt, "summary"),
 	}
+	if decision == "rework" {
+		result.Target = mockDirective(agent.Prompt, "target")
+	}
 	if value := mockDirective(agent.Prompt, "route"); value != "" {
 		result.Route = domain.RouteValues(strings.Split(value, ","))
 	}

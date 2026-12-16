@@ -141,10 +141,25 @@ func (h *assistantHandlers) callAssistantPlatform(ctx context.Context, user doma
 	ctx = context.WithValue(ctx, requestUserContextKey{}, domainUserToAuth(user))
 	ctx = context.WithValue(ctx, assistantEditSourceContextKey{}, domain.EvoVersionChatbot)
 	input := assistantToolInput(call)
-	if op.Name == "runs_start" && projectID != "" {
+	if op.Name == "mcp_servers_probe" {
+		server, found := h.repo.MCPServer(input.Path["id"])
+		if !found || !assistantMCPInProject(server, projectID) {
+			return "", fmt.Errorf("只能测试当前会话可访问的 MCP 服务")
+		}
+	}
+	if op.Name == "issues_dispatch_preflight" && projectID != "" {
+		issue, found := h.repo.Issue(input.Path["id"])
+		if !found || issue.ProjectID != projectID {
+			return "", fmt.Errorf("只能预检当前项目的需求")
+		}
+	}
+	if (op.Name == "runs_start" || op.Name == "runs_preflight") && projectID != "" {
 		if body, ok := input.Body.(map[string]any); ok {
 			id, _ := body["projectId"].(string)
 			id = strings.TrimSpace(id)
+			if op.Name == "runs_preflight" && id != "" && id != projectID {
+				return "", fmt.Errorf("只能预检当前项目的 LOOP")
+			}
 			if id != "" && id != projectID && scheduledAssetsFrom(ctx).Version.ID != "" {
 				return "", fmt.Errorf("只能在当前项目启动 LOOP")
 			}
@@ -153,7 +168,7 @@ func (h *assistantHandlers) callAssistantPlatform(ctx context.Context, user doma
 			}
 		}
 	}
-	if op.Name == "runs_control_get" {
+	if op.Name == "runs_control_get" || op.Name == "runs_review_diff" {
 		run, ok := h.repo.RunState(input.Path["id"])
 		if !ok || run.ExecutionContext.ProjectID != projectID {
 			return "", fmt.Errorf("只能操作当前项目的任务")

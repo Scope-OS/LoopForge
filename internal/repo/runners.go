@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -359,6 +360,12 @@ func runnerFromRow(row runnerRow) domain.Runner {
 	if len(row.SharedProjectIDs) > 0 {
 		_ = json.Unmarshal(row.SharedProjectIDs, &v.SharedProjectIDs)
 	}
+	if len(row.SharedProjectMembers) > 0 {
+		var grants map[string][]int64
+		if json.Unmarshal(row.SharedProjectMembers, &grants) == nil {
+			v.ProjectMemberGrants = grants
+		}
+	}
 	if len(row.LoginModels) > 0 {
 		_ = json.Unmarshal(row.LoginModels, &v.LoginModels)
 	}
@@ -420,7 +427,8 @@ func (r *RunnersRepo) RunnerSessionByHash(hash string) (domain.Runner, bool) {
 // RunnerHeartbeat records liveness and the latest runtime inventory. The
 // server-side disabled flag survives: a CLI disabled from the 执行器 page
 // stays disabled even though the daemon keeps reporting it online.
-func (r *RunnersRepo) RunnerHeartbeat(id string, runtimes []domain.RunnerRuntime, version string, nativeSandboxAvailable bool, now, sessionExpiresAt time.Time) error {
+func (r *RunnersRepo) RunnerHeartbeat(id string, report domain.RunnerHeartbeat, now, sessionExpiresAt time.Time) error {
+	runtimes := report.Runtimes
 	current, ok := r.runnerRow(id)
 	disabled := map[string]bool{}
 	authModes := map[string]string{}
@@ -453,12 +461,16 @@ func (r *RunnersRepo) RunnerHeartbeat(id string, runtimes []domain.RunnerRuntime
 		return err
 	}
 	updates := map[string]any{
-		"native_sandbox_available": nativeSandboxAvailable,
+		"native_sandbox_available": report.NativeSandboxAvailable,
 		"status":                   domain.RunnerStatusOnline, "last_seen_at": now, "runtimes": string(raw),
 		"session_expires_at": sessionExpiresAt, "updated_at": now,
 	}
-	if version = strings.TrimSpace(version); version != "" {
+	if version := strings.TrimSpace(report.Version); version != "" {
 		updates["runner_version"] = version
+	}
+	// The daemon can only report its applied capacity, never change run_limit.
+	if report.MaxConcurrency != nil && *report.MaxConcurrency >= 0 {
+		updates["max_concurrency"] = *report.MaxConcurrency
 	}
 	res := r.DB.Model(&runnerRow{}).Where("id = ?", id).Updates(updates)
 	if res.Error != nil {
@@ -675,6 +687,13 @@ func (r *RunnersRepo) ClaimRunnerTask(runnerID string, providers []string, now t
 	if len(allowed) == 0 {
 		return domain.RunnerTask{}, false, nil
 	}
+	// Under MySQL REPEATABLE READ, another poller's waiting next-key lock
+	// on the queued dispatch entry can block our insert of the leased entry.
+	// Keep the row lock and status guard, but avoid locking the preceding gap.
+	var opts *sql.TxOptions
+	if r.isMySQL() {
+		opts = &sql.TxOptions{Isolation: sql.LevelReadCommitted}
+	}
 	var claimed domain.RunnerTask
 	var found bool
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
@@ -707,10 +726,14 @@ func (r *RunnersRepo) ClaimRunnerTask(runnerID string, providers []string, now t
 		if !ok {
 			return fmt.Errorf("claimed task %s disappeared", taskID)
 		}
-		claimed = runnerTaskFromRow(row)
+		task := runnerTaskFromRow(row)
+		if denied, err := r.rejectRevokedTask(tx, task, runnerID, now); err != nil || denied {
+			return err
+		}
+		claimed = task
 		found = true
 		return nil
-	})
+	}, opts)
 	if err != nil {
 		return domain.RunnerTask{}, false, err
 	}
@@ -719,12 +742,20 @@ func (r *RunnersRepo) ClaimRunnerTask(runnerID string, providers []string, now t
 
 // StartRunnerTask moves a leased task into running.
 func (r *RunnersRepo) StartRunnerTask(id, runnerID string, now time.Time) error {
-	return r.DB.Transaction(func(tx *gorm.DB) error {
+	var denied bool
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
 		row, ok := r.takeRunnerTaskForLease(tx, id, runnerID)
 		if !ok {
 			return ErrRunnerTaskLeaseLost
 		}
 		task := runnerTaskFromRow(row)
+		if task.Status == domain.RunnerTaskLeased {
+			var err error
+			denied, err = r.rejectRevokedTask(tx, task, runnerID, now)
+			if denied || err != nil {
+				return err
+			}
+		}
 		task.Status = domain.RunnerTaskRunning
 		if task.StartedAt == nil {
 			started := now
@@ -735,6 +766,10 @@ func (r *RunnersRepo) StartRunnerTask(id, runnerID string, now time.Time) error 
 			"status": task.Status, "payload": runnerTaskPayloadBytes(task), "updated_at": now,
 		}).Error
 	})
+	if err == nil && denied {
+		return ErrRunnerTaskLeaseLost
+	}
+	return err
 }
 
 // takeRunnerTaskForLease loads a task that must currently be leased by runnerID.

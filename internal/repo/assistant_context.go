@@ -51,17 +51,26 @@ func deriveAssistantParticipants(s *domain.AssistantSession, messages []domain.A
 // Old rows have no cached summary. Project only author metadata in SQL so a
 // history list never transfers message bodies, attachments, or tool output.
 func (r *AssistantRepo) assistantParticipantSummarySQL() string {
-	if r.DB.Dialector.Name() == "sqlite" {
+	switch r.DB.Dialector.Name() {
+	case "sqlite":
 		return `CASE WHEN json_extract(payload, '$.participantsVersion') = 1 THEN '[]' ELSE
    (SELECT json_group_array(json_object('role','user','authorId',json_extract(m.value,'$.authorId'),'authorName',json_extract(m.value,'$.authorName')))
     FROM json_each(payload,'$.messages') m WHERE json_extract(m.value,'$.role')='user'
     AND COALESCE(json_extract(m.value,'$.trigger'),'')=''
     AND COALESCE(json_extract(m.value,'$.content'),'') NOT LIKE '已确认并执行 %请核对这条草稿的保存回执，继续完成原始请求%') END`
-	}
-	return `CASE WHEN JSON_EXTRACT(payload, '$.participantsVersion') = 1 THEN '[]' ELSE
+	case "postgres":
+		return `CASE WHEN (payload->>'participantsVersion') = '1' THEN '[]'::jsonb ELSE
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('role','user','authorId',m->'authorId','authorName',m->'authorName'))
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(payload->'messages') = 'array' THEN payload->'messages' ELSE '[]'::jsonb END) AS m
+    WHERE m->>'role' = 'user'
+      AND COALESCE(m->>'trigger', '') = ''
+      AND COALESCE(m->>'content', '') NOT LIKE '已确认并执行 %请核对这条草稿的保存回执，继续完成原始请求%'), '[]'::jsonb) END`
+	default:
+		return `CASE WHEN JSON_EXTRACT(payload, '$.participantsVersion') = 1 THEN '[]' ELSE
   (SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('role','user','authorId',m.author_id,'authorName',m.author_name)),JSON_ARRAY())
    FROM JSON_TABLE(payload,'$.messages[*]' COLUMNS (role VARCHAR(32) PATH '$.role', author_id BIGINT PATH '$.authorId', author_name VARCHAR(255) PATH '$.authorName', message_trigger VARCHAR(64) PATH '$.trigger', content LONGTEXT PATH '$.content')) m
    WHERE m.role='user' AND COALESCE(m.message_trigger,'')='' AND COALESCE(m.content,'') NOT LIKE '已确认并执行 %请核对这条草稿的保存回执，继续完成原始请求%') END`
+	}
 }
 
 // Keep binding changes under the same row lock used by generation startup. A

@@ -126,6 +126,7 @@ func (h *assistantHandlers) generateBotReply(ctx context.Context, bot domain.Not
 		}
 		return lang.Text("你的平台账号尚未配置对应的模型凭据。", "Your platform account needs credentials for the selected model. ") + err.Error(), nil
 	}
+	effort := featureModelEffort(ctx, user, model, bot.Effort)
 	if reply, handled := h.botClarifyMessage(ctx, bot, conv, item, user); handled {
 		// Chat clarification: start, commands and answers.
 		return reply, nil
@@ -188,7 +189,7 @@ func (h *assistantHandlers) generateBotReply(ctx context.Context, bot domain.Not
 			if err := tracker.start(); err != nil {
 				return "", err
 			}
-			raw, nativeID, err := runAssistantCLI(callCtx, assistantCLIRequest{Prompt: prompt, Model: model, SessionID: cliSessionID, Resume: resume, UserID: u.ID, Native: true, MCPConfig: files.MCPConfig, Settings: files.Settings, SystemPrompt: lang.Text(assistantSystemPromptForMode(approval), assistantEnglishSystemPrompt(approval))}, u, func(ev assistantStreamEvent) {
+			raw, nativeID, err := runAssistantCLI(callCtx, assistantCLIRequest{Prompt: prompt, Model: model, Effort: effort, SessionID: cliSessionID, Resume: resume, UserID: u.ID, Native: true, MCPConfig: files.MCPConfig, Settings: files.Settings, SystemPrompt: lang.Text(assistantSystemPromptForMode(approval), assistantEnglishSystemPrompt(approval))}, u, func(ev assistantStreamEvent) {
 				switch ev.Kind {
 				case "tool":
 					if strings.Contains(ev.Tool, "submit_assistant_reply") {
@@ -292,6 +293,9 @@ func (h *assistantHandlers) handleBotCardAction(ctx context.Context, bot domain.
 	run, ok := h.repo.RunState(delivery.RunID)
 	if !ok || run.ExecutionContext.ProjectID != bot.ProjectID {
 		return "运行已不存在，无法执行此操作。", nil
+	}
+	if item.Action != "decline" && !h.runnerActorAllowed(run, user.ID) {
+		return runnerControlDenied, nil
 	}
 	if item.Action != "decline" {
 		if issue, found := h.repo.Issue(run.ExecutionContext.IssueID); found && issue.ExecutionBlockedReason() != "" {

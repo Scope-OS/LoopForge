@@ -13,6 +13,7 @@ import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createPortal } from "react-dom";
 import DOMPurify from "dompurify";
+import { renderDiagram } from "./render-diagram.js";
 import HarnessIcon, { type HarnessIconProps } from "./HarnessIcon";
 import KnowledgeSources from "./KnowledgeSources";
 import SlidingTabs from "./SlidingTabs";
@@ -216,25 +217,10 @@ export function Diagram({ source }: { source: string }): React.JSX.Element {
     let current = true;
     (async () => {
       try {
-        const { default: mermaid } = await import("mermaid");
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: "strict",
-          htmlLabels: false,
-          flowchart: { htmlLabels: false },
-          theme:
-            document.documentElement.dataset.theme === "dark"
-              ? "dark"
-              : "neutral",
-          fontFamily: "system-ui, sans-serif",
-        });
-        const rendered = await mermaid.render(`diagram-${id}`, source);
+        const svg = await renderDiagram(`diagram-${id}`, source);
         if (current)
           setResult({
-            svg: DOMPurify.sanitize(rendered.svg, {
-              USE_PROFILES: { svg: true },
-              FORBID_TAGS: ["script", "foreignObject"],
-            }),
+            svg,
             error: "",
           });
       } catch {

@@ -253,11 +253,15 @@ func (r *CatalogRepo) ScheduleJobExecutionPage(q ScheduleJobExecutionPageQuery) 
 	// job keeps at most MaxScheduleJobExecutionsPerJob rows, so the candidates
 	// stay bounded.
 	cast := "LOWER(CAST(payload AS TEXT))"
-	if r.DB.Dialector.Name() == "mysql" {
+	fn := "INSTR"
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		cast = "LOWER(CAST(payload AS CHAR))"
+	case "postgres":
+		fn = "STRPOS"
 	}
 	for _, part := range payloadVerbatimParts(search) {
-		db = db.Where("INSTR("+cast+", ?) > 0", part)
+		db = db.Where(fn+"("+cast+", ?) > 0", part)
 	}
 	var rows []scheduleJobExecutionRow
 	if err := db.Order("started_at DESC").Order("id DESC").Find(&rows).Error; err != nil {

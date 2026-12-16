@@ -22,7 +22,7 @@
 }
 ```
 
-节点类型为 `agent|script|approval`。脚本节点通过 `scriptLanguage`（`shell|python`）和 `script` 配置；Agent 节点只引用角色定义，任务说明写在角色的 `prompt`（一段自由文本）上；运行时引擎用角色名称、产物契约、门禁和重试策略把它包成节点任务书。节点可配置制品契约、失败/重试策略和画布位置。角色的 CLI 与 `GET /api/executors` 的内置目录一致。旧的 `command` 节点在保存时会迁移为 shell 脚本节点。
+节点类型为 `agent|script|approval`。脚本节点通过 `scriptLanguage`（`shell|python`）和 `script` 配置；Agent 节点只引用角色定义，任务说明写在角色的 `prompt`（一段自由文本）上；运行时引擎用角色名称、产物契约、门禁和重试策略把它包成节点任务书。节点可配置制品契约、失败/重试策略和画布位置。角色的 CLI 与 `GET /api/executors` 的内置目录一致。旧的 `command` 节点在保存时会迁移为 shell 脚本节点。脚本节点可设置 `keepProcesses`，让脚本启动的常驻进程（如验收环境）在节点结束后继续运行，供后续人工验收通过开发预览打开；脚本执行时可从环境变量读到 `AGENTFLOW_RUN_ID` 与 `AGENTFLOW_NODE_ID`。
 
 ### `GET /api/workflows`
 
@@ -151,6 +151,10 @@ curl -N -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" \
   "$AGENTFLOW_URL/api/runs/run-1/stream?after=0&logsAfter=0"
 ```
 
+### 通过 MCP 审查已提交的代码
+
+调用 `runs_review_diff` 时传入 `{"path":{"id":"run-example"},"query":{"repositoryId":"repo-example","maxBytes":"65536"}}`。省略仓库 ID 时按运行记录的仓库顺序返回各自的变更，共享同一个字节预算。若 `truncated` 为真，可指定单个仓库重查。比较范围是工作区记录的基线至当前提交，不含未提交文件。请留意 `problem`，缺少基线或无法读取仓库时不能认定没有改动。查询不会自动恢复或接管工作区。
+
 ## 日志、遥测与下载
 
 ### 游标分页
@@ -212,6 +216,12 @@ curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -OJ \
 curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -OJ \
   "$AGENTFLOW_URL/api/runs/run-1/artifacts/artifact-1"
 ```
+
+### 查询普通通知投递
+
+用 `notification_deliveries_list` 传入 `{"query":{"projectId":"example","runId":"run-example","status":"failed"}}`。可按 `botId` 和创建时间下限 `since`（RFC3339）筛选。默认返回 50 条，最多 100 条。若 `hasMore` 为真，将 `offset` 增加本页条数继续查询。没有匹配时可去掉状态限制，查看排队、目标不可用或结果未知的记录。
+
+`sentAt` 为发送或确认时间。结果未知时先核对接收会话，避免重复发送。工具不会重试，返回的错误仅含安全分类。私聊隐藏收件人姓名。
 
 ## 人工动作
 

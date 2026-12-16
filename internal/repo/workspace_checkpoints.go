@@ -484,6 +484,8 @@ func (r *RunsRepo) ReleaseAbandonedWorkspaceUse(runID, token string, now time.Ti
 		silent := tx.Where("lease_renewed_at IS NULL AND lease_until <= ?", now.Add(workspaceUseTerm-assistantHeartbeatTimeout))
 		if r.isMySQL() {
 			silent = silent.Or("lease_renewed_at <= UTC_TIMESTAMP(3) - INTERVAL ? MICROSECOND", assistantHeartbeatTimeout.Microseconds())
+		} else if r.isPostgres() {
+			silent = silent.Or("lease_renewed_at <= NOW() - (? * INTERVAL '1 microsecond')", assistantHeartbeatTimeout.Microseconds())
 		} else {
 			silent = silent.Or("lease_renewed_at <= ?", now.Add(-assistantHeartbeatTimeout))
 		}
@@ -498,10 +500,13 @@ func (r *RunsRepo) ReleaseAbandonedWorkspaceUse(runID, token string, now time.Ti
 }
 
 // leaseRenewalClock stamps lease_renewed_at: the database's commit-time clock
-// on MySQL, shared by every replica, and the caller's clock elsewhere.
+// on MySQL and PostgreSQL, shared by every replica, and the caller's clock elsewhere.
 func (r *RunsRepo) leaseRenewalClock(now time.Time) any {
 	if r.isMySQL() {
 		return clause.Expr{SQL: "UTC_TIMESTAMP(3)"}
+	}
+	if r.isPostgres() {
+		return clause.Expr{SQL: "NOW()"}
 	}
 	return now
 }

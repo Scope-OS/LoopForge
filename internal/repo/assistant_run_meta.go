@@ -38,8 +38,11 @@ func (r *RunsRepo) SidebarRunMetas(ids []string) map[string]SidebarRunMeta {
 		return out
 	}
 	nameExpr := "json_extract(snapshot, '$.name')"
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		nameExpr = "JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.name'))"
+	case "postgres":
+		nameExpr = "snapshot->>'name'"
 	}
 	for start := 0; start < len(ids); start += 500 {
 		var rows []struct {
@@ -132,8 +135,11 @@ func (r *AssistantRepo) AssistantSessionMessageCounts(ids []string) map[string]i
 		return out
 	}
 	expr := "COALESCE(json_array_length(payload, '$.messages'), 0)"
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		expr = "COALESCE(JSON_LENGTH(JSON_EXTRACT(payload, '$.messages')), 0)"
+	case "postgres":
+		expr = "COALESCE(CASE WHEN jsonb_typeof(payload->'messages') = 'array' THEN jsonb_array_length(payload->'messages') ELSE 0 END, 0)"
 	}
 	for start := 0; start < len(ids); start += 500 {
 		var rows []struct {

@@ -223,7 +223,7 @@ export interface ChatLiveState {
 
 export interface ChatMachine extends ExecutionMachineLike {
   ownerUserId?: string;
-  runtimes?: Array<{ provider?: string; authMode?: string }>;
+  runtimes?: Array<{ provider?: string; authMode?: string; status?: string }>;
   loginModels?: Record<string, RunnerModelRaw[]>;
 }
 
@@ -340,10 +340,17 @@ function effortPreference(executor: string, model?: string | null): string {
 const runnerLoginExecutors = ["codex", "claude-code", "agy"];
 const historyPendingMessage = "正在补齐更早的对话，请稍候再操作。";
 
+// A CLI the owner unchecked on the machine is reported as "disabled" and the
+// server refuses it, so it must not be offered as a login-backed executor.
 function usesRunnerLogin(machine: ChatMachine | undefined, executor: string): boolean {
   return Boolean(
     runnerLoginExecutors.includes(executor) &&
-      machine?.runtimes?.some((runtime) => runtime.provider === executor && runtime.authMode !== "personal"),
+      machine?.runtimes?.some(
+        (runtime) =>
+          runtime.provider === executor &&
+          runtime.status !== "disabled" &&
+          runtime.authMode !== "personal",
+      ),
   );
 }
 

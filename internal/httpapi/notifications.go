@@ -135,6 +135,8 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 		Secret             string  `json:"secret"`
 		Enabled            bool    `json:"enabled"`
 		Model              *string `json:"model"`
+		// Effort is the reasoning effort for the model; empty uses its default.
+		Effort             *string `json:"effort"`
 		InteractionEnabled *bool   `json:"interactionEnabled"`
 		TargetID           *string `json:"targetId"`
 		TargetType         string  `json:"targetType"`
@@ -575,6 +577,38 @@ func (h *notificationHandlers) save(c *gin.Context, old *domain.NotificationBot)
 	}
 	if bot.Model == "" {
 		bot.Model = domain.DefaultNotificationReportModel
+	}
+	previousEffort, previousModel := "", ""
+	if old != nil {
+		previousEffort, previousModel = old.Effort, old.Model
+	}
+	engine, id := assistantModelEngine(bot.Model)
+	oldEngine, oldID := assistantModelEngine(previousModel)
+	modelChanged := engine != oldEngine || id != oldID
+	if req.Effort != nil {
+		bot.Effort = strings.ToLower(strings.TrimSpace(*req.Effort))
+	} else if req.Model != nil && modelChanged {
+		// Levels belong to a model; a new model starts at its default.
+		bot.Effort = ""
+	}
+	// Only a changed model or level is checked: saving another field keeps
+	// a level the current saver's catalog may not list.
+	if bot.Effort != "" && (bot.Effort != previousEffort || modelChanged) {
+		// Only a concrete model has levels; "default" follows each user's
+		// own preference. Saving checks the levels the saver can see, and
+		// every call later falls back to the default if the caller's
+		// catalog lacks the level.
+		if id == assistantDefaultModel || engine == assistantEngineCodeBuddy && codeBuddyIsDefaultModel(id) {
+			c.JSON(400, gin.H{"error": "选择具体模型后才能设置思考档位"})
+			return
+		}
+		if current, ok := h.requestUser(c.Request, true); ok && current != nil {
+			user, _ := h.repo.User(current.ID)
+			if err := validateAssistantEffort(c.Request.Context(), user, bot.Model, bot.Effort); err != nil {
+				c.JSON(400, gin.H{"error": err.Error()})
+				return
+			}
+		}
 	}
 	if !h.access(c, bot.ProjectID, true) {
 		return

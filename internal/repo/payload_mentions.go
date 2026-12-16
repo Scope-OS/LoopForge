@@ -19,8 +19,11 @@ const payloadMentionsChunk = 64
 func payloadMentions(db *gorm.DB, table string, ids []string) (map[string]bool, error) {
 	found := map[string]bool{}
 	has := "instr(CAST(payload AS TEXT), ?) > 0"
-	if db.Dialector.Name() == "mysql" {
+	switch db.Dialector.Name() {
+	case "mysql":
 		has = "INSTR(CAST(payload AS CHAR), ?) > 0"
+	case "postgres":
+		has = "STRPOS(CAST(payload AS TEXT), ?) > 0"
 	}
 	for start := 0; start < len(ids); start += payloadMentionsChunk {
 		chunk := ids[start:min(start+payloadMentionsChunk, len(ids))]

@@ -41,6 +41,8 @@ interface BotRecord{
  bridge?:BotBridgeSettings|null;
  enabled:boolean;
  model?:string;
+ effort?:string;
+ _effortTouched?:boolean;
  interactionEnabled?:boolean;
  writeApproval?:string;
  credentialFormat?:string;
@@ -190,7 +192,7 @@ interface BotUIState{
 }
 
 function loadBotModels():Promise<AssistantModelCatalog|void>{return window.AgentFlowAssistantModels?.load?.()||Promise.resolve()}
-function botModelPickerHTML():string{return `<div class="feature-model-picker" id="botModelPicker">${globalThis.AgentFlowAssistantModels?.featurePickerHTML('model')||''}</div>`}
+function botModelPickerHTML():string{return `<div class="feature-model-picker" id="botModelPicker">${globalThis.AgentFlowAssistantModels?.featurePickerHTML('model','effort')||''}</div>`}
 // Project-scoped enterprise chat notifications.
 const botUI:BotUIState={projectId:'',items:[],deliveries:[],selected:null,sessions:[],query:'',loading:false,error:'',busy:false,busyAction:'',revision:0,tab:'list',step:1,recordsTab:'deliveries',interactionBotId:'',interaction:null,interactionLoading:false,interactionError:'',testResult:'',flashId:'',motion:null,animations:[],shownCount:null,shownError:'',watchTimer:0,watchCount:0,deletingId:'',tenant:null};
 const BOT_TABS=['list','edit','records'] as const;
@@ -268,7 +270,7 @@ function botStoredBot(bot:BotRecord|null|undefined):BotRecord|null|undefined{ret
 function botCredentialsDirty(bot:BotRecord|null|undefined):boolean{
  const stored=botStoredBot(bot);if(!stored)return !!bot;if(!bot)return false;
  const modelID=(value:string|undefined)=>(value||'').replace(/^codebuddy:/,'');
- return !!bot._secret||!!bot._slackBotToken||!!bot._slackAppToken||!!bot._bridgeOutboundUrl||!!bot._bridgeOutboundSecret||!!bot._bridgeInboundSecret||!!bot._bridgeClearOutboundSecret||!!bot._bridgeHeadersText||!!bot._bridgeClearHeaders||!!bot._webhookUrl||!!bot._signingSecret||!!bot._clearSigningSecret||!!bot._headersText||!!bot._clearHeaders||(bot._bodyTemplate!==undefined&&bot._bodyTemplate!==(stored.webhook?.bodyTemplate||''))||(bot._allowedChatIdsText!==undefined&&bot._allowedChatIdsText!==(stored.allowedChatIds||[]).join('\n'))||(bot.defaultLanguage||'')!==(stored.defaultLanguage||'')||(bot.name||'')!==(stored.name||'')||(bot.botId||'')!==(stored.botId||'')||modelID(bot.model)!==modelID(stored.model)||!!bot.enabled!==!!stored.enabled||!!bot.interactionEnabled!==!!stored.interactionEnabled||botWriteApproval(bot)!==botWriteApproval(stored)||(bot._tenantKey!==undefined&&bot._tenantKey.trim()!==(stored.tenantExpected||''))||(bot._cardTemplateId!==undefined&&bot._cardTemplateId.trim()!==(stored.cardTemplateId||''));
+ return !!bot._secret||!!bot._slackBotToken||!!bot._slackAppToken||!!bot._bridgeOutboundUrl||!!bot._bridgeOutboundSecret||!!bot._bridgeInboundSecret||!!bot._bridgeClearOutboundSecret||!!bot._bridgeHeadersText||!!bot._bridgeClearHeaders||!!bot._webhookUrl||!!bot._signingSecret||!!bot._clearSigningSecret||!!bot._headersText||!!bot._clearHeaders||(bot._bodyTemplate!==undefined&&bot._bodyTemplate!==(stored.webhook?.bodyTemplate||''))||(bot._allowedChatIdsText!==undefined&&bot._allowedChatIdsText!==(stored.allowedChatIds||[]).join('\n'))||(bot.defaultLanguage||'')!==(stored.defaultLanguage||'')||(bot.name||'')!==(stored.name||'')||(bot.botId||'')!==(stored.botId||'')||modelID(bot.model)!==modelID(stored.model)||(bot.effort||'')!==(stored.effort||'')||!!bot.enabled!==!!stored.enabled||!!bot.interactionEnabled!==!!stored.interactionEnabled||botWriteApproval(bot)!==botWriteApproval(stored)||(bot._tenantKey!==undefined&&bot._tenantKey.trim()!==(stored.tenantExpected||''))||(bot._cardTemplateId!==undefined&&bot._cardTemplateId.trim()!==(stored.cardTemplateId||''));
 }
 // Legacy WeCom records without the field keep automatic execution.
 function botWriteApproval(bot:BotRecord|null|undefined):string{return bot?.writeApproval||(botChannel(bot)==='wecom'&&bot?.id?'auto':'readonly')}
@@ -310,7 +312,8 @@ function botRowHTML(bot:BotRecord):string{
  const id=escapeHTML(bot.id),name=escapeHTML(bot.name),manage=canManageBot(bot),ch=botChannel(bot),wecom=ch==='wecom';
  const target=wecom||!botNeedsTenant(bot)||bot.target?botTargetHTML(bot.target):`<span class="bot-target">${botTenantBadge(bot.tenantState)}</span>`;
  const model=globalThis.AgentFlowAssistantModels?.concreteModelId(bot.model)??bot.model;
- const sub=[wecom?'':escapeHTML(botChannelLabel(bot.channel)),bot.botUsername?'@'+escapeHTML(bot.botUsername):'',escapeHTML(model||''),bot.interactionEnabled?({readonly:'已启用对话（只读）',confirm:'已启用对话（网页确认）'}[botWriteApproval(bot)]||'已启用对话'):''].filter(Boolean).join(' · ');
+ const effort=model&&bot.effort?(globalThis.AgentFlowAssistantModels?.effortLabel?.(bot.effort)||bot.effort):'';
+ const sub=[wecom?'':escapeHTML(botChannelLabel(bot.channel)),bot.botUsername?'@'+escapeHTML(bot.botUsername):'',escapeHTML([model,effort].filter(Boolean).join(' · ')),bot.interactionEnabled?({readonly:'已启用对话（只读）',confirm:'已启用对话（网页确认）'}[botWriteApproval(bot)]||'已启用对话'):''].filter(Boolean).join(' · ');
  return `<tr data-bot-row="${id}"><td><div class="bot-row-main"><span class="bot-glyph">${botIcon('robot')}</span><span class="bot-row-text"><b class="bot-row-name">${name}</b><small class="bot-row-sub">${sub}</small><small class="bot-row-target">${target}</small></span></div></td><td class="bot-col-target">${target}</td><td>${botEnabledBadge(bot.enabled)}</td><td class="bot-col-sub">${botHealthBadge(bot.health)}</td><td class="bot-col-actions"><div class="bot-row-actions"><button type="button" class="hui-icon-btn" data-bot-edit="${id}" aria-label="编辑 ${name}" title="编辑">${botIcon('edit')}</button>${manage?`<button type="button" class="hui-icon-btn is-danger" data-bot-delete="${id}" aria-label="删除 ${name}" title="删除">${botIcon('trash')}</button>`:''}</div></td></tr>`;
 }
 function botListHTML(items:BotRecord[]|null|undefined):string{
@@ -799,7 +802,9 @@ function bindBotEditor(host:Element):void{
  if(form){
   const fieldset=form.querySelector<HTMLFieldSetElement>('fieldset');
   const ready=window.AgentFlowAssistantModels?.bindFeaturePicker(form.querySelector('#botModelPicker'),{
-    model:botUI.selected?.model,keepSaved:true,readOnly:fieldset?.disabled
+    // Only a level the user picks (or a model change, which resets it) is
+    // sent: a catalog that fails or lacks the saved level keeps it.
+    model:botUI.selected?.model,effort:botUI.selected?.effort||'',onEffortChange:level=>{if(botUI.selected){botUI.selected.effort=level;botUI.selected._effortTouched=true}},keepSaved:true,readOnly:fieldset?.disabled
   });
   form.oninput=event=>{(event.target as Element|null)?.removeAttribute?.('aria-invalid');captureBotDraft(host)};form.onchange=()=>captureBotDraft(host);
   form.querySelector('#botGenerateBridgeSecret')?.addEventListener('click',()=>{
@@ -842,6 +847,7 @@ function bindBotEditor(host:Element):void{
     botId:string;
     enabled:boolean;
     model:string|undefined;
+    effort?:string;
     interactionEnabled:boolean|undefined;
     writeApproval:string;
     secret:string;
@@ -854,7 +860,7 @@ function bindBotEditor(host:Element):void{
     webhook?:{url?:string;signingSecret?:string;headers?:Record<string,string>;bodyTemplate?:string;clearSigningSecret?:boolean;clearHeaders?:boolean};
     slack?:{botToken?:string;appToken?:string};
     bridge?:{outboundUrl?:string;outboundSecret?:string;inboundSecret?:string;headers?:Record<string,string>;clearOutboundSecret?:boolean;clearHeaders?:boolean};
-   }={projectId,name:bot.name,channel:ch,botId:bot.botId,enabled:bot.enabled,model:bot.model,interactionEnabled:bot.interactionEnabled,writeApproval:botWriteApproval(bot),secret:botFormInput(form,'secret')?.value||''};
+   }={projectId,name:bot.name,channel:ch,botId:bot.botId,enabled:bot.enabled,model:bot.model,...(bot._effortTouched||!bot.id?{effort:bot.effort||''}:{}),interactionEnabled:bot.interactionEnabled,writeApproval:botWriteApproval(bot),secret:botFormInput(form,'secret')?.value||''};
    if(stored)payload.configVersion=stored.configVersion;
    if(dingtalk){payload.tenantKey=(botFormInput(form,'tenantKey')?.value||'').trim();payload.cardTemplateId=(botFormInput(form,'cardTemplateId')?.value||'').trim()}
    if(slack||discord){

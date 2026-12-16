@@ -81,6 +81,7 @@ test('English 执行机器 page renders whole English phrases, not mixed fragmen
   // The label wraps the input; CSS gap spaces the words around it.
   assert.deepEqual([...limit.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue), ['Max concurrent', 'runs']);
   assert.equal(limit.querySelector('input')!.placeholder, 'Unlimited');
+  assert.match(document.querySelector<HTMLElement>('#runnersList .runner-run-limit .runner-tip')!.dataset.tip ?? '', /same limit for concurrent local tasks/);
   assert.match(document.querySelector<HTMLElement>('.runner-platform-card .runner-tip')!.dataset.tip ?? '', /^Defaults to 10, shared by every project on the platform\. .*Enter 0 or leave blank for no limit\.$/);
   assert.equal(document.querySelector('.runner-platform-card .runner-load')!.textContent, 'Running 0 · Occupied 1 / 10');
   assert.equal(document.querySelector('.runner-platform-card .runner-card-name b')!.textContent, 'Platform runner (cloud)');
@@ -92,6 +93,15 @@ test('English 执行机器 page renders whole English phrases, not mixed fragmen
     app.evaluate<string>('runnerAuthDescription.local'), app.evaluate<string>('runnerAuthDescription.personal')]) {
     assert.doesNotMatch(text, HAN, text);
   }
+});
+
+test('an unshared owned machine offers a manual default without joining the shared pool', async (t) => {
+  const app = await runnersPage('en', { runnerId: '', personalRunnerId: '', projectRunnerId: '' });
+  t.after(app.close);
+  app.evaluate('state.runners[0].canUseInProject=false;state.runners[0].canUseForOwnRuns=true;state.runners[0].sharedProjectIds=[];renderRunnersView()');
+  const btn = app.document.querySelector('[data-set-project-default="runner-mac"]');
+  assert.ok(btn);
+  assert.match(btn.closest('.runner-card')!.textContent ?? '', /Only for your manual runs/);
 });
 
 test('English 执行机器 dialogs: share, remove and the auth help are English', async (t) => {

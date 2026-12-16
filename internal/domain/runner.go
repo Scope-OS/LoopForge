@@ -191,6 +191,10 @@ func (r Runner) SupportsCodeBuddyBaseURL() bool {
 
 const RunnerVersionCodeBuddyEnterprise = "0.13.6"
 
+// RunnerVersionRunLimitConcurrency follows the personal machine's LOOP limit
+// when claiming tasks, including on a restart with an existing session.
+const RunnerVersionRunLimitConcurrency = "0.13.7"
+
 // CheckCodeBuddyEndpoint prevents older runners from treating an enterprise
 // endpoint as a generic gateway.
 func (r Runner) CheckCodeBuddyEndpoint(environment, baseURL string) error {
@@ -316,6 +320,17 @@ const RunnerVersionExistingWorkBranch = "0.7.0"
 // branch out instead.
 const RunnerVersionCreateNewWorkBranch = "0.9.1"
 
+// RunnerHeartbeat reports the applied task limit separately from the owner's
+// setting. Older daemons omit MaxConcurrency. Zero means unlimited.
+type RunnerHeartbeat struct {
+	Status                 string          `json:"status"`
+	RunningTasks           int             `json:"runningTasks"`
+	MaxConcurrency         *int            `json:"maxConcurrency,omitempty"`
+	Version                string          `json:"version,omitempty"`
+	Runtimes               []RunnerRuntime `json:"runtimes,omitempty"`
+	NativeSandboxAvailable bool            `json:"nativeSandboxAvailable"`
+}
+
 type Runner struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
@@ -327,8 +342,8 @@ type Runner struct {
 	// NativeSandboxAvailable is reported by the daemon. Older Runners leave it
 	// false so the platform does not choose native automatically for them.
 	NativeSandboxAvailable bool `json:"nativeSandboxAvailable"`
-	// RunLimit caps concurrently admitted top-level LOOP runs on a personal
-	// machine, counted like the project limit. 0 means unlimited.
+	// RunLimit caps both admitted top-level LOOPs and concurrent tasks on a
+	// personal machine. Each is counted separately. 0 means unlimited.
 	RunLimit   int             `json:"runLimit"`
 	Status     string          `json:"status"`
 	Runtimes   []RunnerRuntime `json:"runtimes,omitempty"`
@@ -338,6 +353,9 @@ type Runner struct {
 	OwnerUserID int64 `json:"ownerUserId,omitempty"`
 	// SharedProjectIDs holds the projects granted use of this machine by its owner.
 	SharedProjectIDs []string `json:"sharedProjectIds,omitempty"`
+	// Restricted grants never enter SharedProjectIDs, including on downgrade.
+	// Only the owner's runner management view exposes these user IDs.
+	ProjectMemberGrants map[string][]int64 `json:"-"`
 	// LoginModels contains the machine owner's saved account-login catalogs by CLI.
 	LoginModels      map[string][]CLIModel `json:"loginModels,omitempty"`
 	SessionTokenHash string                `json:"-"`
@@ -366,6 +384,17 @@ func PublicRunners(items []Runner) []Runner {
 
 func (r Runner) SharedWithProject(projectID string) bool {
 	return r.OwnerUserID > 0 && projectID != "" && slices.Contains(r.SharedProjectIDs, projectID)
+}
+
+// GrantsRunnerUse checks the grant. Callers also verify both project roles.
+func (r Runner) GrantsRunnerUse(projectID string, userID int64) bool {
+	if r.OwnerUserID <= 0 || userID <= 0 || projectID == "" {
+		return false
+	}
+	if ids, restricted := r.ProjectMemberGrants[projectID]; restricted {
+		return userID == r.OwnerUserID || slices.Contains(ids, userID)
+	}
+	return r.SharedWithProject(projectID)
 }
 
 // SupportsExistingWorkBranch guards strict checkout and synchronization;
@@ -826,8 +855,9 @@ type RunnerRepository struct {
 	// receive intermediate node commits (it is not a shared base/integration
 	// branch). Only such repositories are touched by the work-branch actions.
 	SyncWorkBranch bool `json:"syncWorkBranch,omitempty"`
-	// IntegrateBranch is set only on integrate actions: the branch whose
-	// latest state is merged into WorkBranch. PushIntegrate additionally
+	// IntegrateBranch identifies the integration baseline for node output
+	// inventories and the branch merged into WorkBranch on integrate actions.
+	// PushIntegrate additionally
 	// pushes the merged result to it (no Gongfeng MR is used).
 	IntegrateBranch string `json:"integrateBranch,omitempty"`
 	PushIntegrate   bool   `json:"pushIntegrate,omitempty"`

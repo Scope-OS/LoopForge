@@ -732,11 +732,11 @@ html[data-theme="dark"] .status.paused{color:var(--amber)}
 #sopsView .sop-page{display:flex;flex-direction:column;gap:12px}
 #sopsView .sop-overview,
 #sopsView .sop-toolbar,
-#sopsView .sop-catalog,
-#sopsView .sop-stats{max-width:none;width:100%;margin:0}
+#sopsView .sop-catalog{max-width:none;width:100%;margin:0}
+#sopsView .sop-stats{max-width:none;width:auto;flex:1 1 auto;min-width:0;margin:0}
 #sopsView .sop-overview{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-#sopsView .sop-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0;min-height:0;background:transparent;border:0;border-radius:0;box-shadow:none}
-#sopsView .sop-toolbar-filters{display:flex;gap:8px;margin-left:auto}
+#sopsView .sop-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;padding:0;min-height:0;background:transparent;border:0;border-radius:0;box-shadow:none}
+#sopsView .sop-toolbar-filters{display:flex;flex:none;gap:8px;margin-left:auto}
 #sopsView .sop-catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));justify-content:stretch;gap:16px}
 
 #approvalsView .page-heading,
@@ -2450,6 +2450,11 @@ html[data-theme="dark"] #runnersView .runner-runtime-icon:is(.codex,.claude-code
 .runner-share-projects label{display:flex;align-items:center;gap:8px;margin:0;padding:7px 8px;border-radius:7px;color:var(--hui-text);font-size:13px;cursor:pointer}
 .runner-share-projects label:hover{background:var(--hui-soft)}
 .runner-share-projects label span{overflow-wrap:anywhere}
+.runner-grant{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center}
+.runner-grant select{max-width:150px;font-size:13px}
+.runner-grant-members{grid-column:1/-1;padding:2px 8px 6px 22px;color:var(--hui-muted);font-size:13px}
+.runner-grant [hidden]{display:none!important}
+.runner-grant-members:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
 #runnersView .runner-run-limit{display:inline-flex;align-items:center;gap:6px;margin:0;padding:0;border-radius:0;background:none}
 #runnersView .runner-run-limit label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin:0;color:var(--rv-muted);font-size:12px;font-weight:400}
 #runnersView .runner-run-limit input{box-sizing:border-box;width:56px;height:28px;min-height:28px;padding:0 8px;border:1px solid var(--hui-border-strong);border-radius:7px;background:var(--rv-surface);color:var(--rv-text);font-size:12.5px;font-weight:500;font-variant-numeric:tabular-nums;text-align:center;box-shadow:none;appearance:textfield;-moz-appearance:textfield;transition:border-color .15s ease,box-shadow .15s ease}
@@ -2498,8 +2503,16 @@ html[data-theme="dark"] #runnersView .runner-runtime-icon:is(.codex,.claude-code
 .repo-checks .repo-check input[type=checkbox],
 #issueForm .repo-checks input[type=checkbox]{margin:0;flex:none}
 .repo-checks .repo-check span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.issue-repo-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.issue-repo-bulk{display:inline-flex;gap:2px}
+.issue-repo-bulk[hidden]{display:none}
+.issue-repo-bulk button{border:0;background:transparent;padding:2px 6px;border-radius:6px;color:var(--blue,#2563eb);font-size:12px;cursor:pointer}
+.issue-repo-bulk button:hover{background:var(--bg-hover,#f6f7f9)}
 .issue-dependency-checks .repo-check small{flex:none;color:var(--muted,#6b7280);font-size:11px}
 .issue-dependency-checks>.muted{margin:4px 6px;font-size:12px}
+/* Long prerequisite titles are nowrap; without a zero minimum they widen
+   their column and squeeze the parent picker into a sliver. */
+#issueRelationFields .form-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .repo-picker-field{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:38px;padding:4px 8px;border:1px solid var(--line-strong,#d1d5db);border-radius:var(--radius-sm,9px);background:var(--bg-soft,#f8fafc)}
 .repo-picker-field:focus-within{border-color:var(--blue);box-shadow:var(--glow-blue,0 0 0 3px color-mix(in srgb,var(--blue) 18%,transparent))}
 .repo-picker-tag{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 8px;border:1px solid var(--line,#e5e7eb);border-radius:999px;background:var(--panel-2,#f3f4f6);color:var(--text,#111827);font-size:12px;font-weight:650;line-height:1.4;cursor:pointer}
@@ -3261,7 +3274,8 @@ html[data-theme="dark"] #runnersView .runner-runtime-icon:is(.codex,.claude-code
 #runsView .run-search input{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;outline:0;border-radius:0;background:transparent;box-shadow:none;color:var(--rl-text);font:inherit;font-size:13px}
 #runsView .run-search input::placeholder{color:var(--rl-muted-2)}
 #runsView .run-select{position:relative;display:flex;align-items:center}
-#runsView .run-select select{box-sizing:border-box;width:170px;height:34px;margin:0;padding:0 30px 0 10px;border:1px solid var(--rl-line);border-radius:8px;background:var(--rl-surface);background-image:none;box-shadow:none;color:var(--rl-text);font:inherit;font-size:13px;text-overflow:ellipsis;cursor:pointer;appearance:none;-webkit-appearance:none;transition:border-color .16s}
+#runsView .run-select select{box-sizing:border-box;width:170px;height:34px;margin:0;padding:0 30px 0 10px;border:1px solid var(--rl-line);border-radius:8px;background:var(--rl-surface);background-image:none !important;box-shadow:none;color:var(--rl-text);font:inherit;font-size:13px;text-overflow:ellipsis;cursor:pointer;appearance:none;-webkit-appearance:none;transition:border-color .16s}
+#runsView .run-select select::picker-icon{display:none}
 #runsView .run-select select:hover{border-color:color-mix(in srgb,var(--rl-text) 24%,var(--rl-line))}
 #runsView .run-select select:focus-visible{outline:2px solid color-mix(in srgb,var(--rl-focus) 60%,transparent);outline-offset:2px}
 #runsView .run-select>[data-run-icon]{position:absolute;right:10px;color:var(--rl-muted);pointer-events:none}

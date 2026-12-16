@@ -190,7 +190,8 @@ func TestScheduledCatalogExposesWritePlatformToolsWithoutSubmit(t *testing.T) {
 	if !strings.Contains(joined, "agentflow__issues_save") || !strings.Contains(joined, "agentflow__issues_list") {
 		t.Fatalf("scheduled catalog should expose platform writes: %s", joined)
 	}
-	if strings.Contains(joined, "issues_dispatch") || strings.Contains(joined, "runs_start") || strings.Contains(joined, "workflows_publish") {
+	wrapped := "," + joined + ","
+	if strings.Contains(wrapped, ",agentflow__issues_dispatch,") || strings.Contains(wrapped, ",agentflow__runs_start,") || strings.Contains(wrapped, ",agentflow__workflows_publish,") {
 		t.Fatalf("DeferSOP tools leaked into scheduled catalog: %s", joined)
 	}
 	if strings.Contains(joined, "submit_assistant_reply") || strings.Contains(joined, "submit_clarification") || strings.Contains(joined, "submit_scheduled") {

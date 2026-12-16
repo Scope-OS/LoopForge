@@ -22,8 +22,9 @@ import (
 // SQLite: julianday('now') in microseconds; precision is about one
 // millisecond, far below any lease or window used here.
 const (
-	mysqlNowUS  = "CAST(UNIX_TIMESTAMP(NOW(6)) * 1000000 AS SIGNED)"
-	sqliteNowUS = "CAST(ROUND((julianday('now') - 2440587.5) * 86400000000.0) AS INTEGER)"
+	mysqlNowUS    = "CAST(UNIX_TIMESTAMP(NOW(6)) * 1000000 AS SIGNED)"
+	postgresNowUS = "CAST(FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000) AS BIGINT)"
+	sqliteNowUS   = "CAST(ROUND((julianday('now') - 2440587.5) * 86400000000.0) AS INTEGER)"
 )
 
 // dbClockOverrideUS pins the database clock for tests; 0 means the real
@@ -37,6 +38,9 @@ func (d *deps) dbNowUSSQL() string {
 	}
 	if d.isMySQL() {
 		return mysqlNowUS
+	}
+	if d.isPostgres() {
+		return postgresNowUS
 	}
 	return sqliteNowUS
 }
@@ -63,15 +67,16 @@ func retryBotDeadlock(transaction func() error) error {
 	return RetryDeadlock(transaction)
 }
 
-// RetryDeadlock reruns a write that MySQL rolled back as a deadlock victim
-// (error 1213), up to six attempts with 5–160ms backoff. Other errors return
-// immediately.
+// RetryDeadlock reruns a write that MySQL or PostgreSQL rolled back as a
+// deadlock/serialization victim, up to six attempts with 5–160ms backoff.
+// Other errors return immediately.
 func RetryDeadlock(transaction func() error) error {
 	var err error
 	for attempt := 0; attempt < 6; attempt++ {
 		err = transaction()
 		var sqlErr *mysqldriver.MySQLError
-		if !errors.As(err, &sqlErr) || sqlErr.Number != 1213 || attempt == 5 {
+		isMySQLDeadlock := errors.As(err, &sqlErr) && sqlErr.Number == 1213
+		if (!isMySQLDeadlock && !isPGDeadlock(err)) || attempt == 5 {
 			return err
 		}
 		time.Sleep(time.Duration(1<<attempt) * 5 * time.Millisecond)

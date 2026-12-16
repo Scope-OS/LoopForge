@@ -28,9 +28,11 @@ interface WorkflowNode {
   knowledgeRefs?: KnowledgeRefInput[];
   metricStage?: string;
   runOnWorkspaceRebuild?: boolean;
+  keepProcesses?: boolean;
   notificationMentions?: NotificationMentions | null;
   position?: { x: number; y: number };
   rejectTo?: string;
+  reworkTargets?: string[];
   script?: string;
   taskPrompt?: string;
   approvers?: { userIds?: Array<number | string>; roles?: string[] };
@@ -265,11 +267,13 @@ interface RunnerRecord {
   ownerUserId?: number | string;
   runLimit?: number;
   canEditLimit?: boolean;
+  canUseForOwnRuns?: boolean;
   canUseInProject?: boolean;
   allowPrivilegedSandbox?: boolean;
   runnerVersion?: string;
   lastSeenAt?: string | number;
   sharedProjectIds?: string[];
+  sharedProjectMembers?: Record<string, number[]>;
   cloudPool?: boolean;
   cloudPoolOnline?: number;
   runtimes?: RunnerRuntime[];
@@ -543,6 +547,8 @@ interface RunRepositorySnapshot {
 
 interface RunRecord {
   id: string;
+  updatedAt?: string;
+  runnerControlDenied?: boolean;
   kind?: string;
   status?: string;
   admissionState?: string;

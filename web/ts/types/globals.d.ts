@@ -176,7 +176,7 @@ interface AssistantModelItem {
   engine?: string;
   credits?: string | number;
   icon?: boolean;
-  efforts?: ExecutorEffortOption[];
+  efforts?: Array<string | ExecutorEffortOption>;
 }
 
 interface AssistantEngineItem {
@@ -205,9 +205,11 @@ interface AssistantModelCatalog {
 interface FeaturePickerOptions {
   model?: string;
   legacyModel?: string;
+  effort?: string;
   readOnly?: boolean;
   keepSaved?: boolean;
   onChange?: (modelId: string) => void;
+  onEffortChange?: (level: string) => void;
   loadCatalog?: (path?: string) => Promise<AssistantModelCatalog>;
 }
 
@@ -217,10 +219,11 @@ interface AgentFlowAssistantModelsApi {
   cliIcon: (id: string) => string;
   bindFeaturePicker: (host: (HTMLElement & { modelPickerReady?: Promise<void> | null }) | null, opts?: FeaturePickerOptions) => Promise<void> | undefined;
   concreteModelId: (id: unknown) => string;
+  effortLabel: (level: string) => string;
   engineOf: (id: unknown, source?: AssistantModelCatalog) => string;
   familyOf: (id: unknown) => string;
   featureExecutors: (source: AssistantModelCatalog) => AssistantEngineItem[];
-  featurePickerHTML: (modelName?: string) => string;
+  featurePickerHTML: (modelName?: string, effortName?: string) => string;
   fetchCatalog: (path?: string) => Promise<AssistantModelCatalog>;
   load: (options?: { refresh?: boolean }) => Promise<AssistantModelCatalog>;
   modelIcon: (item?: { id?: string; family?: string } | null) => string;
@@ -242,8 +245,8 @@ interface ExecutorModelCatalogEntry {
   runnerDisabled?: boolean;
   customModel?: boolean;
   default?: string;
-  models?: AssistantModelItem[];
-  efforts?: ExecutorEffortOption[];
+  models?: Array<Omit<AssistantModelItem, 'efforts'> & { efforts?: ExecutorEffortOption[] }>;
+  efforts?: Array<string | ExecutorEffortOption>;
 }
 
 interface Window {

@@ -231,8 +231,8 @@ function runnerRunLimitHTML(runner: RunnerRecord, platform = false): string {
         'Defaults to 10, shared by every project on the platform. Counts top-level LOOPs. '
       )
     : lfT(
-        '新绑定机器默认 10 条。按顶层 LOOP 计数，共享项目共用机器名额。',
-        "Newly bound machines default to 10. Counts top-level LOOPs; shared projects share the machine's slots. "
+        '新绑定机器默认 10 条。按顶层 LOOP 计数，共享项目共用机器名额。Runner 0.13.7 及以上版本的本机任务并发数也遵循此上限。',
+        'Defaults to 10 top-level LOOPs across all shared projects. Runner 0.13.7 and later use the same limit for concurrent local tasks. '
       );
   const tip =
     scope +
@@ -787,7 +787,8 @@ function renderRunnersView(): void {
       const shared = !own(r);
       const isPersonalDefault = r.id === personalDefaultId;
       const isProjectDefault = r.id === projectDefaultId;
-      const canSetProjectDefault = projectLoaded && !!projectId && !!r.canUseInProject && !isProjectDefault;
+      const privateRunner = projectLoaded && !!projectId && own(r) && !!r.canUseForOwnRuns && !r.canUseInProject;
+      const canSetProjectDefault = projectLoaded && !!projectId && (!!r.canUseInProject || privateRunner) && !isProjectDefault;
       const cliRows = discoveredCLIs.map((rt) => runnerRuntimeHTML(r, rt, shared)).join('');
       const cliSection = cliRows || `<div class="runner-runtime-empty">${lfT('未发现支持的 Agent CLI', 'No supported Agent CLI found')}</div>`;
       const osLabel = (r.os ? runnerOSLabels[r.os] : '') || r.os || '?';
@@ -803,13 +804,14 @@ function renderRunnersView(): void {
       ]
         .filter(Boolean)
         .join('');
+      const shareCount = (r.sharedProjectIds?.length || 0) + Object.keys(r.sharedProjectMembers || {}).length;
       const toolButtons = [
         shared
           ? ''
           : `<button class="button ghost small" type="button" data-runner-workspace-root="${escapeHTML(r.id)}" aria-haspopup="dialog" ${r.status === 'online' ? '' : 'disabled'}>${huiIcon('folder')}<span>${lfT('工作区目录', 'Workspace root')}</span></button>`,
         shared
           ? ''
-          : `<button class="button ghost small" type="button" data-runner-share="${escapeHTML(r.id)}" aria-haspopup="dialog">${huiIcon('users')}<span>${lfT('共享项目', 'Shared projects')}${r.sharedProjectIds?.length ? lfT(`（${r.sharedProjectIds.length}）`, ` (${r.sharedProjectIds.length})`) : ''}</span></button>`,
+          : `<button class="button ghost small" type="button" data-runner-share="${escapeHTML(r.id)}" aria-haspopup="dialog">${huiIcon('users')}<span>${lfT('共享项目', 'Shared projects')}${shareCount ? lfT(`（${shareCount}）`, ` (${shareCount})`) : ''}</span></button>`,
         shared || r.status === 'online'
           ? ''
           : `<button class="button danger-outline small" type="button" data-remove-runner="${escapeHTML(r.id)}" title="机器已不再使用时移除绑定">${huiIcon('trash')}<span>移除</span></button>`,
@@ -834,6 +836,7 @@ function renderRunnersView(): void {
         <div class="runner-card-title">
           <div class="runner-card-name"><span class="runner-card-name-line"><b title="${name}" data-i18n-data>${name}</b>${rename}</span>${isProjectDefault ? `<span class="runner-tag default">${lfT('此项目默认', 'Project default')}</span>` : isPersonalDefault ? `<span class="runner-tag default">${lfT('个人默认', 'Personal default')}</span>` : ''}${shared ? `<span class="runner-tag">${lfT('项目共享', 'Shared with project')}</span>` : ''}</div>
           <small>${escapeHTML(osLabel)} · ${escapeHTML(r.arch || '?')} · Runner ${escapeHTML(r.runnerVersion || lfT('未知', 'unknown'))}</small>
+          ${privateRunner ? `<small>${lfT('仅本人手动运行可用，不参与项目自动分配', 'Only for your manual runs. Excluded from project auto-assignment.')}</small>` : ''}
           ${runnerLoadHTML(r)}
         </div>
         <div class="runner-head-actions">${runnerStatusLabel(r.status, r.lastSeenAt)}${shared ? '' : `<button class="button ghost runner-check-update" type="button" data-runner-check-update="${escapeHTML(r.id)}" ${r.status !== 'online' ? 'disabled' : checking ? 'aria-disabled="true"' : ''}>${huiIcon(checking ? 'arc-spinner' : 'refresh')}${checking ? lfT('处理中…', 'Working…') : lfT('检查更新', 'Check for updates')}</button>`}</div>
@@ -1041,11 +1044,37 @@ async function editRunnerWorkspaceRoot(runnerId: string): Promise<void> {
   }
 }
 
+function runnerShareRow(project: ProjectRecord, runner: RunnerRecord, whole: boolean): string {
+  const id = project.id;
+  const selected = runner.sharedProjectMembers?.[id];
+  const members = new Set<number>([Number(project.ownerId)]);
+  for (const m of project.members || []) {
+    if (String(m.role || '').trim().toLowerCase() !== 'viewer') members.add(Number(m.userId));
+  }
+  const people = [...members].filter((uid) => uid > 0 && uid !== Number(runner.ownerUserId));
+  const users = state.data.users || [];
+  const choices = people
+    .map((uid) => {
+      const u = users.find((user) => Number(user.id) === uid);
+      const name = [u?.loginName, u?.chineseName].filter(Boolean).join(' · ') || `ID ${uid}`;
+      return `<label><input type="checkbox" data-member="${uid}" ${selected?.includes(uid) ? 'checked' : ''}><span data-i18n-data>${escapeHTML(name)}</span></label>`;
+    })
+    .join('');
+  return `<div class="runner-grant">
+    <label><input type="checkbox" data-share-project value="${escapeHTML(id)}" ${whole || selected ? 'checked' : ''}><span data-i18n-data>${escapeHTML(project.name || id)}</span></label>
+    <select aria-label="${escapeHTML(project.name || id)}">
+      <option value="all">${lfT('全部可写成员', 'All writers')}</option>
+      <option value="members" ${selected ? 'selected' : ''}>${lfT('指定成员', 'Selected members')}</option>
+    </select>
+    <div class="runner-grant-members">${choices || lfT('没有其他可写成员', 'No other writers')}</div>
+  </div>`;
+}
+
 async function editRunnerSharing(runner?: RunnerRecord | null): Promise<void> {
   if (!runner) return;
   const projects = (state.data.projects || []).filter(runnerProjectWritable);
   const shared = new Set(runner.sharedProjectIds || []);
-  const projectIds = await afOpenDialog<string[]>((modal) => {
+  const changes = await afOpenDialog<{ projectIds: string[]; projectMembers?: Record<string, number[]> }>((modal) => {
     const titleEl = $('#confirmTitle');
     if (titleEl) {
       titleEl.innerHTML = `${lfT('共享', 'Share')} <span data-i18n-data>${escapeHTML(runner.name || runner.id)}</span>`;
@@ -1054,12 +1083,12 @@ async function editRunnerSharing(runner?: RunnerRecord | null): Promise<void> {
     if (msgEl) {
       msgEl.textContent = projects.length
         ? lfT(
-            '所选项目的可写成员可以在这台机器上运行代码，执行时使用各自的凭据。',
-            'Members with write access to the selected projects can run code on this machine, each with their own credentials.'
+            '选择可使用这台机器的项目和成员。仅可授权有写权限的成员，每人使用自己的凭据。',
+            'Choose projects and members. Only writers can use this machine, each with their own credentials.'
           )
         : lfT('加入项目并获得写权限后，即可共享这台机器。', 'Join a project with write access to share this machine with it.');
     }
-    const ok = $('#confirmOkBtn');
+    const ok = $<HTMLButtonElement>('#confirmOkBtn');
     if (ok) {
       ok.textContent = '保存';
       ok.className = 'button primary';
@@ -1070,26 +1099,55 @@ async function editRunnerSharing(runner?: RunnerRecord | null): Promise<void> {
     const fields = document.createElement('fieldset');
     fields.className = 'runner-share-projects';
     fields.setAttribute('aria-label', lfT('共享项目', 'Shared projects'));
-    fields.innerHTML = projects
-      .map(
-        (p) =>
-          `<label><input type="checkbox" value="${escapeHTML(p.id)}" ${shared.has(p.id) ? 'checked' : ''}> <span data-i18n-data>${escapeHTML(p.name || p.id)}</span></label>`
-      )
-      .join('');
+    fields.innerHTML = projects.map((p) => runnerShareRow(p, runner, shared.has(p.id))).join('');
+    const collect = (): { projectIds: string[]; projectMembers?: Record<string, number[]> } | null => {
+      const projectIds: string[] = [];
+      const projectMembers: Record<string, number[]> = Object.create(null);
+      let invalid = false;
+      for (const row of fields.querySelectorAll('.runner-grant')) {
+        const box = row.querySelector<HTMLInputElement>('[data-share-project]');
+        const select = row.querySelector<HTMLSelectElement>('select');
+        const membersEl = row.querySelector<HTMLElement>('.runner-grant-members');
+        if (!box || !select || !membersEl) continue;
+        select.hidden = !box.checked;
+        const limited = box.checked && select.value === 'members';
+        membersEl.hidden = !limited;
+        if (!box.checked) continue;
+        if (limited) {
+          const ids = [...row.querySelectorAll<HTMLInputElement>('[data-member]:checked')].map((input) =>
+            Number(input.dataset.member)
+          );
+          if (!ids.length) invalid = true;
+          projectMembers[box.value] = ids;
+        } else {
+          projectIds.push(box.value);
+        }
+      }
+      if (ok) ok.disabled = invalid;
+      const body: { projectIds: string[]; projectMembers?: Record<string, number[]> } = { projectIds };
+      if (Object.keys(projectMembers).length || runner.sharedProjectMembers) body.projectMembers = projectMembers;
+      return invalid ? null : body;
+    };
+    fields.onchange = () => {
+      collect();
+    };
+    collect();
     if (projects.length) modal.querySelector('.confirm-modal-footer')?.before(fields);
     return {
       focus: fields.querySelector('input') || ok,
       value: (accepted) => {
+        const body = accepted ? collect() : null;
         fields.remove();
-        return accepted ? [...fields.querySelectorAll<HTMLInputElement>('input:checked')].map((input) => input.value) : null;
+        if (ok) ok.disabled = false;
+        return body;
       },
     };
   });
-  if (!projectIds) return;
+  if (!changes) return;
   try {
     await api(`/api/runners/${encodeURIComponent(runner.id)}/shared-projects`, {
       method: 'PUT',
-      body: JSON.stringify({ projectIds }),
+      body: JSON.stringify(changes),
     });
     toast(lfT('已更新共享项目', 'Shared projects updated'), 'ok');
     await refreshRunners(true);
@@ -1441,7 +1499,7 @@ function showRunnerModels(runner: RunnerRecord, runtime: RunnerRuntime): Promise
             body: JSON.stringify({ provider, models }),
           })) as RunnerRecord;
           state.runners = (state.runners || []).map((item) =>
-            item.id === runner.id ? { ...updated, canUseInProject: item.canUseInProject } : item
+            item.id === runner.id ? { ...item, ...updated } : item
           );
           $<HTMLIFrameElement>('#chatNextFrame')?.contentWindow?.postMessage(
             { type: 'agentflow-environments-changed' },

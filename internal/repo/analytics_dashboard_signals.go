@@ -22,8 +22,11 @@ func (r *AnalyticsRepo) analyticsDashboardSignalRuns(runs []domain.Run, filter d
 	}
 	out := append([]domain.Run(nil), runs...)
 	snapshot := "json_object('collaborationMode', json_extract(snapshot, '$.collaborationMode')) AS snapshot"
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		snapshot = "JSON_OBJECT('collaborationMode', JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.collaborationMode'))) AS snapshot"
+	case "postgres":
+		snapshot = "jsonb_build_object('collaborationMode', snapshot->>'collaborationMode') AS snapshot"
 	}
 	for len(frontier) > 0 {
 		var next []string
