@@ -196,6 +196,85 @@ function renderReqWorkflowPreview(): void{
     void renderWorkflowStartPreflight(check,workflow,{projectId:state.projectFilter,repositoryId,hideSteps:true,heading});
   });
 }
+// Parent and prerequisites of the new requirement. Nothing sits below a new
+// requirement yet, so only the chosen parent and its ancestors leave the
+// prerequisites: waiting on one of them always forms a cycle.
+// Requirements the wizard knows apart from the list: a parent opened from
+// its own link before the list loaded.
+let reqParentDetail: IssueRecord | null=null;
+function reqProjectIssues(): Array<IssueRecord & { missing?: boolean }>{
+  const projectId=currentProject()?.id;
+  const list: Array<IssueRecord & { missing?: boolean }>=(state.data.issues||[]).filter(x=>x.projectId===projectId);
+  if(reqParentDetail&&reqParentDetail.projectId===projectId&&!list.some(issue=>issue.id===reqParentDetail!.id))list.push(reqParentDetail);
+  return list.sort((a,b)=>(a.number||0)-(b.number||0));
+}
+function selectedReqParentId(): string{
+  return $<HTMLSelectElement>('#reqParent')?.value||'';
+}
+function selectedReqDependsOn(): string[]{
+  const box=$('#reqDependsOn');
+  return box?[...box.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].map(input=>input.value):[];
+}
+function selectedReqAutoDispatch(): boolean{
+  return reqUsesSOP()&&!!$<HTMLInputElement>('#reqAutoDispatch')?.checked;
+}
+function renderReqBreakdown({parentId,dependsOn,autoDispatch}: {parentId?: string; dependsOn?: string[]; autoDispatch?: boolean}={}): void{
+  const select=$<HTMLSelectElement>('#reqParent'),box=$('#reqDependsOn');
+  if(!select||!box)return;
+  const parent=parentId===undefined?select.value:parentId;
+  const deps=new Set(dependsOn===undefined?selectedReqDependsOn():dependsOn);
+  // A chosen ID that is not in the list yet (a restored draft before the
+  // list loads) stays chosen under a placeholder; the list re-renders it.
+  const listed=reqProjectIssues(),known=new Set(listed.map(x=>x.id));
+  const missing=(id: string): Partial<IssueRecord> & { id: string; missing: boolean }=>({id,missing:true});
+  const all: Array<Partial<IssueRecord> & { id: string; missing?: boolean }>=[...listed,...[parent,...deps].filter(id=>id&&!known.has(id)).filter((id,i,a)=>a.indexOf(id)===i).map(missing)];
+  const label=(x: Partial<IssueRecord> & { id: string; missing?: boolean })=>x.missing?lfT(`需求 ${x.id}（列表加载中或已删除）`,`Requirement ${x.id} (loading or deleted)`):`${issueKeyLabel(x as IssueRecord)} ${x.title||''}`;
+  select.innerHTML=`<option value="">${escapeHTML(lfT('无（独立需求）','None (standalone)'))}</option>`+all.filter(x=>!x.missing||x.id===parent).map(x=>`<option value="${escapeHTML(x.id)}" data-i18n-skip>${escapeHTML(label(x))}</option>`).join('');
+  select.value=all.some(x=>x.id===parent)?parent:'';
+  window.enhanceSelect?.(select)?.refresh?.();
+  const above=new Set<string>();
+  for(let up=all.find(x=>x.id===select.value);up&&!above.has(up.id);up=all.find(x=>x.id===up.parentId))above.add(up.id);
+  const candidates=all.filter(x=>!above.has(x.id)&&(!x.missing||deps.has(x.id)));
+  box.innerHTML=candidates.length?candidates.map(x=>`<label class="repo-check" title="${escapeHTML(label(x))}"><input type="checkbox" value="${escapeHTML(x.id)}"${deps.has(x.id)?' checked':''}><span data-i18n-skip>${escapeHTML(label(x))}</span><small>${escapeHTML(x.missing?'':issueStatusLabel(x.status||'backlog'))}</small></label>`).join(''):`<p class="muted">${escapeHTML(lfT('当前项目还没有其他需求','This project has no other requirements yet'))}</p>`;
+  const auto=$<HTMLInputElement>('#reqAutoDispatch');
+  if(auto&&autoDispatch!==undefined)auto.checked=!!autoDispatch;
+  select.onchange=()=>{renderReqBreakdown();persistRequirementComposer()};
+  box.onchange=()=>{renderReqBreakdownSummary();persistRequirementComposer()};
+  if(auto)auto.onchange=()=>{renderReqBreakdownSummary();persistRequirementComposer()};
+  renderReqBreakdownSummary();
+}
+// The collapsed section still says what is set, so a parent chosen from the
+// parent's detail page stays visible.
+function renderReqBreakdownSummary(): void{
+  const row=$('#reqAutoDispatchRow');
+  if(row)row.hidden=!reqUsesSOP();
+  const summary=$('#reqBreakdownSummary');
+  if(!summary)return;
+  const parentId=selectedReqParentId(),parent=reqProjectIssues().find(x=>x.id===parentId);
+  const deps=selectedReqDependsOn().length;
+  const parts: string[]=[];
+  if(parentId)parts.push(lfT(`父需求 ${parent?issueKeyLabel(parent):parentId}`,`Parent ${parent?issueKeyLabel(parent):parentId}`));
+  if(deps)parts.push(lfT(`前置 ${deps} 个`,`${deps} prerequisite${deps>1?'s':''}`));
+  // The start waits on this requirement's own prerequisites and children,
+  // never on its parent.
+  if(selectedReqAutoDispatch())parts.push(deps?lfT('前置和子需求完成后自动启动','Starts once its prerequisites and children finish'):lfT('子需求完成后自动启动','Starts once its children finish'));
+  summary.textContent=parts.join(' · ');
+}
+// Only set fields are sent, so a standalone requirement posts what it did
+// before the breakdown section existed.
+// The issue list arrived or changed while the wizard is open: re-render the
+// choices, keeping what is chosen (placeholders resolve to their titles).
+function refreshReqBreakdown(): void{
+  if(!requirementComposerOpen())return;
+  renderReqBreakdown();
+}
+function reqBreakdownPayload(): { parentId?: string; dependsOn?: string[]; autoDispatch?: boolean }{
+  const out: { parentId?: string; dependsOn?: string[]; autoDispatch?: boolean }={},parentId=selectedReqParentId(),dependsOn=selectedReqDependsOn();
+  if(parentId)out.parentId=parentId;
+  if(dependsOn.length)out.dependsOn=dependsOn;
+  if(selectedReqAutoDispatch())out.autoDispatch=true;
+  return out;
+}
 function reqUsesSOP(): boolean{
   return state.reqDelivery!=='none'&&runnableWorkflowOptions().length>0;
 }
@@ -218,6 +297,7 @@ function renderReqDelivery(): void{
   const field=$('#reqWorkflowField');
   if(field)field.hidden=delivery!=='sop';
   renderReqWorkflowPreview();
+  renderReqBreakdownSummary();
   hydrateReqIcons($('#reqDelivery'));
 }
 function setReqDelivery(delivery?: string): void{
@@ -422,6 +502,9 @@ function persistRequirementComposer(): void{
     baseBranch:selectedReqBaseBranch(),
     workflowId:selectedReqWorkflowId(),
     playbookId:selectedReqPlaybookId(),
+    parentId:selectedReqParentId(),
+    dependsOn:selectedReqDependsOn(),
+    autoDispatch:!!$<HTMLInputElement>('#reqAutoDispatch')?.checked,
   };
   try{sessionStorage.setItem('agentflow.requirementComposer',JSON.stringify(draft))}catch{}
 }
@@ -429,13 +512,16 @@ function clearRequirementComposer(): void{
   try{sessionStorage.removeItem('agentflow.requirementComposer')}catch{}
 }
 function resetRequirementComposer(): void{
+  reqParentDetail=null;
   Object.assign(state,{reqCreating:'',reqTarget:'local',reqDelivery:'sop'});
   const preview=$<HTMLDetailsElement>('#reqWorkflowPreview');if(preview)preview.open=false;
+  const breakdown=$<HTMLDetailsElement>('#reqBreakdown');if(breakdown)breakdown.open=false;
   ['#reqBaseBranch','#reqTitle','#chatInput'].forEach(id=>{const el=$(id) as HTMLInputElement | HTMLTextAreaElement | null;if(el)el.value=''});
   reqAttachments.splice(0).forEach(({url})=>{if(url)URL.revokeObjectURL(url)});
   renderReqAttachments();
   setReqPreview(false);
   renderReqContext();
+  renderReqBreakdown({parentId:'',dependsOn:[],autoDispatch:false});
   renderReqTarget();
   updateReqCharCount();
   renderReqFooter();
@@ -455,6 +541,9 @@ function applyRequirementComposerDraft(raw: Record<string, unknown>): void{
   renderReqRepoChip();
   fillReqWorkflow(String(raw.workflowId||raw.playbookId||''));
   renderReqDelivery();
+  const dependsOn=Array.isArray(raw.dependsOn)?raw.dependsOn.map(String):[];
+  renderReqBreakdown({parentId:typeof raw.parentId==='string'?raw.parentId:'',dependsOn,autoDispatch:!!raw.autoDispatch});
+  const breakdown=$<HTMLDetailsElement>('#reqBreakdown');if(breakdown&&(raw.parentId||dependsOn.length))breakdown.open=true;
   const title=$<HTMLInputElement>('#reqTitle');if(title)title.value=typeof raw.title==='string'?raw.title:'';
   const input=$<HTMLTextAreaElement>('#chatInput');if(input)input.value=typeof raw.input==='string'?raw.input:'';
   renderReqTarget();
@@ -463,7 +552,7 @@ function applyRequirementComposerDraft(raw: Record<string, unknown>): void{
 }
 function restoreRequirementComposer(): boolean{
   const raw=readRequirementComposerDraft();
-  if(!raw?.open)return false;
+  if(!raw?.open || (raw.projectId&&raw.projectId!==currentProject()?.id))return false;
   applyRequirementComposerDraft(raw);
   $('#requirementModal')?.classList.add('open');
   persistRequirementComposer();
@@ -475,17 +564,42 @@ function closeRequirementComposer(){
   resetRequirementComposer();
   clearRequirementComposer();
 }
-function openRequirementWizard(): void{
+// parentId (from a requirement's detail page) starts a child requirement:
+// the breakdown section opens with that parent chosen. Click handlers pass an
+// event, which carries no parentId.
+function openRequirementWizard(options?: { parentId?: string; parent?: IssueRecord } | Event): void{
   if(!(state.data.projects||[]).length){switchView('projects');toast('请先创建项目');return}
+  const opts=options&&'parentId' in options?options:undefined;
+  const parentId=typeof opts?.parentId==='string'?opts.parentId:'';
   if(requirementComposerOpen()){
+    if(opts?.parent)reqParentDetail=opts.parent;
+    if(parentId){
+      renderReqBreakdown({parentId});
+      const breakdown=$<HTMLDetailsElement>('#reqBreakdown');if(breakdown)breakdown.open=true;
+      persistRequirementComposer();
+    }
     setTimeout(()=>$('#chatInput')?.focus(),0);
     return;
   }
   resetRequirementComposer();
   clearRequirementComposer();
+  reqParentDetail=opts?.parent||null;
+  if(parentId){
+    renderReqBreakdown({parentId});
+    const breakdown=$<HTMLDetailsElement>('#reqBreakdown');if(breakdown)breakdown.open=true;
+  }
   $('#requirementModal')?.classList.add('open');
   persistRequirementComposer();
   setTimeout(()=>$('#reqTitle')?.focus(),0);
+}
+async function openChildRequirementWizard(parentId: string): Promise<void>{
+  // A detail opened from a link can arrive before the list.
+  const detail=state.issueDetailData?.issue;
+  const parent=(state.data.issues||[]).find(x=>x.id===parentId)||(detail?.id===parentId?detail:null);
+  if(!parent){toast(lfT('需求还在加载，请稍后再试','The requirement is still loading. Try again in a moment.'));return}
+  if(parent.projectId&&parent.projectId!==currentProject()?.id&&!await selectProject(parent.projectId))return;
+  closeIssueDrawer();
+  openRequirementWizard({parentId,parent});
 }
 function parseClarifyPayload(data: unknown): { summary?: string; questions: Array<Record<string, unknown>>; ready?: boolean }{
   const rec=(data&&typeof data==='object'?data:null) as Record<string, unknown> | null;
@@ -576,6 +690,7 @@ async function createIssueFromChat(targetArg?: unknown, mode?: string): Promise<
       repositoryIds:selectedReqRepositoryIds(),
       baseBranch:selectedReqBaseBranch(),
       assigneeUserId:Number(state.currentUser?.id)||0,
+      ...reqBreakdownPayload(),
       title:draft.title||'新工作项',
       description:draft.description,
       priority:'medium',

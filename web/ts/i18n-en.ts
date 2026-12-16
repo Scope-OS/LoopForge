@@ -5529,6 +5529,12 @@ Object.assign(window.LF_I18N_EN, {
   "默认档位": "Default effort",
   "选择思考档位": "Choose reasoning effort",
   "请至少选择一个代码仓库": "Select at least one repository",
+  "需求拆解": "Requirement breakdown",
+  "父需求": "Parent requirement",
+  "前置需求（必须先完成）": "Prerequisites (must finish first)",
+  "子需求全部完成后，父需求才能启动集成验收 LOOP。": "The parent can start its integration acceptance LOOP only after every child finishes.",
+  "前置需求完成前不能启动 LOOP，定时 LOOP 也会跳过。": "The LOOP cannot start until the prerequisites finish; scheduled LOOPs skip it too.",
+  "前置需求和子需求全部完成后自动启动 LOOP": "Start the LOOP automatically once all prerequisites and children finish",
   "例如：我主要维护 LoopForge 后端；提交信息用英文；PR 描述附上测试命令。": "e.g. I mostly maintain the LoopForge backend; write commit messages in English; include test commands in PR descriptions."
 });
 // Product labels added after v0.4.4. translate() still uses them on product chrome.
