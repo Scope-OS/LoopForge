@@ -547,6 +547,7 @@ interface RunRepositorySnapshot {
 
 interface RunRecord {
   id: string;
+  updatedAt?: string;
   runnerControlDenied?: boolean;
   kind?: string;
   status?: string;
