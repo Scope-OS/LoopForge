@@ -184,7 +184,7 @@ function effectiveIssueSOPBindings(issue: IssueRecord | null | undefined): SopPl
 // The drawer's requirement snapshot is refreshed only while the drawer is open.
 // After it closes the list must read the live runs, or a gate approved
 // elsewhere keeps the requirement waiting until the page reloads.
-function openIssueRequirement(issue: IssueRecord | null | undefined): RequirementSnapshot | null {
+function openIssueRequirement(issue: IssueRecord | null | undefined): NonNullable<AppState['issueDetailData']>['requirement'] | null {
   const snap = state.issueDetailData?.requirement;
   return state.drawerOpen && snap?.issue?.id === issue?.id ? snap : null;
 }

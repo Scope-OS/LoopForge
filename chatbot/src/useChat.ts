@@ -223,7 +223,7 @@ export interface ChatLiveState {
 
 export interface ChatMachine extends ExecutionMachineLike {
   ownerUserId?: string;
-  runtimes?: Array<{ provider?: string; authMode?: string }>;
+  runtimes?: Array<{ provider?: string; authMode?: string; status?: string }>;
   loginModels?: Record<string, RunnerModelRaw[]>;
 }
 
