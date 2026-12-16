@@ -110,10 +110,7 @@ func prepareRunnerLogin(home AgentCLIHome, login conversationLoginSpec, enabled 
 	}
 	defer target.Close()
 	remove := func(dir *os.Root) error {
-		if err := dir.Remove(login.file); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+		return removeLoginFiles(dir, login)
 	}
 	// A runner restart can interrupt cleanup. Remove any previous copy even
 	// when this invocation now uses a personal key.
@@ -138,7 +135,7 @@ func prepareRunnerLogin(home AgentCLIHome, login conversationLoginSpec, enabled 
 	var data []byte
 	var keepAntigravity func([]byte) error
 	if login.binding == BindAgentCLI {
-		data, keepAntigravity, err = readAntigravityRunnerLogin()
+		data, _, keepAntigravity, err = readAntigravityRunnerLoginWithFile()
 	} else {
 		data, err = readRunnerLoginFile(configDir, login.file)
 	}
@@ -196,7 +193,7 @@ func prepareRunnerLogin(home AgentCLIHome, login conversationLoginSpec, enabled 
 		// updates. Other edited files are never promoted to host credentials.
 		var keepErr error
 		if keepAntigravity != nil {
-			if refreshed, err := readRootLoginFile(dir, login.file); err == nil {
+			if refreshed := readRefreshedAntigravityLogin(dir, login.file, data); refreshed != nil {
 				keepErr = keepAntigravity(refreshed)
 			}
 		} else {
@@ -211,10 +208,44 @@ func prepareRunnerLogin(home AgentCLIHome, login conversationLoginSpec, enabled 
 		return cleanup, nil, fmt.Errorf("无法准备 %s 的本机登录态", login.label)
 	}
 	if login.binding == BindAgentCLI {
+		if err := target.WriteFile(antigravityUnifiedTokenFile, data, 0600); err != nil {
+			return cleanup, nil, fmt.Errorf("无法准备 %s 的本机登录态", login.label)
+		}
 		env, envErr := antigravityFileStorageEnv(target)
 		return cleanup, env, envErr
 	}
 	return cleanup, nil, nil
+}
+
+func removeLoginFiles(dir *os.Root, login conversationLoginSpec) error {
+	var removeErr error
+	files := []string{login.file}
+	if login.binding == BindAgentCLI {
+		files = append(files, antigravityUnifiedTokenFile)
+	}
+	for _, name := range files {
+		if err := dir.Remove(name); err != nil && !os.IsNotExist(err) {
+			removeErr = errors.Join(removeErr, err)
+		}
+	}
+	return removeErr
+}
+
+func readRefreshedAntigravityLogin(dir *os.Root, loginFile string, original []byte) []byte {
+	var refreshed []byte
+	for _, name := range []string{antigravityUnifiedTokenFile, loginFile} {
+		candidate, err := readRootLoginFile(dir, name)
+		if err != nil {
+			continue
+		}
+		if !bytes.Equal(candidate, original) {
+			return candidate
+		}
+		if refreshed == nil {
+			refreshed = candidate
+		}
+	}
+	return refreshed
 }
 
 func antigravityFileStorageEnv(target *os.Root) (map[string]string, error) {
@@ -328,10 +359,7 @@ func preparePlatformLoginHome(ctx context.Context, manager *runnerLoginManager, 
 	}
 	defer target.Close()
 	remove := func(dir *os.Root) error {
-		if err := dir.Remove(login.file); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+		return removeLoginFiles(dir, login)
 	}
 	if err := remove(target); err != nil {
 		return nil, nil, err
@@ -388,7 +416,7 @@ func preparePlatformLoginHome(ctx context.Context, manager *runnerLoginManager, 
 			return openErr
 		}
 		defer dir.Close()
-		if refreshed, readErr := readRootLoginFile(dir, login.file); readErr == nil && !bytes.Equal(original, refreshed) {
+		if refreshed := readRefreshedAntigravityLogin(dir, login.file, original); refreshed != nil && !bytes.Equal(original, refreshed) {
 			if sameAntigravityLogin(original, refreshed) {
 				if canonical, canonErr := canonicalAntigravityRefresh(original, refreshed); canonErr == nil && canonical != nil {
 					_, casErr := store.CASExecutorLogin(context.Background(), userID, provider, rec.Version, canonical, nil)
@@ -403,6 +431,9 @@ func preparePlatformLoginHome(ctx context.Context, manager *runnerLoginManager, 
 		return remove(dir)
 	}
 	if err := target.WriteFile(login.file, original, 0600); err != nil {
+		return cleanup, nil, fmt.Errorf("无法准备 %s 的订阅登录态", login.label)
+	}
+	if err := target.WriteFile(antigravityUnifiedTokenFile, original, 0600); err != nil {
 		return cleanup, nil, fmt.Errorf("无法准备 %s 的订阅登录态", login.label)
 	}
 	env, envErr := antigravityFileStorageEnv(target)
