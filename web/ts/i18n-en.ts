@@ -5526,6 +5526,8 @@ Object.assign(window.LF_I18N_EN, {
   "跨会话记忆": "Cross-session memory",
   "关闭后 AI 助手不再读取或更新记忆，已有内容会保留。": "When off, the AI assistant stops reading or updating memory while keeping existing notes.",
   "记忆内容": "Memory content",
+  "默认档位": "Default effort",
+  "选择思考档位": "Choose reasoning effort",
   "例如：我主要维护 LoopForge 后端；提交信息用英文；PR 描述附上测试命令。": "e.g. I mostly maintain the LoopForge backend; write commit messages in English; include test commands in PR descriptions."
 });
 // Product labels added after v0.4.4. translate() still uses them on product chrome.
