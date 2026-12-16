@@ -21,6 +21,10 @@ func (e *Engine) CheckDispatchRunner(workflowID string, repositories []domain.Re
 		return err
 	}
 	e.selectSOPExecutionTarget(&ec, true)
-
+	if ec.ExecutionRunnerID != "" {
+		if err := e.checkRunnerShare(ec); err != nil {
+			return err
+		}
+	}
 	return e.checkRunnerApprovers(wf, ec, nil)
 }

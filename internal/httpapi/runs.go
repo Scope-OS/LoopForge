@@ -219,10 +219,14 @@ func (h *runsHandlers) runs(c *gin.Context) {
 		if !h.requireProjectWriter(c, req.ProjectID, workflowProject) {
 			return
 		}
-		executionContext := domain.TelemetryContext{ProjectID: req.ProjectID, ResponsibleUserID: project.OwnerID}
+		executionContext := domain.TelemetryContext{ProjectID: req.ProjectID, ResponsibleUserID: project.OwnerID, UnattributedDispatch: true}
 		if current, ok := h.requestUser(r, true); ok {
 			executionContext.ManualRunnerUserID = manualRunnerActor(r, current.ID)
 			executionContext.ResponsibleUserID = current.ID
+			executionContext.UnattributedDispatch = false
+			if executionContext.ManualRunnerUserID == 0 {
+				executionContext.RunnerTriggerUserID = current.ID
+			}
 			executionContext.WorkspaceRunID = dispatchConversationWorkspace(h.deps, r, current.ID, req.ProjectID)
 		}
 		if executionContext.ResponsibleUserID == 0 {

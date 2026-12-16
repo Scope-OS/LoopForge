@@ -273,6 +273,7 @@ interface RunnerRecord {
   runnerVersion?: string;
   lastSeenAt?: string | number;
   sharedProjectIds?: string[];
+  sharedProjectMembers?: Record<string, number[]>;
   cloudPool?: boolean;
   cloudPoolOnline?: number;
   runtimes?: RunnerRuntime[];

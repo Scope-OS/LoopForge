@@ -17,6 +17,7 @@ import (
 )
 
 type dispatchRequest struct {
+	runnerTriggerUserID                               int64
 	Language                                          string
 	IssueID, WorkflowID, ScheduleJobID, TriggerOrigin string
 	WorkspaceRunID                                    string
@@ -176,6 +177,16 @@ func planIssueDispatch(d *deps, req dispatchRequest, issue domain.Issue, respons
 		ScheduleJobID: strings.TrimSpace(req.ScheduleJobID), WorkspaceRunID: req.WorkspaceRunID,
 		IssueRunnerID:      strings.TrimSpace(issue.ExecutionRunnerID),
 		ManualRunnerUserID: req.manualRunnerUserID,
+	}
+	if req.TriggerUserID == 0 {
+		if actor, ok := d.repo.User(req.runnerTriggerUserID); req.runnerTriggerUserID > 0 && ok && !actor.Disabled() {
+			execution.RunnerTriggerUserID = actor.ID
+		} else {
+			execution.UnattributedDispatch = true
+		}
+	}
+	if req.TriggerUserID > 0 && req.TriggerUserID != runUserID {
+		execution.DelegatedByUserID = req.TriggerUserID
 	}
 	return issueDispatchPlan{
 		project: project, workflowID: workflowID, repositories: repositories, execution: execution,

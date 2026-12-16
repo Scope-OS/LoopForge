@@ -186,6 +186,11 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 		}
 	}
 	autoAssign := e.selectSOPExecutionTarget(&executionContext, !workspace)
+	if !workspace && executionContext.ExecutionRunnerID != "" {
+		if err := e.checkRunnerShare(executionContext); err != nil {
+			return domain.Run{}, err
+		}
+	}
 	if !workspace {
 		if err := e.checkRunnerApprovers(wf, executionContext, nil); err != nil {
 			return domain.Run{}, err
