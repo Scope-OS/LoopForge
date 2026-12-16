@@ -180,7 +180,7 @@ func (r *AssistantRepo) BeginBotPendingDraft(id string, userID int64, now time.T
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
 		var row botPendingDraftRow
 		q := tx
-		if r.isMySQL() {
+		if r.isMySQL() || r.isPostgres() {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
 		if err := q.First(&row, "id = ?", id).Error; err != nil {

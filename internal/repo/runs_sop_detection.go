@@ -35,8 +35,11 @@ func (r *RunsRepo) pendingSOPDetections(projectID string, includeWorkflowIDs, ex
 	issue := r.sqlExecutionContextJSONText("issueId")
 	purpose := r.sqlExecutionContextJSONText("purpose")
 	snapshotMode := "JSON_EXTRACT(snapshot, '$.collaborationMode')"
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		snapshotMode = "JSON_UNQUOTE(" + snapshotMode + ")"
+	case "postgres":
+		snapshotMode = "snapshot->>'collaborationMode'"
 	}
 	var ids []string
 	q := r.DB.Table("runs").

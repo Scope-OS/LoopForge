@@ -182,10 +182,15 @@ func (r *RunsRepo) runSummariesFor(filter domain.AnalyticsFilter, issueID string
 	snapshotExpr := `json_object('id', json_extract(snapshot, '$.id'), 'name', json_extract(snapshot, '$.name'),
 		'collaborationMode', json_extract(snapshot, '$.collaborationMode'), 'status', json_extract(snapshot, '$.status'),
 		'version', json_extract(snapshot, '$.version'), 'publishedRevision', json_extract(snapshot, '$.publishedRevision')) AS snapshot`
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		snapshotExpr = `JSON_OBJECT('id', JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.id')), 'name', JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.name')),
 			'collaborationMode', JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.collaborationMode')), 'status', JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.status')),
 			'version', JSON_EXTRACT(snapshot, '$.version'), 'publishedRevision', JSON_EXTRACT(snapshot, '$.publishedRevision')) AS snapshot`
+	case "postgres":
+		snapshotExpr = `jsonb_build_object('id', snapshot->>'id', 'name', snapshot->>'name',
+			'collaborationMode', snapshot->>'collaborationMode', 'status', snapshot->>'status',
+			'version', snapshot->'version', 'publishedRevision', snapshot->'publishedRevision') AS snapshot`
 	}
 	if err := q.Select("id", "kind", "workflow_id", "status", "admission_state", "queue_entered_at", "quota_exempt", "cancel_requested", "pause_requested", "human_context", "revision", "SUBSTR(input, 1, 500) AS input", "repository", "repositories", snapshotExpr, "execution_context", "usage_json", "tool_calls", "telemetry_sequence", "log_sequence", "owner_instance_id", "lease_until", "execution_generation", "workspace_host", "workspace_root", "workspace_cleaned_at", "created_at", "updated_at").
 		Order("created_at DESC, id DESC").
@@ -344,8 +349,11 @@ func (r *RunsRepo) RunHeader(id string) (domain.Run, error) {
 // the workflow graph or execution data.
 func (r *RunsRepo) RunWorkflowProjectID(id string) (string, error) {
 	project := "JSON_EXTRACT(snapshot, '$.projectId')"
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		project = "JSON_UNQUOTE(" + project + ")"
+	case "postgres":
+		project = "snapshot->>'projectId'"
 	}
 	var row struct{ ProjectID string }
 	err := r.DB.Table("runs").Select(project+" AS project_id").Where("id = ?", id).Scan(&row).Error
@@ -579,8 +587,11 @@ func (r *RunsRepo) LiveSandboxDockerfiles() ([]domain.DockerfileDefinition, erro
 	// SQLite's json_extract unquotes strings. Preserve the JSON type so an
 	// invalid string recipe cannot be mistaken for an object or null.
 	expr := "snapshot -> '$.sandboxSnapshot.dockerfile'"
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		expr = "JSON_EXTRACT(snapshot, '$.sandboxSnapshot.dockerfile')"
+	case "postgres":
+		expr = "snapshot#>'{sandboxSnapshot,dockerfile}'"
 	}
 	var rows []struct {
 		ID         string
@@ -715,6 +726,25 @@ func (r *RunsRepo) loadRunNodes(run *domain.Run) error {
 // clipRunText still decides whether to append an ellipsis, including UTF-8.
 // Engine state reads retain the complete payload through loadRunNodes.
 func (r *RunsRepo) runViewNodesQuery() *gorm.DB {
+	if r.isPostgres() {
+		expr := "payload"
+		for _, field := range []struct {
+			name  string
+			limit int
+		}{{"output", domain.RunOutputPreviewChars + 1}, {"error", 1201}, {"feedback", 801}, {"activity", 301}} {
+			expr = fmt.Sprintf(
+				"CASE WHEN jsonb_typeof(payload->'%s') = 'string' THEN jsonb_set(%s, '{%s}', to_jsonb(SUBSTR(payload->>'%s', 1, %d)), true) ELSE %s END",
+				field.name, expr, field.name, field.name, field.limit, expr,
+			)
+			if field.name == "output" {
+				expr = fmt.Sprintf(
+					"CASE WHEN status = 'failed' AND jsonb_typeof(payload->'output') = 'string' AND SUBSTR(payload->>'output', %d, 1) <> '' THEN jsonb_set(%s, '{outputTail}', to_jsonb(RIGHT(payload->>'output', %d)), true) ELSE %s END",
+					field.limit, expr, domain.RunFailureTailChars, expr,
+				)
+			}
+		}
+		return r.DB.Select("run_id, node_id, " + expr + " AS payload")
+	}
 	parts := []string{"payload"}
 	for _, field := range []struct {
 		name  string
@@ -759,7 +789,21 @@ func (r *RunsRepo) loadRunNodesFrom(q *gorm.DB, run *domain.Run) error {
 // session state never cross the database connection on a summary path.
 func (r *RunsRepo) runNodeSummaries(ids []string) (map[string]map[string]*domain.NodeRun, error) {
 	byRun := map[string]map[string]*domain.NodeRun{}
-	projection := `JSON_OBJECT(
+	var payloadExpr string
+	if r.isPostgres() {
+		payloadExpr = `jsonb_build_object(
+		'reworkCount', payload->'reworkCount',
+		'provider', payload->'provider',
+		'model', payload->'model',
+		'recoveryState', payload->'recoveryState',
+		'childRunId', payload->'childRunId',
+		'usage', payload->'usage',
+		'toolCalls', payload->'toolCalls',
+		'startedAt', payload->'startedAt',
+		'finishedAt', payload->'finishedAt',
+		'error', SUBSTR(payload->>'error', 1, 160)) AS payload`
+	} else {
+		projection := `JSON_OBJECT(
 		'reworkCount', JSON_EXTRACT(payload, '$.reworkCount'),
 		'provider', JSON_EXTRACT(payload, '$.provider'),
 		'model', JSON_EXTRACT(payload, '$.model'),
@@ -770,14 +814,16 @@ func (r *RunsRepo) runNodeSummaries(ids []string) (map[string]map[string]*domain
 		'startedAt', JSON_EXTRACT(payload, '$.startedAt'),
 		'finishedAt', JSON_EXTRACT(payload, '$.finishedAt'),
 		'error', SUBSTR(%s, 1, 160)) AS payload`
-	errorExpr := "json_extract(payload, '$.error')"
-	if r.isMySQL() {
-		errorExpr = "JSON_UNQUOTE(JSON_EXTRACT(payload, '$.error'))"
+		errorExpr := "json_extract(payload, '$.error')"
+		if r.isMySQL() {
+			errorExpr = "JSON_UNQUOTE(JSON_EXTRACT(payload, '$.error'))"
+		}
+		payloadExpr = fmt.Sprintf(projection, errorExpr)
 	}
 	for start := 0; start < len(ids); start += 500 {
 		batch := ids[start:min(start+500, len(ids))]
 		var rows []runNodeRow
-		if err := r.DB.Select("run_id, node_id, status, attempt, "+fmt.Sprintf(projection, errorExpr)).Where("run_id IN ?", batch).Find(&rows).Error; err != nil {
+		if err := r.DB.Select("run_id, node_id, status, attempt, "+payloadExpr).Where("run_id IN ?", batch).Find(&rows).Error; err != nil {
 			return nil, err
 		}
 		for _, row := range rows {
@@ -982,8 +1028,11 @@ func (r *RunsRepo) TelemetryEventExists(runID, eventID string) bool {
 		return false
 	}
 	expr := "json_extract(payload, '$.id')"
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		expr = "JSON_UNQUOTE(JSON_EXTRACT(payload, '$.id'))"
+	case "postgres":
+		expr = "payload->>'id'"
 	}
 	var count int64
 	err := r.DB.Table("run_telemetry").Where("run_id = ? AND "+expr+" = ?", runID, eventID).Limit(1).Count(&count).Error
@@ -1946,7 +1995,7 @@ func (r *RunsRepo) QueryRunLogs(runID, nodeID string, after, before int64, after
 	if err := r.DB.Select("log_sequence").Where("id = ?", runID).Take(&row).Error; err != nil {
 		return LogPage{}, fmt.Errorf("run not found")
 	}
-	if r.isMySQL() {
+	if r.isMySQL() || r.isPostgres() {
 		// The generated `level` column plus a JSON path filter keep this a
 		// single indexed query in production.
 		nodeWhere, nodeArgs := r.nodeIDFilter("$.context.nodeId", nodeID)
@@ -2003,7 +2052,7 @@ func (r *RunsRepo) QueryRunTelemetry(runID, nodeID, adapter string, after, befor
 	if err := r.DB.Select("telemetry_sequence").Where("id = ?", runID).Take(&row).Error; err != nil {
 		return TelemetryPage{}, fmt.Errorf("run not found")
 	}
-	if r.isMySQL() {
+	if r.isMySQL() || r.isPostgres() {
 		nodeWhere, nodeArgs := r.nodeIDFilter("$.nodeId", nodeID)
 		adapterFilter := adapterSQLFilter(adapter)
 		raws, hasMore, err := r.queryJSONSeqPage("run_telemetry", runID, nodeWhere, nodeArgs, adapterFilter, after, before, afterSet, beforeSet, limit)

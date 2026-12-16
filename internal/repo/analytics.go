@@ -566,7 +566,7 @@ func (r *AnalyticsRepo) analyticsWithRuns(filter domain.AnalyticsFilter, prefetc
 	// MySQL the generated columns make this an indexed GROUP BY; other
 	// dialects (tests) compute the same numbers from the payloads.
 	if !overview && len(includedRunIDs) > 0 {
-		if r.isMySQL() {
+		if r.isMySQL() || r.isPostgres() {
 			if adapters, levels, err := queryAnalyticsCoverage(r.DB, includedRunIDs); err == nil {
 				out.Coverage.AdapterEvents = adapters
 				out.Coverage.LogLevels = levels
@@ -812,9 +812,13 @@ func (r *AnalyticsRepo) accumulateToolSignals(out map[string]analyticsRunSignals
 	}
 	successExpr := "CASE WHEN json_extract(payload, '$.tool.success') IS NOT NULL THEN json_extract(payload, '$.tool.success') ELSE (CASE WHEN lower(coalesce(json_extract(payload, '$.level'), '')) = 'error' THEN 0 ELSE 1 END) END"
 	filter := "json_extract(payload, '$.category') = ? AND json_extract(payload, '$.name') = ? AND json_extract(payload, '$.phase') = ?"
-	if r.isMySQL() {
+	switch r.DB.Dialector.Name() {
+	case "mysql":
 		successExpr = "CASE WHEN JSON_EXTRACT(payload, '$.tool.success') IS NOT NULL THEN JSON_EXTRACT(payload, '$.tool.success') ELSE (LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(payload, '$.level')), '')) <> 'error') END"
 		filter = "JSON_UNQUOTE(JSON_EXTRACT(payload, '$.category')) = ? AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.name')) = ? AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.phase')) = ?"
+	case "postgres":
+		successExpr = "CASE WHEN payload#>>'{tool,success}' IS NOT NULL THEN CASE WHEN (payload#>'{tool,success}') = 'true'::jsonb OR (payload#>>'{tool,success}') = '1' THEN 1 ELSE 0 END ELSE CASE WHEN LOWER(COALESCE(payload->>'level', '')) <> 'error' THEN 1 ELSE 0 END END"
+		filter = "payload->>'category' = ? AND payload->>'name' = ? AND payload->>'phase' = ?"
 	}
 	var rows []toolRow
 	if err := r.DB.Table("run_telemetry").
@@ -895,10 +899,10 @@ func queryAnalyticsCoverage(db *gorm.DB, runIDs []string) (map[string]int, map[s
 	var rows []coverageRow
 	err := db.Raw(`
 		SELECT 'adapter' AS kind, adapter AS value, COUNT(*) AS count
-		FROM run_telemetry WHERE run_id IN (`+placeholders+`) GROUP BY value
+		FROM run_telemetry WHERE run_id IN (`+placeholders+`) GROUP BY adapter
 		UNION ALL
 		SELECT 'level' AS kind, level AS value, COUNT(*) AS count
-		FROM run_logs WHERE run_id IN (`+placeholders+`) GROUP BY value`, coverageArgs...).Scan(&rows).Error
+		FROM run_logs WHERE run_id IN (`+placeholders+`) GROUP BY level`, coverageArgs...).Scan(&rows).Error
 	if err != nil {
 		return nil, nil, err
 	}

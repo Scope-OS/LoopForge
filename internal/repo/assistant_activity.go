@@ -28,9 +28,15 @@ func (assistantActivityChunkRow) TableName() string { return "assistant_activity
 // reading the rest of the conversation on every page request.
 func (r *AssistantRepo) AssistantActivityMessage(ownerID int64, sessionID string, index int) (domain.AssistantMessage, bool) {
 	var row struct{ Message []byte }
-	path := fmt.Sprintf("$.messages[%d]", index)
-	err := r.DB.Table("assistant_sessions").Select("JSON_EXTRACT(payload, ?) AS message", path).
-		Where("id = ? AND user_id = ?", sessionID, ownerID).Take(&row).Error
+	var err error
+	if r.isPostgres() {
+		err = r.DB.Table("assistant_sessions").Select("payload->'messages'->(?::int) AS message", index).
+			Where("id = ? AND user_id = ?", sessionID, ownerID).Take(&row).Error
+	} else {
+		path := fmt.Sprintf("$.messages[%d]", index)
+		err = r.DB.Table("assistant_sessions").Select("JSON_EXTRACT(payload, ?) AS message", path).
+			Where("id = ? AND user_id = ?", sessionID, ownerID).Take(&row).Error
+	}
 	var message *domain.AssistantMessage
 	if err != nil || json.Unmarshal(row.Message, &message) != nil || message == nil {
 		return domain.AssistantMessage{}, false
@@ -180,9 +186,12 @@ func (r *AssistantRepo) AssistantActivityPage(sessionID, ref string, start int, 
 	page := domain.AssistantActivityPage{Events: []domain.AssistantActivityEvent{}}
 	query := r.DB.Model(&assistantActivityChunkRow{}).Where("session_id = ? AND trace_ref = ? AND chunk_no >= ?", sessionID, ref, start)
 	if dispatch != "" {
-		if r.DB.Dialector.Name() == "sqlite" {
+		switch r.DB.Dialector.Name() {
+		case "sqlite":
 			query = query.Where("EXISTS (SELECT 1 FROM json_each(dispatch_ids) WHERE value = ?)", dispatch)
-		} else {
+		case "postgres":
+			query = query.Where("dispatch_ids @> jsonb_build_array(?::text)", dispatch)
+		default:
 			query = query.Where("JSON_CONTAINS(dispatch_ids, JSON_QUOTE(?))", dispatch)
 		}
 	}

@@ -87,8 +87,12 @@ func (r *AssistantRepo) CompletedAssistantGeneration(userID int64, sessionID, ge
 		Generation       assistantGenerationRow `gorm:"embedded"`
 		SessionUpdatedAt time.Time
 	}
+	payloadSelect := "JSON_REMOVE(g.payload, '$.events', '$.stream', '$.reply') AS payload"
+	if r.isPostgres() {
+		payloadSelect = "(g.payload - 'events' - 'stream' - 'reply') AS payload"
+	}
 	err := r.DB.Table("assistant_generations AS g").Joins("JOIN assistant_sessions AS s ON s.id = g.session_id AND s.user_id = g.user_id").
-		Select("g.user_id, g.status, g.cancel_requested, g.updated_at, JSON_REMOVE(g.payload, '$.events', '$.stream', '$.reply') AS payload, s.updated_at AS session_updated_at").
+		Select("g.user_id, g.status, g.cancel_requested, g.updated_at, "+payloadSelect+", s.updated_at AS session_updated_at").
 		Where("g.session_id = ? AND g.user_id = ? AND g.generation_id = ? AND g.status = 'completed'", sessionID, userID, generationID).
 		Take(&row).Error
 	if err != nil {
@@ -164,11 +168,15 @@ func (r *AssistantRepo) RecordAssistantGenerationWorkspaceLease(userID int64, se
 // while alive, or never reaped. ok is false when the clock cannot be read, and
 // callers then treat the heartbeat as fresh rather than reap on a guess.
 func (r *AssistantRepo) heartbeatNow(db *gorm.DB) (time.Time, bool) {
-	if !r.isMySQL() {
+	if !r.isMySQL() && !r.isPostgres() {
 		return time.Now().UTC(), true
 	}
+	query := "SELECT UTC_TIMESTAMP(3)"
+	if r.isPostgres() {
+		query = "SELECT NOW()"
+	}
 	var now time.Time
-	if err := db.Raw("SELECT UTC_TIMESTAMP(3)").Scan(&now).Error; err != nil || now.IsZero() {
+	if err := db.Raw(query).Scan(&now).Error; err != nil || now.IsZero() {
 		return time.Time{}, false
 	}
 	return now, true
@@ -184,18 +192,25 @@ func (r *AssistantRepo) heartbeatLate(db *gorm.DB, updatedAt time.Time) bool {
 // lateHeartbeatOnly lets the database itself confirm, when the reap commits,
 // that the heartbeat is still late on its own clock.
 func (r *AssistantRepo) lateHeartbeatOnly(q *gorm.DB) *gorm.DB {
+	if r.isPostgres() {
+		return q.Where("updated_at < NOW() - (? * INTERVAL '1 microsecond')", assistantHeartbeatTimeout.Microseconds())
+	}
 	if !r.isMySQL() {
 		return q
 	}
 	return q.Where("updated_at < UTC_TIMESTAMP(3) - INTERVAL ? MICROSECOND", assistantHeartbeatTimeout.Microseconds())
 }
 
-// generationClock is the commit-time clock on MySQL. A Go timestamp captured
-// before a stalled commit is already older than the 45 second reap when it
-// becomes visible, so the next read interrupts a turn that just checked in.
+// generationClock is the commit-time clock on MySQL and PostgreSQL. A Go
+// timestamp captured before a stalled commit is already older than the 45
+// second reap when it becomes visible, so the next read interrupts a turn that
+// just checked in.
 func (r *AssistantRepo) generationClock() any {
 	if r.isMySQL() {
 		return clause.Expr{SQL: "UTC_TIMESTAMP(3)"}
+	}
+	if r.isPostgres() {
+		return clause.Expr{SQL: "NOW()"}
 	}
 	return time.Now().UTC()
 }
@@ -265,7 +280,7 @@ func (r *AssistantRepo) BeginAssistantGeneration(g domain.AssistantGeneration, p
 			if err := tx.Create(&assistantGenerationRow{SessionID: g.SessionID, UserID: g.UserID, GenerationID: g.ID, Status: "running", Payload: mustJSON(g), UpdatedAt: time.Now().UTC()}).Error; err != nil {
 				return err
 			}
-			if r.isMySQL() {
+			if r.isMySQL() || r.isPostgres() {
 				// The first heartbeat is on the database clock like every later one.
 				if err := tx.Model(&assistantGenerationRow{}).Where("session_id = ?", g.SessionID).UpdateColumn("updated_at", r.generationClock()).Error; err != nil {
 					return err

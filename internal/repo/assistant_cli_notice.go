@@ -101,8 +101,11 @@ func (r *AssistantRepo) replaceSessionCLIFailure(engine, missing, generic, next 
 // LIKE does not see the sqlite JSON blob, so both drivers search the cast text.
 func wherePayloadHas(query *gorm.DB, db *gorm.DB, missing, generic string) *gorm.DB {
 	expr := "instr(CAST(payload AS TEXT), ?) > 0"
-	if db.Dialector.Name() == "mysql" {
+	switch db.Dialector.Name() {
+	case "mysql":
 		expr = "INSTR(CAST(payload AS CHAR), ?) > 0"
+	case "postgres":
+		expr = "STRPOS(CAST(payload AS TEXT), ?) > 0"
 	}
 	if strings.TrimSpace(generic) == "" {
 		return query.Where(expr, missing)

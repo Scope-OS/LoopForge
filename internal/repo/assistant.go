@@ -76,6 +76,9 @@ func (r *AssistantRepo) ListAssistantSessions(userID int64) []domain.AssistantSe
 // Remove transcripts in SQL so list and permission checks never transfer or
 // decode chat history. Retain all other metadata, including legacy fallbacks.
 func (r *AssistantRepo) assistantSessionSummaries() *gorm.DB {
+	if r.isPostgres() {
+		return r.DB.Table("assistant_sessions").Select("id, user_id, project_id, title, model, source, task_id, created_at, updated_at, jsonb_set(jsonb_set(payload - 'messages', '{executionMessageCount}', to_jsonb(" + r.assistantExecutionMessageCountSQL() + "), true), '{participantSummaryMessages}', (" + r.assistantParticipantSummarySQL() + "), true) AS payload")
+	}
 	summary := "json(" + r.assistantParticipantSummarySQL() + ")"
 	if r.DB.Dialector.Name() != "sqlite" {
 		summary = assistantJSONArgument(r.DB.Dialector.Name(), "("+r.assistantParticipantSummarySQL()+")")
@@ -84,10 +87,14 @@ func (r *AssistantRepo) assistantSessionSummaries() *gorm.DB {
 }
 
 func (r *AssistantRepo) assistantExecutionMessageCountSQL() string {
-	if r.DB.Dialector.Name() == "sqlite" {
+	switch r.DB.Dialector.Name() {
+	case "sqlite":
 		return "COALESCE(JSON_ARRAY_LENGTH(payload, '$.messages'), 0)"
+	case "postgres":
+		return "COALESCE(CASE WHEN jsonb_typeof(payload->'messages') = 'array' THEN jsonb_array_length(payload->'messages') ELSE 0 END, 0)"
+	default:
+		return "COALESCE(JSON_LENGTH(JSON_EXTRACT(payload, '$.messages')), 0)"
 	}
-	return "COALESCE(JSON_LENGTH(JSON_EXTRACT(payload, '$.messages')), 0)"
 }
 
 // noSummaryProjection is process-wide: production has a single datasource.
@@ -120,7 +127,11 @@ func (r *AssistantRepo) findAssistantSessionSummaries(where string, args ...any)
 	var err error
 	fallback := func() ([]assistantSessionRow, error) {
 		var out []assistantSessionRow
-		err := r.DB.Table("assistant_sessions").Select("id, user_id, project_id, title, model, source, task_id, created_at, updated_at, JSON_SET(JSON_REMOVE(payload, '$.messages'), '$.executionMessageCount', "+r.assistantExecutionMessageCountSQL()+") AS payload").Where(where, args...).Find(&out).Error
+		payloadExpr := "JSON_SET(JSON_REMOVE(payload, '$.messages'), '$.executionMessageCount', " + r.assistantExecutionMessageCountSQL() + ")"
+		if r.isPostgres() {
+			payloadExpr = "jsonb_set(payload - 'messages', '{executionMessageCount}', to_jsonb(" + r.assistantExecutionMessageCountSQL() + "), true)"
+		}
+		err := r.DB.Table("assistant_sessions").Select("id, user_id, project_id, title, model, source, task_id, created_at, updated_at, "+payloadExpr+" AS payload").Where(where, args...).Find(&out).Error
 		sortAssistantSessionRows(out)
 		return out, err
 	}
@@ -226,8 +237,14 @@ func (r *AssistantRepo) backfillAssistantParticipants(rows []assistantSessionRow
 			if item.UnknownParticipants {
 				unknown = "true"
 			}
-			res := r.DB.Exec("UPDATE assistant_sessions SET payload = JSON_SET(payload, '$.participants', "+jsonArg+", '$.participantsVersion', 1, '$.unknownParticipants', "+jsonArg+") WHERE id = ? AND updated_at = ?",
-				string(mustJSON(item.Participants)), unknown, row.ID, row.Updated)
+			var res *gorm.DB
+			if r.isPostgres() {
+				res = r.DB.Exec("UPDATE assistant_sessions SET payload = jsonb_set(jsonb_set(jsonb_set(payload, '{participants}', ?::jsonb, true), '{participantsVersion}', '1'::jsonb, true), '{unknownParticipants}', ?::jsonb, true) WHERE id = ? AND updated_at = ?",
+					string(mustJSON(item.Participants)), unknown, row.ID, row.Updated)
+			} else {
+				res = r.DB.Exec("UPDATE assistant_sessions SET payload = JSON_SET(payload, '$.participants', "+jsonArg+", '$.participantsVersion', 1, '$.unknownParticipants', "+jsonArg+") WHERE id = ? AND updated_at = ?",
+					string(mustJSON(item.Participants)), unknown, row.ID, row.Updated)
+			}
 			if res.Error != nil {
 				log.Printf("assistant participant backfill write failed id=%s: %v", row.ID, res.Error)
 				continue
@@ -245,11 +262,17 @@ func (r *AssistantRepo) SetAssistantSessionMedia(userID int64, id string, expect
 	if !updated.After(expected) {
 		updated = expected.Add(time.Millisecond)
 	}
-	arg := assistantJSONArgument(r.DB.Dialector.Name(), "?")
+	var payloadExpr clause.Expr
+	if r.isPostgres() {
+		payloadExpr = gorm.Expr("jsonb_set(payload, '{messages}', ?::jsonb, true)", string(mustJSON(messages)))
+	} else {
+		arg := assistantJSONArgument(r.DB.Dialector.Name(), "?")
+		payloadExpr = gorm.Expr("JSON_SET(payload, '$.messages', "+arg+")", string(mustJSON(messages)))
+	}
 	result := r.DB.Model(&assistantSessionRow{}).
 		Where("id = ? AND user_id = ? AND updated_at = ?", id, userID, expected).
 		Where("NOT EXISTS (SELECT 1 FROM assistant_generations WHERE session_id = ? AND status = 'running')", id).
-		UpdateColumns(map[string]any{"payload": gorm.Expr("JSON_SET(payload, '$.messages', "+arg+")", string(mustJSON(messages))), "updated_at": updated})
+		UpdateColumns(map[string]any{"payload": payloadExpr, "updated_at": updated})
 	return result.RowsAffected == 1, result.Error
 }
 
@@ -279,7 +302,8 @@ func (r *AssistantRepo) retryAssistantDeadlock(transaction func() error) error {
 	for attempt := 0; attempt < 6; attempt++ {
 		err = transaction()
 		var sqlErr *mysqldriver.MySQLError
-		if !errors.As(err, &sqlErr) || sqlErr.Number != 1213 || attempt == 5 {
+		isMySQLDeadlock := errors.As(err, &sqlErr) && sqlErr.Number == 1213
+		if (!isMySQLDeadlock && !isPGDeadlock(err)) || attempt == 5 {
 			return err
 		}
 		select {
@@ -330,7 +354,7 @@ func (r *AssistantRepo) SetAssistantSessionGeneratedTitle(userID int64, id, titl
 func (r *AssistantRepo) SetAssistantSessionTitle(userID int64, id, projectID, title string) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {
 		var row assistantSessionRow
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select(assistantSessionMetadataColumns).
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select(r.assistantSessionMetadataColumnsSQL()).
 			Where("id = ? AND user_id = ?", assistantRecordID(id), userID).Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrAssistantSessionNotFound
@@ -345,17 +369,32 @@ func (r *AssistantRepo) SetAssistantSessionTitle(userID int64, id, projectID, ti
 		if session.ProjectID != projectID {
 			return ErrAssistantSessionProjectChanged
 		}
-		edited := assistantJSONArgument(tx.Dialector.Name(), "'true'")
-		payload := "JSON_SET(JSON_REMOVE(payload, '$.titleGenerated'), '$.title', ?, '$.titleEdited', " + edited + ")"
-		updates := map[string]any{
-			"title":   title,
-			"payload": gorm.Expr(payload, title),
-		}
-		// Legacy scheduled conversations identify their source by the old title.
-		if session.Source == "" {
-			source := inferredAssistantSessionSource(session)
-			updates["source"] = source
-			updates["payload"] = gorm.Expr("JSON_SET("+payload+", '$.source', ?)", title, source)
+		var updates map[string]any
+		if tx.Dialector.Name() == "postgres" {
+			payload := "jsonb_set(jsonb_set(payload - 'titleGenerated', '{title}', to_jsonb(?::text), true), '{titleEdited}', 'true'::jsonb, true)"
+			updates = map[string]any{
+				"title":   title,
+				"payload": gorm.Expr(payload, title),
+			}
+			// Legacy scheduled conversations identify their source by the old title.
+			if session.Source == "" {
+				source := inferredAssistantSessionSource(session)
+				updates["source"] = source
+				updates["payload"] = gorm.Expr("jsonb_set("+payload+", '{source}', to_jsonb(?::text), true)", title, source)
+			}
+		} else {
+			edited := assistantJSONArgument(tx.Dialector.Name(), "'true'")
+			payload := "JSON_SET(JSON_REMOVE(payload, '$.titleGenerated'), '$.title', ?, '$.titleEdited', " + edited + ")"
+			updates = map[string]any{
+				"title":   title,
+				"payload": gorm.Expr(payload, title),
+			}
+			// Legacy scheduled conversations identify their source by the old title.
+			if session.Source == "" {
+				source := inferredAssistantSessionSource(session)
+				updates["source"] = source
+				updates["payload"] = gorm.Expr("JSON_SET("+payload+", '$.source', ?)", title, source)
+			}
 		}
 		return tx.Model(&row).UpdateColumns(updates).Error
 	})

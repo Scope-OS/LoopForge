@@ -475,7 +475,7 @@ func (r *NotificationsRepo) ClaimNotification(now time.Time, token string) (*dom
 	var row domain.NotificationDelivery
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
 		q := tx.Where("(status = ? AND next_attempt_at <= ?) OR (status = ? AND lease_until < ?)", "pending", now, "sending", now).Order("created_at").Limit(1)
-		if r.isMySQL() {
+		if r.isMySQL() || r.isPostgres() {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
 		if err := q.First(&row).Error; err != nil {

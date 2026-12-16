@@ -99,7 +99,7 @@ func (e *Engine) nodeFailedAt(runID string, node domain.WorkflowNode, attempt, g
 		return e.updateRunErr(runID, storeFailure)
 	}
 	writeErr := repo.RetryDeadlock(writeFailure)
-	if runWriteLockErrorCode(writeErr) == mysqlLockWaitTimeout {
+	if runWriteLockErrorCode(writeErr) == mysqlLockWaitTimeout || repo.IsLockWaitTimeout(writeErr) {
 		// PutRun rolls back the transaction on a lock wait timeout.
 		writeErr = repo.RetryDeadlock(writeFailure)
 	}

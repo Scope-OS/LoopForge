@@ -29,8 +29,12 @@ func (r *AssistantRepo) MatchAssistantMessages(ctx context.Context, sessions []d
 			ProjectID string
 			Messages  []byte
 		}
+		selectExpr := "id, user_id, project_id, JSON_EXTRACT(payload, '$.messages') AS messages"
+		if r.isPostgres() {
+			selectExpr = "id, user_id, project_id, payload->'messages' AS messages"
+		}
 		err := r.DB.WithContext(ctx).Table("assistant_sessions").
-			Select("id, user_id, project_id, JSON_EXTRACT(payload, '$.messages') AS messages").
+			Select(selectExpr).
 			Where("id IN ?", ids).Scan(&candidates).Error
 		if err != nil {
 			return nil, err

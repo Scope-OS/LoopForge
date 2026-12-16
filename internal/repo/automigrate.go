@@ -56,6 +56,11 @@ func autoMigrateIncremental(db *gorm.DB) error {
 			}
 		}
 	}
+	if db.Dialector.Name() == "postgres" {
+		if err := ensurePostgresGeneratedColumns(db); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

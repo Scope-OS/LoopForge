@@ -27,7 +27,6 @@ import (
 	"agentflow/internal/runtime"
 	"agentflow/internal/tracker"
 	"github.com/gin-gonic/gin"
-	"github.com/go-sql-driver/mysql"
 )
 
 // loadDotEnv loads KEY=VALUE pairs from the first .env file found. Search
@@ -91,7 +90,8 @@ func main() {
 	mcpToken := flag.String("mcp-token", "", "MCP gateway bearer token (or set AGENTFLOW_MCP_TOKEN env)")
 	tlsCert := flag.String("tls-cert", "", "optional TLS certificate path")
 	tlsKey := flag.String("tls-key", "", "optional TLS private key path")
-	mysqlDSN := flag.String("mysql-dsn", "", "MySQL DSN; overrides AGENTFLOW_MYSQL_DSN. MySQL is the only data source.")
+	databaseDSN := flag.String("database-dsn", "", "Database DSN (PostgreSQL or MySQL); overrides AGENTFLOW_DATABASE_DSN / AGENTFLOW_POSTGRES_DSN / AGENTFLOW_MYSQL_DSN")
+	mysqlDSN := flag.String("mysql-dsn", "", "Database DSN; overrides AGENTFLOW_MYSQL_DSN")
 	roleFlag := flag.String("role", "", "process role: api, worker, or all (default all)")
 	cliAction := flag.String("cli-action", "", "local managed CLI administration: status, update, or rollback; exits without starting services")
 	cliProvider := flag.String("cli-provider", "", "managed CLI provider to roll back")
@@ -139,9 +139,15 @@ func main() {
 	if err := runtime.SetRepositoryCacheRoot(root); err != nil {
 		log.Printf("repository cache disabled: %v", err)
 	}
-	dsn := strings.TrimSpace(*mysqlDSN)
+	dsn := strings.TrimSpace(*databaseDSN)
 	if dsn == "" {
-		dsn = strings.TrimSpace(os.Getenv("AGENTFLOW_MYSQL_DSN"))
+		dsn = strings.TrimSpace(*mysqlDSN)
+	}
+	for _, envKey := range []string{"AGENTFLOW_DATABASE_DSN", "AGENTFLOW_POSTGRES_DSN", "AGENTFLOW_MYSQL_DSN"} {
+		if dsn != "" {
+			break
+		}
+		dsn = strings.TrimSpace(os.Getenv(envKey))
 	}
 	s, err := repo.Open(dsn)
 	if err != nil {
@@ -164,12 +170,12 @@ func main() {
 		log.Printf("bot credential keyring current_kid=%s", keyring.CurrentKID())
 	}
 	log.Printf("storage driver=%v database=%v role=%s", s.StorageInfo()["driver"], s.StorageInfo()["database"], role)
-	database, err := mysql.ParseDSN(dsn)
+	cacheKey, err := repo.ParseDatabaseCacheKey(dsn)
 	if err != nil {
 		log.Fatal(err)
 	}
 	sandboxes := runtime.NewManagerWithLimit(root, *workerConcurrency)
-	sandboxes.ConfigureDockerImageCache(database.Net + "\x00" + database.Addr + "\x00" + database.DBName)
+	sandboxes.ConfigureDockerImageCache(cacheKey)
 	e := engine.New(s, sandboxes)
 	host, _ := os.Hostname()
 	instanceID := strings.TrimSpace(os.Getenv("AGENTFLOW_INSTANCE_ID"))
