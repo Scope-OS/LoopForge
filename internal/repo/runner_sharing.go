@@ -325,9 +325,13 @@ func (r *RunnersRepo) SetProjectRunnerPreference(userID int64, projectID, runner
 		if row.OwnerUserID != nil && *row.OwnerUserID == userID {
 			return upsert(tx, "user_project_runner_prefs", values)
 		}
-		if !runnerSharedByWritableOwner(runnerFromRow(row), project, userID) {
+		if !canSetRunnerPreference(runnerFromRow(row), project, userID) {
 			return ErrRunnerProjectDenied
 		}
 		return upsert(tx, "user_project_runner_prefs", values)
 	})
+}
+
+func canSetRunnerPreference(machine domain.Runner, project domain.Project, userID int64) bool {
+	return runnerSharedByWritableOwner(machine, project, userID)
 }

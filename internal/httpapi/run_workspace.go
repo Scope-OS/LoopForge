@@ -215,6 +215,14 @@ func (h *runsHandlers) runWorkspace(c *gin.Context) {
 		h.reviewDiff(c, run, owner, runnerID)
 		return
 	}
+	if c.FullPath() == "/api/runs/:id/workspace/diff" && c.Query("base") == "target" {
+		h.targetDiffHTTP(c, run, owner, runnerID)
+		return
+	}
+	if c.FullPath() == "/api/runs/:id/workspace/diff" && c.Query("base") == "working" {
+		h.workingDiffHTTP(c, run, owner, runnerID)
+		return
+	}
 	if runnerID != "" {
 		h.proxyRunnerWorkspace(c, run, owner, runnerID)
 		return

@@ -189,7 +189,10 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}):
             ? `Request failed (HTTP ${response.status}).`
             : `请求失败（${response.status}）`),
       ),
-      { status: response.status },
+      {
+        status: response.status,
+        code: data && typeof data === "object" ? (data as { code?: unknown }).code : undefined,
+      },
     );
   }
   return data as T;

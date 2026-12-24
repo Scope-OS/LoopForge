@@ -261,9 +261,7 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 		cfg := s.SyncConfig()
 		syncSvc.ConfigureWithStore(cfg, s)
-		if cfg.AutoSyncEnabled {
-			syncSvc.StartAutoSync(s)
-		}
+		syncSvc.StartAutoSync(s)
 		syncSvc.StartMRStateSync(s)
 		notifications := notification.New(s)
 		opts := httpapi.BackgroundOptions{}

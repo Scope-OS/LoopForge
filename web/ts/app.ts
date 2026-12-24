@@ -1735,7 +1735,7 @@ function bind(): void {
   enhanceIssueFilters();
   $$('.sync-close').forEach((b) => b.onclick = () => $('#syncModal')?.classList.remove('open'));
   $$('.schedule-close').forEach((b) => b.onclick = closeScheduleJobModal);
-  $<HTMLInputElement>('#syncAutoEnabledInline')!.onchange = (e: Event) => { $<HTMLInputElement>('#syncAutoEnabled')!.checked = (e.target as HTMLInputElement).checked; saveSyncConfig(); };
+  $<HTMLInputElement>('#syncAutoEnabledInline')!.onchange = (e: Event) => { const auto = $<HTMLInputElement>('#syncAutoEnabled'); if (auto) auto.checked = (e.target as HTMLInputElement).checked; saveSyncConfig(); };
   bindArtifactPreview();
   $$('.modal').forEach((modal) => modal.addEventListener('pointerdown', (e: PointerEvent) => {
     if (e.target !== modal) return;

@@ -759,10 +759,13 @@ func (d *Daemon) executeTask(ctx context.Context, task domain.RunnerTask) {
 	}
 
 	d.uploadTaskOutputs(ctx, task, result.outputs)
-	if task.Invocation != nil && result.status == domain.RunnerTaskFailed {
+	if result.dockerExit != "" || task.Invocation != nil && result.status == domain.RunnerTaskFailed {
 		if result.outputs == nil {
 			result.outputs = &domain.RunnerTaskOutputs{}
 		}
+		result.outputs.DockerExit = result.dockerExit
+	}
+	if task.Invocation != nil && result.status == domain.RunnerTaskFailed {
 		result.outputs.RecoveryState = result.recoveryState
 		if result.outputs.RecoveryState == "" {
 			result.outputs.RecoveryState = domain.RunRecoveryNone
@@ -782,6 +785,9 @@ func (d *Daemon) executeTask(ctx context.Context, task domain.RunnerTask) {
 			reportCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
 			report := CompleteRequest{Status: domain.RunnerTaskFailed, Error: fmt.Sprintf("%s：%.512s", domain.RunnerResultReportError, err.Error())}
+			if result.dockerExit != "" {
+				report.Outputs = &domain.RunnerTaskOutputs{DockerExit: result.dockerExit}
+			}
 			if reportErr := retryTaskTransfer(reportCtx, func() error { return d.client.Complete(reportCtx, task.ID, report) }); reportErr != nil && !errors.Is(reportErr, ErrTaskLeaseLost) {
 				log.Printf("task %s report completion failure: %v", task.ID, reportErr)
 			}
@@ -985,6 +991,9 @@ func (d *Daemon) executeTerminal(ctx context.Context, task domain.RunnerTask) ex
 		}
 		defer cleanup()
 	}
+	if err := verifyDeliveryCheckout(ctx, workspace, task.Invocation); err != nil {
+		return execResult{status: domain.RunnerTaskFailed, errMsg: err.Error()}
+	}
 	var baseline runtime.ArtifactOutputBaseline
 	if task.Invocation != nil {
 		baseline, err = runtime.SnapshotArtifactOutputs(workspace, task.Invocation.FreshOutputFiles)
@@ -1131,6 +1140,9 @@ func (d *Daemon) executeInvocation(ctx context.Context, task domain.RunnerTask) 
 	if err != nil {
 		return execResult{status: domain.RunnerTaskFailed, errMsg: fmt.Sprintf("prepare invocation: %v", err)}, nil
 	}
+	if err := verifyDeliveryCheckout(ctx, workspace, inv); err != nil {
+		return execResult{status: domain.RunnerTaskFailed, errMsg: err.Error()}, nil
+	}
 	if prepared.Builtin {
 		if repositoryFallback {
 			return execResult{status: domain.RunnerTaskFailed, errMsg: "builtin executor cannot recover a failed repository checkout"}, nil
@@ -1193,7 +1205,12 @@ func (d *Daemon) executeInvocation(ctx context.Context, task domain.RunnerTask) 
 			credentialEnv[key] = value
 		}
 	}
-	commandEnv := runtime.CommandEnvironment(prepared.Command)
+	var commandEnv map[string]string
+	if sandbox != nil && task.Sandbox != nil {
+		commandEnv = runtime.CommandEnvironmentForSandbox(prepared.Command, task.Sandbox.Profile.Environment)
+	} else {
+		commandEnv = runtime.CommandEnvironment(prepared.Command)
+	}
 	for key, value := range d.taskManagedEnvironment(task) {
 		commandEnv[key] = value
 	}
@@ -1303,6 +1320,28 @@ func invocationRepositories(inv *domain.RunnerInvocation) []domain.RunnerReposit
 		return []domain.RunnerRepository{*inv.Repository}
 	}
 	return inv.Repositories
+}
+
+func verifyDeliveryCheckout(ctx context.Context, workspace string, inv *domain.RunnerInvocation) error {
+	if inv == nil || len(inv.DeliveryReview) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, rc := range invocationRepositoryContexts(inv) {
+		expected, ok := inv.DeliveryReview[rc.RepositoryID]
+		if !ok {
+			continue
+		}
+		check := gitwork.WorkspaceWorkingReview(ctx, workspace, rc, domain.WorkingReviewRequest{Scope: "staged", VersionOnly: true})
+		if seen[rc.RepositoryID] || check.Problem != "" || expected == "" || expected != check.State && expected != check.CommittedState {
+			return fmt.Errorf("仓库 %s 的工作提交或暂存内容已变化或无法核实，请重新验收", rc.Name)
+		}
+		seen[rc.RepositoryID] = true
+	}
+	if len(seen) != len(inv.DeliveryReview) {
+		return fmt.Errorf("交付仓库与验收不一致，请重新验收")
+	}
+	return nil
 }
 
 func invocationRepositoryContexts(inv *domain.RunnerInvocation) []domain.RepositoryContext {
@@ -1707,7 +1746,7 @@ func (d *Daemon) defaultWorkspace(taskID string) string {
 }
 
 // runnerVersion is reported at registration; it matches the module build.
-var runnerVersion = domain.RunnerVersionRunLimitConcurrency
+var runnerVersion = domain.RunnerVersionDockerExit
 
 // Version returns the runner build version reported at registration.
 func Version() string { return runnerVersion }

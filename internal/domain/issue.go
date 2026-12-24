@@ -154,6 +154,9 @@ func (i *Issue) AppendOperation(op IssueOperation) {
 	}
 }
 
+// IssueDispatchRepositoryRequiredCode identifies a dispatch blocked by a missing repository binding.
+const IssueDispatchRepositoryRequiredCode = "issue_dispatch_repository_required"
+
 // EffectiveRepositoryIDs returns the deduplicated, non-empty list of
 // repositories bound to the issue. RepositoryIDs is authoritative;
 // RepositoryID (the legacy single-repository field) is appended as fallback.
@@ -422,10 +425,11 @@ type RejectRequest struct {
 // HumanDecision is the shared payload for approve / retry so operators can
 // attach extra facts (failed test names, links) that later nodes will see.
 type HumanDecision struct {
-	Expected *NodeDecisionExpectation `json:"expected,omitempty"`
-	NodeID   string                   `json:"nodeId"`
-	Reason   string                   `json:"reason,omitempty"`
-	Context  string                   `json:"context,omitempty"`
+	ReviewedCode map[string]string        `json:"reviewedCode,omitempty"` // repository ID -> staged review state
+	Expected     *NodeDecisionExpectation `json:"expected,omitempty"`
+	NodeID       string                   `json:"nodeId"`
+	Reason       string                   `json:"reason,omitempty"`
+	Context      string                   `json:"context,omitempty"`
 }
 
 // NodeDecisionExpectation binds a workbench action to the attempt being viewed.

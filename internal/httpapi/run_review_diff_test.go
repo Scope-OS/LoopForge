@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,108 @@ import (
 	"agentflow/internal/domain"
 	"agentflow/internal/gitwork"
 )
+
+func TestRunReviewDiffWorkingMCP(t *testing.T) {
+	f, run, _, head := targetReviewFixture(t)
+	root, reason := f.e.LocalRunWorkspace(run)
+	if reason != "" {
+		t.Fatal(reason)
+	}
+	dir := filepath.Join(root, run.Repository.WorkspaceDir)
+	mustWriteWorkspaceFile(t, filepath.Join(dir, "ours.go"), "staged via MCP\n")
+	mustRunWorkspaceGit(t, dir, "add", "ours.go")
+	mustWriteWorkspaceFile(t, filepath.Join(dir, "ours.go"), "unstaged via MCP\n")
+	mustWriteWorkspaceFile(t, filepath.Join(dir, ".env"), "credential-fixture\n")
+	call := func(q map[string]string, want int) workingSection {
+		t.Helper()
+		rec := cvBRequest(t, f, http.MethodPost, "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "runs_review_diff", "arguments": map[string]any{"path": map[string]string{"id": run.ID}, "query": q}}}, true)
+		var rpc struct {
+			Result struct {
+				Content struct {
+					Status int
+					Data   struct {
+						Base, Scope  string
+						Repositories []workingSection
+					}
+				} `json:"structuredContent"`
+			}
+		}
+		if json.Unmarshal(rec.Body.Bytes(), &rpc) != nil || rpc.Result.Content.Status != want || strings.Contains(rec.Body.String(), "credential-fixture") {
+			t.Fatal(rec.Body.String())
+		}
+		if want != 200 {
+			return workingSection{}
+		}
+		if rpc.Result.Content.Data.Base != "working" || rpc.Result.Content.Data.Scope != q["scope"] || len(rpc.Result.Content.Data.Repositories) != 1 {
+			t.Fatal(rec.Body.String())
+		}
+		return rpc.Result.Content.Data.Repositories[0]
+	}
+	first := call(map[string]string{"base": "working", "scope": "staged", "maxBytes": "32"}, 200)
+	if first.Problem != "" || first.HeadSHA != head || first.State == "" || first.NextOffset == 0 {
+		t.Fatal(first)
+	}
+	q := map[string]string{"base": "working", "scope": "staged", "repositoryId": run.Repository.RepositoryID, "offset": strconv.Itoa(first.NextOffset), "headSha": head, "state": first.State}
+	if tail := call(q, 200); !strings.Contains(tail.Diff, "+staged via MCP") {
+		t.Fatal(tail)
+	}
+	unstaged := call(map[string]string{"base": "working", "scope": "unstaged"}, 200)
+	if !strings.Contains(unstaged.Diff, "+unstaged via MCP") || strings.Contains(unstaged.Diff, "+staged via MCP") {
+		t.Fatal(unstaged)
+	}
+	run.WorkflowSnapshot = domain.WorkflowDefinition{ID: "delivery", Nodes: []domain.WorkflowNode{{ID: "accept", Type: "approval"}, {ID: "mr", Type: "agent"}}, Edges: []domain.WorkflowEdge{{Source: "accept", Target: "mr"}}}
+	run.Nodes = map[string]*domain.NodeRun{"accept": {NodeID: "accept", Status: "waiting_approval", Attempt: 1}}
+	if err := f.s.PutRun(run); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteWorkspaceFile(t, filepath.Join(dir, "ours.go"), "new staged\n")
+	mustRunWorkspaceGit(t, dir, "add", "ours.go")
+	call(q, 409)
+	body := map[string]any{"nodeId": "accept", "expected": map[string]any{"status": "waiting_approval", "attempt": 1, "reworkCount": 0}, "reviewedCode": map[string]string{"repo-a": first.State}}
+	rec := cvBRequest(t, f, http.MethodPost, "/mcp", map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "runs_approve", "arguments": map[string]any{"path": map[string]string{"id": run.ID}, "body": body}}}, true)
+	if !strings.Contains(rec.Body.String(), "暂存内容已变化") {
+		t.Fatal(rec.Body.String())
+	}
+}
+
+func TestRunReviewDiffTargetMCP(t *testing.T) {
+	f, run, base, head := targetReviewFixture(t)
+	call := func(q map[string]string, want int) targetSection {
+		t.Helper()
+		rec := cvBRequest(t, f, http.MethodPost, "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "runs_review_diff", "arguments": map[string]any{"path": map[string]string{"id": run.ID}, "query": q}}}, true)
+		var v struct {
+			Result struct {
+				Content struct {
+					Status int
+					Data   struct {
+						Base         string
+						Repositories []targetSection
+					}
+				} `json:"structuredContent"`
+			}
+		}
+		if json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.Result.Content.Status != want {
+			t.Fatal(rec.Body.String())
+		}
+		if want != 200 {
+			return targetSection{}
+		}
+		if v.Result.Content.Data.Base != "target" || len(v.Result.Content.Data.Repositories) != 1 {
+			t.Fatal(rec.Body.String())
+		}
+		return v.Result.Content.Data.Repositories[0]
+	}
+	got := call(map[string]string{"base": "target", "maxBytes": "32"}, 200)
+	if got.TargetSHA != base || got.HeadSHA != head || got.NextOffset != 32 || len(got.Files) != 1 || got.Files[0].Path != "ours.go" {
+		t.Fatal(got)
+	}
+	q := map[string]string{"base": "target", "repositoryId": run.Repository.RepositoryID, "offset": "32", "headSha": head, "targetSha": base}
+	if tail := call(q, 200); !strings.Contains(tail.Diff, "+change") || tail.NextOffset != 0 {
+		t.Fatal(tail)
+	}
+	q["targetSha"] = head
+	call(q, 409)
+}
 
 func TestRunReviewDiffMCP(t *testing.T) {
 	t.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
