@@ -8,7 +8,7 @@ const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '
 
 test('AI schedule group names and counts fit narrow cards with visible keyboard focus', async (t) => {
   const context = vm.createContext({
-    window: { addEventListener() {} },
+    window: { addEventListener() {}, lfT: (zh: string) => zh },
     // sync-schedule.js labels timings through the page's lfT i18n helper.
     lfT: (zh: string) => zh,
     escapeHTML: (value: unknown) => String(value ?? '').replace(/[&<>'"]/g, c => HTML_ESCAPES[c] ?? c),
