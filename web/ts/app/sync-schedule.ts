@@ -37,6 +37,8 @@ interface ScheduleSyncLogEntry {
   message?: string;
   action?: string;
   startedAt?: string | number;
+  createdAt?: string | number;
+  finishedAt?: string | number;
 }
 
 interface ScheduleExecutionAction {
@@ -71,22 +73,22 @@ function externalLink(issue: IssueRecord): string {
 }
 
 function renderSync(): void {
-  const cfg = state.data.syncConfig || {};
   const logs = (state.data.syncLogs || []) as ScheduleSyncLogEntry[];
   const syncing = state.data.syncing;
   const projectIssues = (state.data.issues || []).filter((i) => !state.projectFilter || i.projectId === state.projectFilter);
   const gfCount = projectIssues.filter((i) => i.source === 'gongfeng').length;
   const tapdCount = projectIssues.filter((i) => i.source === 'tapd').length;
   const githubCount = projectIssues.filter((i) => i.source === 'github').length;
-  const lastSync = knownTime(cfg.lastSyncAt)?.toLocaleString() || '从未同步';
   // Scope logs to the current project (legacy entries without projectId stay
   // visible everywhere); diagnostics only reflect what the user can act on.
   const scopedLogs = logs.filter((l) => !state.projectFilter || !l.projectId || l.projectId === state.projectFilter);
+  const latestLog = scopedLogs[0];
+  const lastSync = knownTime(latestLog?.startedAt || latestLog?.createdAt)?.toLocaleString() || lfT('从未同步', 'Never synced');
   // Only the most recent sync round counts for status: stale failures from
   // older rounds (or legacy unscoped entries) must not keep the badge red.
-  const lastSyncDate = knownTime(cfg.lastSyncAt);
+  const latestAt = knownTime(latestLog?.startedAt || latestLog?.createdAt);
   const recentLogs = scopedLogs.filter(
-    (l) => !lastSyncDate || (l.startedAt != null && new Date(l.startedAt).getTime() >= lastSyncDate.getTime() - 15 * 60 * 1000)
+    (l) => !latestAt || (l.startedAt != null && new Date(l.startedAt).getTime() >= latestAt.getTime() - 15 * 60 * 1000)
   );
   const recentBySource = ['github', 'gongfeng', 'tapd']
     .map((source) => recentLogs.find((l) => l.source === source))
@@ -96,23 +98,23 @@ function renderSync(): void {
   if (badge) {
     if (syncing) {
       badge.className = 'sync-badge live';
-      badge.textContent = '同步中';
+      badge.textContent = lfT('同步中', 'Syncing');
     } else if (scopedFails.length) {
       badge.className = 'sync-badge failed';
-      badge.textContent = '同步失败';
-    } else if (scopedLogs.some((l) => l.status === 'success') || cfg.lastSyncStatus === 'success') {
+      badge.textContent = lfT('同步失败', 'Sync failed');
+    } else if (scopedLogs.some((l) => l.status === 'success')) {
       badge.className = 'sync-badge success';
-      badge.textContent = '已同步';
+      badge.textContent = lfT('已同步', 'Synced');
     } else {
       badge.className = 'sync-badge live';
-      badge.textContent = '未配置';
+      badge.textContent = lfT('未配置', 'Not configured');
     }
   }
   const more = $('#issueHeadingMore');
   if (more) {
     const failed = !syncing && scopedFails.length > 0;
     more.classList.toggle('has-alert', failed);
-    more.title = failed ? '外部同步失败' : '';
+    more.title = failed ? lfT('外部同步失败', 'External sync failed') : '';
   }
   const latestBySource = ['github', 'gongfeng', 'tapd']
     .map((source) => scopedLogs.find((l) => l.source === source))
@@ -131,21 +133,20 @@ function renderSync(): void {
     summaryEl.innerHTML = `<span class="sync-stat"><b>${githubCount}</b>GitHub</span>${gfCount ? `<span class="sync-stat"><b>${gfCount}</b>工蜂</span>` : ''}${tapdCount ? `<span class="sync-stat"><b>${tapdCount}</b>TAPD</span>` : ''}<span class="sync-stat">最近：${lastSync}</span>${latestBySource.map((l) => `<span class="sync-stat ${l.status === 'failed' ? 'danger' : 'success'}"><b>${l.status === 'failed' ? '!' : '✓'}</b>${l.source === 'github' ? 'GitHub' : l.source === 'gongfeng' ? '工蜂' : 'TAPD'} ${l.status === 'failed' ? '异常' : '正常'}</span>`).join('')}${diagText ? `<span class="sync-stat danger sync-error-detail" title="${escapeHTML(diagText)}"><b>诊断</b>${escapeHTML(diagText)}</span>` : ''}`;
   }
   const project = currentProject();
-  // POST /api/sync/now and PUT /api/sync/config are platform-wide (every
-  // project's repositories), so only platform admins may use them once login
-  // is required; without login the server lets everyone through.
-  const canSync = !state.authRequired || isPlatformAdmin();
-  const adminOnly = canSync ? '' : '只有平台管理员可以同步外部工作项或修改同步配置';
+  const canManageProject = !state.authRequired || isPlatformAdmin() || (!!project && Number(project.ownerId) > 0 && Number(project.ownerId) === Number(state.currentUser?.id));
+  const canSyncProject = !state.authRequired || issueProjectWritable(state.projectFilter);
+  const manageHint = canManageProject ? '' : lfT('只有项目 Owner 或平台管理员可以修改本项目同步配置', "Only the project owner or a platform administrator can change this project's sync settings");
+  const syncHint = canSyncProject ? '' : lfT('只有项目成员或平台管理员可以同步当前项目', 'Only project members or platform administrators can sync this project');
   const githubButton = document.querySelector<HTMLButtonElement>('#importGitHubIssues');
   if (githubButton) {
-    githubButton.disabled = !!syncing || !canSync;
-    githubButton.title = adminOnly;
+    githubButton.disabled = !!syncing || !canSyncProject;
+    githubButton.title = syncHint;
   }
-  for (const id of ['#syncAutoEnabledInline', '#syncAutoEnabled', '#syncInterval', '#saveSyncConfig']) {
+  for (const id of ['#syncAutoEnabledInline', '#syncAutoEnabled', '#syncTAPDWorkspace', '#syncTAPDIteration', '#saveSyncConfig']) {
     const el = $<HTMLInputElement | HTMLButtonElement>(id);
     if (el) {
-      el.disabled = !canSync;
-      el.title = adminOnly;
+      el.disabled = !canManageProject;
+      el.title = manageHint;
     }
   }
   const repos = (state.data.repositories || []).filter((r) => r.projectId === state.projectFilter && r.provider === 'github');
@@ -164,21 +165,15 @@ function renderSync(): void {
   const configPanel = $('#syncPanelConfig');
   const editing = configPanel && configPanel.contains(document.activeElement);
   if (!editing) {
-    const gfUrl = $<HTMLInputElement>('#syncGongfengURL');
-    if (gfUrl) gfUrl.value = cfg.gongfengMcpUrl || '';
     const tapdWs = $<HTMLInputElement>('#syncTAPDWorkspace');
     if (tapdWs) tapdWs.value = project?.tapdWorkspaceId || '';
     const tapdIt = $<HTMLInputElement>('#syncTAPDIteration');
     if (tapdIt) tapdIt.value = project?.tapdIterationId || '';
-    const tapdUrl = $<HTMLInputElement>('#syncTAPDURL');
-    if (tapdUrl) tapdUrl.value = cfg.tapdMcpUrl || '';
-    const interval = $<HTMLInputElement>('#syncInterval');
-    if (interval) interval.value = String(cfg.autoSyncIntervalSec || 300);
     const autoEn = $<HTMLInputElement>('#syncAutoEnabled');
-    if (autoEn) autoEn.checked = cfg.autoSyncEnabled || false;
+    if (autoEn) autoEn.checked = !!project?.autoSyncEnabled;
   }
   const inlineAuto = $<HTMLInputElement>('#syncAutoEnabledInline');
-  if (inlineAuto) inlineAuto.checked = cfg.autoSyncEnabled || false;
+  if (inlineAuto) inlineAuto.checked = !!project?.autoSyncEnabled;
   const repoNameOf = (id?: string): string => {
     const r = (state.data.repositories || []).find((x) => x.id === id);
     return r ? r.name || '' : '';
@@ -200,10 +195,10 @@ function renderSync(): void {
       syncNowBtn.textContent = '⟳ 同步中…';
       syncNowBtn.disabled = true;
     } else {
-      syncNowBtn.textContent = '⟳ 立即同步';
-      syncNowBtn.disabled = !canSync;
+      syncNowBtn.textContent = lfT('⟳ 立即同步', '⟳ Sync now');
+      syncNowBtn.disabled = !canSyncProject;
     }
-    syncNowBtn.title = adminOnly;
+    syncNowBtn.title = syncHint;
   }
   const logList = $('#syncLogList');
   if (logList) {
@@ -1816,11 +1811,15 @@ async function deleteScheduleJob(id: string): Promise<void> {
     toast((err as Error).message);
   }
 }
+function syncStatusPath(projectId: string): string {
+  return projectId ? `/api/sync/status?projectId=${encodeURIComponent(projectId)}` : '/api/sync/status';
+}
 async function refreshSyncStatus(): Promise<void> {
+  const path = syncStatusPath(state.projectFilter || '');
   try {
     const wasSyncing = !!state.data.syncing;
     const [status, jobs] = (await Promise.all([
-      api('/api/sync/status', { silent: true }),
+      api(path, { silent: true }),
       api('/api/schedule-jobs', { silent: true }),
     ])) as unknown as [
       { logs?: Record<string, unknown>[]; syncing?: boolean; config?: AppDataStore['syncConfig'] },
@@ -1835,11 +1834,17 @@ async function refreshSyncStatus(): Promise<void> {
   } catch {
     if (!state.data.syncing) {
       const badge = $('#syncBadge');
-      if (badge) badge.textContent = '连接异常';
+      if (badge) badge.textContent = lfT('连接异常', 'Connection failed');
     }
   }
 }
 async function syncNow(): Promise<void> {
+  const projectId = state.projectFilter || '';
+  if (!projectId) {
+    toast(lfT('请先选择项目', 'Select a project first'));
+    return;
+  }
+  const statusPath = syncStatusPath(projectId);
   try {
     const syncBtn = $<HTMLButtonElement>('#syncNowBtn');
     if (syncBtn) {
@@ -1848,8 +1853,8 @@ async function syncNow(): Promise<void> {
     }
     state.data.syncing = true;
     renderSync();
-    await api('/api/sync/now', { method: 'POST', body: '{}' });
-    toast('同步已启动…');
+    await api(`/api/sync/now?projectId=${encodeURIComponent(projectId)}`, { method: 'POST', body: '{}' });
+    toast(lfT('同步已启动…', 'Sync started…'));
     let attempts = 0;
     let checking = false;
     const poll = setInterval(async () => {
@@ -1857,7 +1862,7 @@ async function syncNow(): Promise<void> {
       checking = true;
       attempts++;
       try {
-        const status = (await api('/api/sync/status')) as {
+        const status = (await api(statusPath)) as {
           logs?: ScheduleSyncLogEntry[];
           syncing?: boolean;
           config?: AppDataStore['syncConfig'];
@@ -1889,7 +1894,7 @@ async function syncNow(): Promise<void> {
         } else if (attempts >= 80) {
           clearInterval(poll);
           renderSync();
-          toast('同步仍在后台执行，可稍后查看结果');
+          toast(lfT('同步仍在后台执行，可稍后查看结果', 'Sync is still running in the background; check back later.'));
         }
       } catch (e) {
         if (attempts >= 80) {
@@ -1910,33 +1915,24 @@ async function syncNow(): Promise<void> {
 }
 async function saveSyncConfig(): Promise<void> {
   const project = currentProject();
-  const tapdWs = ($<HTMLInputElement>('#syncTAPDWorkspace')?.value || '').trim();
-  const tapdIt = ($<HTMLInputElement>('#syncTAPDIteration')?.value || '').trim();
-  const cfg = {
-    gongfengProjectId: state.data.syncConfig?.gongfengProjectId || '',
-    gongfengMcpUrl: ($<HTMLInputElement>('#syncGongfengURL')?.value || '').trim(),
-    tapdMcpUrl: ($<HTMLInputElement>('#syncTAPDURL')?.value || '').trim(),
-    autoSyncIntervalSec: Number($<HTMLInputElement>('#syncInterval')?.value) || 300,
-    autoSyncEnabled: !!$<HTMLInputElement>('#syncAutoEnabled')?.checked,
-  };
+  if (!project || !state.projectFilter) {
+    toast(lfT('请先选择项目', 'Select a project first'));
+    return;
+  }
+  const tapdWs = ($<HTMLInputElement>('#syncTAPDWorkspace')?.value ?? project.tapdWorkspaceId ?? '').trim();
+  const tapdIt = ($<HTMLInputElement>('#syncTAPDIteration')?.value ?? project.tapdIterationId ?? '').trim();
+  const autoSyncEnabled = $<HTMLInputElement>('#syncAutoEnabled')?.checked ?? !!project.autoSyncEnabled;
   try {
-    const saved = (await api('/api/sync/config', {
+    const updated = (await api('/api/projects', {
       method: 'PUT',
-      body: JSON.stringify(cfg),
-    })) as NonNullable<AppDataStore['syncConfig']>;
-    state.data.syncConfig = saved;
+      body: JSON.stringify({ ...project, tapdWorkspaceId: tapdWs, tapdIterationId: tapdIt, autoSyncEnabled }),
+    })) as ProjectRecord;
+    const idx = (state.data.projects || []).findIndex((p) => p.id === updated.id);
+    if (idx >= 0 && state.data.projects) state.data.projects[idx] = updated;
     const inlineAuto = $<HTMLInputElement>('#syncAutoEnabledInline');
-    if (inlineAuto) inlineAuto.checked = !!saved.autoSyncEnabled;
-    if (project) {
-      const updated = (await api('/api/projects', {
-        method: 'PUT',
-        body: JSON.stringify({ ...project, tapdWorkspaceId: tapdWs, tapdIterationId: tapdIt }),
-      })) as ProjectRecord;
-      const idx = (state.data.projects || []).findIndex((p) => p.id === updated.id);
-      if (idx >= 0 && state.data.projects) state.data.projects[idx] = updated;
-    }
+    if (inlineAuto) inlineAuto.checked = !!updated.autoSyncEnabled;
     renderSync();
-    toast('同步配置已保存');
+    toast(lfT('项目同步配置已保存', 'Project sync settings saved'));
   } catch (e) {
     toast((e as Error).message);
   }

@@ -675,6 +675,7 @@ interface ProjectRecord {
   color?: string;
   tapdWorkspaceId?: string;
   tapdIterationId?: string;
+  autoSyncEnabled?: boolean;
   membersVersion?: number;
   members?: ProjectMemberRecord[];
   archivedAt?: string;

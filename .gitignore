@@ -55,6 +55,7 @@ web/native-chat/
 /web/app/assistant-models.js
 /web/app/git-http-credentials.js
 /web/app/platform-https-hosts.js
+/web/app/platform-sync.js
 /web/app/mcp.js
 /web/app/shared-schedules.js
 /web/app/schedule-executions.js
